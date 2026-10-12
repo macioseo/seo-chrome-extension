@@ -3,48 +3,31 @@
 Uma extensão de SEO **absurdamente leve, rápida e intuitiva**, inspirada no formato de **legendas cinematográficas de filmes**.
 
 **Criado por:** [José SEO Ayres](https://www.linkedin.com/in/joseseoayres/)  
-**Versão:** 2.1.0 (Manifest V3)
+**Versão:** 2.2.0 (Manifest V3)
 
 ---
 
-## ✨ Destaques & Funcionalidades
+## ✨ Destaques & Funcionalidades (v2.2)
 
-### 1. 🏷️ Identidade & Créditos
-- Nome oficial da extensão: **Maciota Technical SEO**.
-- Link integrado no popup e no modal para o perfil do LinkedIn de **José SEO Ayres**:  
-  👉 [https://www.linkedin.com/in/joseseoayres/](https://www.linkedin.com/in/joseseoayres/)
-
----
-
-### 2. 🚫 Lista de Padrões de Exclusão de URLs
-- Configure quais domínios ou padrões de URL **não devem exibir a extensão** (ex: `google.com`, `facebook.com`, `instagram.com`, `linkedin.com`, `twitter.com`, `x.com`).
-- Personalize e edite a lista diretamente pelo menu de popup ou na aba de configurações do modal.
-- A extensão verifica o host da página e suspende a execução automaticamente se o domínio estiver na lista, garantindo zero interferência visual e zero consumo de CPU nesses sites.
+### 1. 🛡️ Estabilidade Total de Hover na Barra (Anti-Jitter com 1,5s de Tolerância)
+- Eliminação definitiva da oscilação ("subindo e descendo várias vezes por segundo").
+- **Zero deslocamento vertical subpixel:** removida animação `translateY(-2px)` no estado de hover, fixando a geometria e bordas da barra com precisão.
+- **Permanência inteligente de 1,5 segundos:** ao passar o ponteiro do mouse, a barra desdobra suas métricas secundárias suavemente e permanece aberta enquanto o ponteiro estiver sobre ela, mantendo-se ativa por **mais 1,5 segundos após a retirada do mouse**, evitando fechamentos acidentais.
 
 ---
 
-### 3. 🔄 Indicador HTTP Avançado & Detecção de Redirecionamentos
-- **Indicador Dinâmico na Legenda:**
-  - Se a URL acessada sofreu redirecionamento (301, 302, 307 ou 308):
-    - O chip exibe em destaque: `[HTTP: 30x ➔ 200 (1x)]` com alerta visual colorido.
-  - Se a URL respondeu diretamente sem redirecionamento:
-    - O chip exibe: `[HTTP: 200 OK]`.
-- **Diagnóstico Completo nos Detalhes:**
-  - Quantidade exata de saltos de redirect na navegação (`navEntry.redirectCount`).
-  - Tempo em milissegundos gasto na cadeia de redirecionamentos (`redirectDuration`).
-  - Orientação técnica de SEO: alerta para atualizar links internos e sitemaps para a URL final 200, evitando consumo desnecessário de crawl budget e latência de TTFB.
+### 2. ⚡ Caixa de Seleção de Apps Integrada Diretamente na Barra
+- Agora a barra principal conta com o seletor rápido `[⚡ Apps]` posicionado estrategicamente ao lado do slot de novidades do Google.
+- Com 1 clique você ativa ou desativa a segunda barra de aplicativos rápidos (GSC, GA4, Semrush, Botify e Screaming Frog CLI) sem precisar abrir modais de configuração.
+- **Zero consumo de memória:** os scripts da barra de apps só são carregados se a caixa estiver ativada.
 
 ---
 
-### 4. 🔔 Notificações Inteligentes do Google (Aparecem Somente Quando Há Novidade!)
-- 💣 **Google Algorithm Update:** Ícone de bomba com o 'G' do Google em relevo e pavio aceso com animação pulsante para atualizações do `https://status.search.google.com/incidents.json`.
+### 3. 🔔 Notificações do Google com Dismiss Imediato ao Clicar
+- 💣 **Google Algorithm Update:** Ícone de bomba com o 'G' do Google em relevo e pavio aceso para incidentes oficiais em `https://status.search.google.com/incidents.json`.
 - ✨ **Google Search Central Blog:** Ícone de barras de ouro reluzentes para novas publicações do feed `https://feeds.feedburner.com/blogspot/amDG`.
-- **Se não houver novidades, os ícones ficam completamente ocultos.**
-
----
-
-### 5. ⚡ Segunda Barra Opcional de Aplicativos (Carregamento Sob Demanda)
-- **Zero consumo de memória se desativada:** Módulo `modules/apps-bar.js` carregado apenas quando a caixa de seleção for ativada.
+- **Desaparecimento ao Clicar:** Ao clicar no ícone, o artigo/incidente abre em nova aba e o botão **desaparece imediatamente** da barra, ficando oculto até que surja uma novidade real nos respectivos feeds.
+- **Se não houver novidades, os ícones ficam completamente invisíveis.**
 - **GSC Inteligente (Multi-contas sem depender de `/u/<n>/`):** Vinculação em 1 clique por domínio e abertura universal da propriedade e inspeção de URL.
 - **GA4:** Vinculação rápida de ID de propriedade.
 - **Ahrefs & Semrush:** Abertura direta do Site Explorer e Domain Overview.

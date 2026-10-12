@@ -122,7 +122,7 @@ export function renderAppsBar(targetWrapper, currentUrl, showToast) {
       </div>
     `;
 
-    targetWrapper.appendChild(appsBar);
+    targetWrapper.prepend(appsBar);
     setupAppListeners(appsBar, cleanDomain, origin, currentUrl, sfTemplate, showToast);
   });
 }

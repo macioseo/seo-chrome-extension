@@ -1,4 +1,4 @@
-// SEO Subtitles v2.0 - Content Script
+// SEO Subtitles v2.2 - Content Script
 // Real-time, ultra-lightweight SEO Subtitle HUD & Full Audit Engine
 // Modularized for minimal permanent memory footprint.
 
@@ -9,7 +9,7 @@
   if (window.__SEO_SUBTITLES_INITIALIZED__) return;
   window.__SEO_SUBTITLES_INITIALIZED__ = true;
 
-  // Default User Preferences v2.1
+  // Default User Preferences v2.2
   const DEFAULT_SETTINGS = {
     visible: true,
     showAppsBar: false,        // Only loaded/rendered when enabled by user
@@ -567,7 +567,7 @@
     const mainRow = document.createElement('div');
     mainRow.className = 'hud-main-row';
 
-    // Brand & Google Alerts container
+    // 1. Brand (Maciota SEO)
     const brandWrap = document.createElement('div');
     brandWrap.className = 'hud-brand';
     brandWrap.id = 'hud-brand-wrap';
@@ -578,8 +578,35 @@
     `;
     mainRow.appendChild(brandWrap);
 
+    // 2. Slot de Notificações Google (Bomba Updates & Ouro Search Central)
+    const alertsSlot = document.createElement('div');
+    alertsSlot.className = 'hud-alerts-slot';
+    alertsSlot.id = 'hud-alerts-slot';
+    mainRow.appendChild(alertsSlot);
+
+    // 3. Caixa de seleção para ativar segunda barra de aplicativos rápidos
+    const appsToggle = document.createElement('label');
+    appsToggle.className = `hud-apps-checkbox-label ${currentSettings.showAppsBar ? 'is-active' : ''}`;
+    appsToggle.id = 'hud-apps-toggle-wrap';
+    appsToggle.title = 'Ativar/desativar segunda barra de aplicativos (GSC, GA4, Semrush, Botify, Screaming Frog CLI)';
+    appsToggle.innerHTML = `
+      <input type="checkbox" id="hud-checkbox-apps" ${currentSettings.showAppsBar ? 'checked' : ''}>
+      <span class="apps-label-text">⚡ Apps</span>
+    `;
+    mainRow.appendChild(appsToggle);
+
+    // Listener na caixa de seleção de Apps
+    const appsCheckbox = appsToggle.querySelector('#hud-checkbox-apps');
+    if (appsCheckbox) {
+      appsCheckbox.addEventListener('change', (e) => {
+        e.stopPropagation();
+        currentSettings.showAppsBar = Boolean(appsCheckbox.checked);
+        saveSettings({ showAppsBar: currentSettings.showAppsBar });
+      });
+    }
+
     if (mode === 'edge-slide') {
-      // 1. CARROSSEL DE DESLIZAMENTO LATERAL NAS BORDAS
+      // CARROSSEL DE DESLIZAMENTO LATERAL NAS BORDAS
       const chipsSlide = document.createElement('div');
       chipsSlide.className = 'chips-slide-container';
       chipsSlide.id = 'hud-chips-slide';
@@ -619,11 +646,9 @@
         const edgeThreshold = Math.min(100, Math.max(40, width * 0.22));
 
         if (x > width - edgeThreshold) {
-          // Ponteiro no canto direito: desliza para a direita
           const ratio = (x - (width - edgeThreshold)) / edgeThreshold;
           startGlide(Math.max(1, Math.round(ratio * 8)));
         } else if (x < edgeThreshold) {
-          // Ponteiro no canto esquerdo: desliza para a esquerda
           const ratio = (edgeThreshold - x) / edgeThreshold;
           startGlide(-Math.max(1, Math.round(ratio * 8)));
         } else {
@@ -633,14 +658,14 @@
 
       chipsSlide.addEventListener('mouseleave', () => stopGlide());
     } else {
-      // 2. AUTO-DESDOBRAMENTO INTELIGENTE AO RECEBER O DESTAQUE DO MOUSE (HOVER)
+      // AUTO-DESDOBRAMENTO INTELIGENTE AO RECEBER O DESTAQUE DO MOUSE (HOVER)
       const primaryChips = document.createElement('div');
       primaryChips.className = 'hud-chips-primary';
       primaryChips.innerHTML = renderPrimaryChipsHtml();
       mainRow.appendChild(primaryChips);
     }
 
-    // Actions inside HUD (Sem necessidade de clique em seta)
+    // Ações rápidas da barra
     const actionsWrap = document.createElement('div');
     actionsWrap.className = 'hud-actions';
     actionsWrap.innerHTML = `
@@ -657,7 +682,7 @@
     mainRow.appendChild(actionsWrap);
     subtitleBar.appendChild(mainRow);
 
-    // Se for modo auto-desdobramento, acopla a segunda fileira que abre no hover
+    // Se for modo auto-desdobramento, acopla a segunda fileira que expande no hover
     if (mode === 'hover-unfold') {
       const secondaryHtml = renderSecondaryChipsHtml();
       if (secondaryHtml) {
@@ -666,19 +691,26 @@
         secondaryRow.id = 'hud-secondary-row';
         secondaryRow.innerHTML = secondaryHtml;
         subtitleBar.appendChild(secondaryRow);
-
-        let hoverTimeout = null;
-        subtitleBar.addEventListener('mouseenter', () => {
-          if (hoverTimeout) clearTimeout(hoverTimeout);
-          subtitleBar.classList.add('is-hover-expanded');
-        });
-        subtitleBar.addEventListener('mouseleave', () => {
-          hoverTimeout = setTimeout(() => {
-            subtitleBar.classList.remove('is-hover-expanded');
-          }, 320);
-        });
       }
     }
+
+    // ESTABILIDADE DE HOVER SEM FLICKER: 
+    // Permanece ativa enquanto o mouse permanecer sobre, e mais 1,5 segundos após a retirada do ponteiro!
+    let hoverTimeout = null;
+    subtitleBar.addEventListener('mouseenter', () => {
+      if (hoverTimeout) {
+        clearTimeout(hoverTimeout);
+        hoverTimeout = null;
+      }
+      subtitleBar.classList.add('is-hover-expanded');
+    });
+
+    subtitleBar.addEventListener('mouseleave', () => {
+      if (hoverTimeout) clearTimeout(hoverTimeout);
+      hoverTimeout = setTimeout(() => {
+        subtitleBar.classList.remove('is-hover-expanded');
+      }, 1500); // Exatamente 1,5 segundos de tolerância após retirar o mouse!
+    });
 
     hudContainer.appendChild(subtitleBar);
 
@@ -691,6 +723,9 @@
         e.stopPropagation();
         copyToClipboard();
         return;
+      }
+      if (e.target.closest('#hud-apps-toggle-wrap')) {
+        return; // Clique gerenciado pelo checkbox de apps
       }
       if (e.target.closest('#hud-minimize-btn')) {
         e.stopPropagation();
@@ -890,11 +925,10 @@
   }
 
   function renderGoogleAlertsInBar() {
-    const brandWrap = shadowRoot && shadowRoot.getElementById('hud-brand-wrap');
-    if (!brandWrap) return;
+    const alertsSlot = shadowRoot && shadowRoot.getElementById('hud-alerts-slot');
+    if (!alertsSlot) return;
 
-    const existingAlerts = shadowRoot.querySelector('.google-alerts-group');
-    if (existingAlerts) existingAlerts.remove();
+    alertsSlot.innerHTML = '';
 
     const hasIncident = state.googleAlerts.incidentState?.hasUpdate;
     const hasFeed = state.googleAlerts.feedState?.hasArticle;
@@ -907,7 +941,7 @@
             fetchGoogleAlertsState();
           });
           if (alertsEl) {
-            brandWrap.after(alertsEl);
+            alertsSlot.appendChild(alertsEl);
           }
         })
         .catch((err) => console.warn('Could not load google-alerts module:', err));
@@ -2014,13 +2048,13 @@
         max-width: 95vw;
         user-select: none;
         cursor: pointer;
-        transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease, border-radius 0.25s ease;
+        transition: box-shadow 0.25s ease, border-color 0.25s ease, border-radius 0.25s ease;
       }
       .seo-subtitle-bar:hover,
       .seo-subtitle-bar.is-hover-expanded {
         border-radius: 20px;
         box-shadow: 0 14px 35px -5px rgba(0, 0, 0, 0.6), 0 0 20px rgba(var(--accent-rgb), 0.25);
-        transform: translateY(-2px);
+        border-color: rgba(var(--accent-rgb), 0.5);
       }
 
       .hud-main-row {
@@ -2088,7 +2122,6 @@
                     margin 0.22s ease,
                     border-color 0.22s ease;
       }
-      .seo-subtitle-bar:hover .hud-secondary-row,
       .seo-subtitle-bar.is-hover-expanded .hud-secondary-row {
         max-height: 150px;
         opacity: 1;
@@ -2355,6 +2388,14 @@
       .settings-select { background: var(--modal-card); color: var(--text-main); border: 1px solid var(--modal-border); padding: 6px 10px; border-radius: 8px; font-size: 12px; outline: none; cursor: pointer; }
 
       /* Google Alerts & Apps Bar inline CSS */
+      .hud-alerts-slot { display: inline-flex; align-items: center; gap: 4px; }
+      .hud-alerts-slot:empty { display: none; }
+      .hud-apps-checkbox-label { display: inline-flex; align-items: center; gap: 4px; background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 10px; padding: 2px 7px; font-size: 10px; font-weight: 700; letter-spacing: 0.3px; color: var(--text-muted); cursor: pointer; transition: all 0.15s ease; user-select: none; }
+      .hud-apps-checkbox-label:hover { background: rgba(255, 255, 255, 0.12); color: var(--text-main); border-color: rgba(var(--accent-rgb), 0.4); }
+      .hud-apps-checkbox-label.is-active, .hud-apps-checkbox-label:has(input:checked) { background: rgba(var(--accent-rgb), 0.15); border-color: rgba(var(--accent-rgb), 0.45); color: var(--accent); }
+      .hud-apps-checkbox-label input[type="checkbox"] { accent-color: var(--accent); cursor: pointer; width: 12px; height: 12px; margin: 0; }
+      .apps-label-text { line-height: 1; white-space: nowrap; }
+
       .google-alerts-group { margin-right: 4px; }
       .hud-alert-btn { background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.15); border-radius: 12px; padding: 2px 6px; display: inline-flex; align-items: center; justify-content: center; gap: 0; cursor: pointer; color: #fff; transition: all 0.2s ease; }
       .hud-alert-btn:hover { transform: scale(1.1); }

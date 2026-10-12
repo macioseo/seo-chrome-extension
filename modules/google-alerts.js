@@ -39,6 +39,16 @@ export function createGoogleAlerts(state, onDismiss) {
     bombBtn.addEventListener('click', (e) => {
       e.stopPropagation();
       window.open(inc.url || 'https://status.search.google.com/', '_blank');
+      // Desaparece após ser clicado e registra dismissal no background
+      chrome.runtime.sendMessage({ action: 'DISMISS_GOOGLE_INCIDENT', incidentId: inc.id }, () => {
+        if (typeof onDismiss === 'function') onDismiss();
+      });
+      bombBtn.style.opacity = '0';
+      bombBtn.style.transform = 'scale(0.8)';
+      setTimeout(() => {
+        bombBtn.remove();
+        if (container.children.length === 0) container.remove();
+      }, 150);
     });
 
     container.appendChild(bombBtn);
@@ -73,6 +83,16 @@ export function createGoogleAlerts(state, onDismiss) {
     goldBtn.addEventListener('click', (e) => {
       e.stopPropagation();
       window.open(art.link || 'https://developers.google.com/search/blog', '_blank');
+      // Desaparece após ser clicado e registra dismissal no background
+      chrome.runtime.sendMessage({ action: 'DISMISS_SEARCH_CENTRAL_ARTICLE', articleLink: art.link }, () => {
+        if (typeof onDismiss === 'function') onDismiss();
+      });
+      goldBtn.style.opacity = '0';
+      goldBtn.style.transform = 'scale(0.8)';
+      setTimeout(() => {
+        goldBtn.remove();
+        if (container.children.length === 0) container.remove();
+      }, 150);
     });
 
     container.appendChild(goldBtn);

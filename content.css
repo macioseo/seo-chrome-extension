@@ -175,14 +175,14 @@
   max-width: 95vw;
   user-select: none;
   cursor: pointer;
-  transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease, border-radius 0.25s ease;
+  transition: box-shadow 0.25s ease, border-color 0.25s ease, border-radius 0.25s ease;
 }
 
 .seo-subtitle-bar:hover,
 .seo-subtitle-bar.is-hover-expanded {
   border-radius: 20px;
   box-shadow: 0 14px 35px -5px rgba(0, 0, 0, 0.6), 0 0 20px rgba(var(--accent-rgb), 0.25);
-  transform: translateY(-2px);
+  border-color: rgba(var(--accent-rgb), 0.5);
 }
 
 .hud-main-row {
@@ -263,7 +263,6 @@
               border-color 0.22s ease;
 }
 
-.seo-subtitle-bar:hover .hud-secondary-row,
 .seo-subtitle-bar.is-hover-expanded .hud-secondary-row {
   max-height: 150px;
   opacity: 1;
@@ -797,8 +796,56 @@
 }
 
 /* ========================================================
-   v2.0 GOOGLE ALERTS (BOMB & GOLD BARS)
+   v2.0 GOOGLE ALERTS (BOMB & GOLD BARS) & APPS BAR TOGGLE
 ======================================================== */
+.hud-alerts-slot {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.hud-alerts-slot:empty {
+  display: none;
+}
+
+.hud-apps-checkbox-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 10px;
+  padding: 2px 7px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.3px;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: all 0.15s ease;
+  user-select: none;
+}
+.hud-apps-checkbox-label:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--text-main);
+  border-color: rgba(var(--accent-rgb), 0.4);
+}
+.hud-apps-checkbox-label.is-active,
+.hud-apps-checkbox-label:has(input:checked) {
+  background: rgba(var(--accent-rgb), 0.15);
+  border-color: rgba(var(--accent-rgb), 0.45);
+  color: var(--accent);
+}
+.hud-apps-checkbox-label input[type="checkbox"] {
+  accent-color: var(--accent);
+  cursor: pointer;
+  width: 12px;
+  height: 12px;
+  margin: 0;
+}
+.apps-label-text {
+  line-height: 1;
+  white-space: nowrap;
+}
+
 .google-alerts-group {
   margin-right: 4px;
 }
