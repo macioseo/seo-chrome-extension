@@ -169,23 +169,20 @@
   padding: 6px 14px;
   display: inline-flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 0;
   font-size: var(--font-base);
   color: var(--text-main);
   max-width: 95vw;
   user-select: none;
   cursor: pointer;
-  transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease, border-radius 0.2s ease;
+  transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease, border-radius 0.25s ease;
 }
 
-.seo-subtitle-bar.is-unfolded {
+.seo-subtitle-bar:hover,
+.seo-subtitle-bar.is-hover-expanded {
   border-radius: 20px;
-  padding: 6px 14px 8px;
-}
-
-.seo-subtitle-bar:hover {
-  transform: translateY(-2px);
   box-shadow: 0 14px 35px -5px rgba(0, 0, 0, 0.6), 0 0 20px rgba(var(--accent-rgb), 0.25);
+  transform: translateY(-2px);
 }
 
 .hud-main-row {
@@ -244,27 +241,52 @@
   gap: 6px;
 }
 
+/* Secondary Row (Auto-Unfold on Hover) */
 .hud-secondary-row {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   justify-content: center;
   flex-wrap: wrap;
   gap: 6px;
   width: 100%;
-  padding-top: 5px;
-  border-top: 1px solid rgba(255, 255, 255, 0.1);
-  animation: hudUnfoldIn 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  max-height: 0;
+  opacity: 0;
+  overflow: hidden;
+  pointer-events: none;
+  padding-top: 0;
+  margin-top: 0;
+  border-top: 1px solid transparent;
+  transition: max-height 0.28s cubic-bezier(0.16, 1, 0.3, 1),
+              opacity 0.22s ease,
+              padding 0.22s ease,
+              margin 0.22s ease,
+              border-color 0.22s ease;
 }
 
-@keyframes hudUnfoldIn {
-  from {
-    opacity: 0;
-    transform: translateY(-4px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
+.seo-subtitle-bar:hover .hud-secondary-row,
+.seo-subtitle-bar.is-hover-expanded .hud-secondary-row {
+  max-height: 150px;
+  opacity: 1;
+  pointer-events: auto;
+  padding-top: 5px;
+  margin-top: 4px;
+  border-top-color: rgba(255, 255, 255, 0.1);
+}
+
+/* Single-Track Edge-Slide Container */
+.chips-slide-container {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  white-space: nowrap;
+  scroll-behavior: auto;
+  max-width: calc(85vw - 230px);
+}
+
+.chips-slide-container::-webkit-scrollbar {
+  display: none;
 }
 
 .hud-chip {
@@ -351,35 +373,6 @@
   background: rgba(var(--accent-rgb), 0.25);
   color: #ffffff;
   transform: scale(1.08);
-}
-
-.hud-btn-unfold {
-  color: var(--accent);
-  font-size: 13px;
-  padding: 2px 6px;
-  border-radius: 6px;
-  line-height: 1;
-  transition: all 0.2s ease;
-  border: 1px solid transparent;
-}
-
-.hud-btn-unfold:hover {
-  background: rgba(var(--accent-rgb), 0.2);
-  border-color: rgba(var(--accent-rgb), 0.35);
-  color: #fff;
-  transform: scale(1.1);
-}
-
-.hud-btn-unfold.active {
-  background: rgba(var(--accent-rgb), 0.22);
-  border-color: rgba(var(--accent-rgb), 0.4);
-  color: #fff;
-}
-
-.hud-unfold-arrow {
-  display: inline-block;
-  font-weight: 800;
-  transform: scale(1.1);
 }
 
 /* Minimized Floating Dot */

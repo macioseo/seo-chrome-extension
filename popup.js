@@ -34,6 +34,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const selectPosition = document.getElementById('select-position');
   const selectTheme = document.getElementById('select-theme');
   const selectFont = document.getElementById('select-font');
+  const selectInteraction = document.getElementById('select-interaction');
   const toastEl = document.getElementById('toast-popup');
   const btnRefreshAlerts = document.getElementById('btn-refresh-alerts');
   const txtExcludedUrls = document.getElementById('txt-excluded-urls');
@@ -80,6 +81,7 @@ document.addEventListener('DOMContentLoaded', () => {
     selectPosition.value = currentSettings.position || 'bottom-center';
     selectTheme.value = currentSettings.theme || 'cinema';
     selectFont.value = currentSettings.fontSize || 'medium';
+    if (selectInteraction) selectInteraction.value = currentSettings.hudInteractionMode || 'hover-unfold';
 
     if (txtExcludedUrls) {
       txtExcludedUrls.value = (currentSettings.excludedUrls || []).join(', ');
@@ -142,6 +144,13 @@ document.addEventListener('DOMContentLoaded', () => {
     currentSettings.fontSize = selectFont.value;
     saveAndNotify();
   });
+
+  if (selectInteraction) {
+    selectInteraction.addEventListener('change', () => {
+      currentSettings.hudInteractionMode = selectInteraction.value;
+      saveAndNotify();
+    });
+  }
 
   chipKeys.forEach(k => {
     if (chipInputs[k]) {

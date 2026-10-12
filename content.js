@@ -16,7 +16,7 @@
     position: 'bottom-center', // 'bottom-center', 'bottom-bar', 'top-bar', 'floating-pill'
     fontSize: 'medium',        // 'small', 'medium', 'large'
     theme: 'cinema',           // 'cinema', 'matrix-dark', 'oled', 'frosted'
-    isBarUnfolded: false,      // v2.1: unfolded state for secondary chips
+    hudInteractionMode: 'hover-unfold', // 'hover-unfold' (auto-desdobrar no hover) | 'edge-slide' (deslizar lateralmente)
     excludedUrls: ['google.com', 'facebook.com', 'instagram.com', 'linkedin.com', 'twitter.com', 'x.com'],
     chips: {
       status: true,
@@ -558,9 +558,9 @@
     }
 
     // Main Subtitle Bar
-    const isUnfolded = Boolean(currentSettings.isBarUnfolded);
+    const mode = currentSettings.hudInteractionMode || 'hover-unfold';
     const subtitleBar = document.createElement('div');
-    subtitleBar.className = `seo-subtitle-bar ${isUnfolded ? 'is-unfolded' : ''}`;
+    subtitleBar.className = `seo-subtitle-bar mode-${mode}`;
     subtitleBar.id = 'seo-hud-bar';
 
     // Top / Main Row
@@ -578,13 +578,69 @@
     `;
     mainRow.appendChild(brandWrap);
 
-    // Primary chips container (always visible)
-    const primaryChips = document.createElement('div');
-    primaryChips.className = 'hud-chips-primary';
-    primaryChips.innerHTML = renderPrimaryChipsHtml();
-    mainRow.appendChild(primaryChips);
+    if (mode === 'edge-slide') {
+      // 1. CARROSSEL DE DESLIZAMENTO LATERAL NAS BORDAS
+      const chipsSlide = document.createElement('div');
+      chipsSlide.className = 'chips-slide-container';
+      chipsSlide.id = 'hud-chips-slide';
+      chipsSlide.innerHTML = renderChipsHtml();
+      mainRow.appendChild(chipsSlide);
 
-    // Actions inside HUD
+      let glideAnimationId = null;
+      let glideSpeed = 0;
+
+      function startGlide(speed) {
+        glideSpeed = speed;
+        if (!glideAnimationId) {
+          function step() {
+            if (glideSpeed !== 0 && chipsSlide) {
+              chipsSlide.scrollLeft += glideSpeed;
+              glideAnimationId = requestAnimationFrame(step);
+            } else {
+              glideAnimationId = null;
+            }
+          }
+          glideAnimationId = requestAnimationFrame(step);
+        }
+      }
+
+      function stopGlide() {
+        glideSpeed = 0;
+        if (glideAnimationId) {
+          cancelAnimationFrame(glideAnimationId);
+          glideAnimationId = null;
+        }
+      }
+
+      chipsSlide.addEventListener('mousemove', (e) => {
+        const rect = chipsSlide.getBoundingClientRect();
+        const x = e.clientX - rect.left;
+        const width = rect.width;
+        const edgeThreshold = Math.min(100, Math.max(40, width * 0.22));
+
+        if (x > width - edgeThreshold) {
+          // Ponteiro no canto direito: desliza para a direita
+          const ratio = (x - (width - edgeThreshold)) / edgeThreshold;
+          startGlide(Math.max(1, Math.round(ratio * 8)));
+        } else if (x < edgeThreshold) {
+          // Ponteiro no canto esquerdo: desliza para a esquerda
+          const ratio = (edgeThreshold - x) / edgeThreshold;
+          startGlide(-Math.max(1, Math.round(ratio * 8)));
+        } else {
+          stopGlide();
+        }
+      });
+
+      chipsSlide.addEventListener('mouseleave', () => stopGlide());
+    } else {
+      // 2. AUTO-DESDOBRAMENTO INTELIGENTE AO RECEBER O DESTAQUE DO MOUSE (HOVER)
+      const primaryChips = document.createElement('div');
+      primaryChips.className = 'hud-chips-primary';
+      primaryChips.innerHTML = renderPrimaryChipsHtml();
+      mainRow.appendChild(primaryChips);
+    }
+
+    // Actions inside HUD (Sem necessidade de clique em seta)
     const actionsWrap = document.createElement('div');
     actionsWrap.className = 'hud-actions';
     actionsWrap.innerHTML = `
@@ -594,9 +650,6 @@
       <button class="hud-btn" id="hud-open-details" title="Ver auditoria detalhada">
         🔍 Detalhes
       </button>
-      <button class="hud-btn hud-btn-unfold ${isUnfolded ? 'active' : ''}" id="hud-toggle-unfold" title="${isUnfolded ? 'Recolher opções escondidas' : 'Desdobrar opções escondidas'}">
-        <span class="hud-unfold-arrow">${isUnfolded ? '▴' : '▾'}</span>
-      </button>
       <button class="hud-btn" id="hud-minimize-btn" title="Minimizar legenda (Alt+S)">
         ✕
       </button>
@@ -604,8 +657,8 @@
     mainRow.appendChild(actionsWrap);
     subtitleBar.appendChild(mainRow);
 
-    // Secondary Row (unfolded options)
-    if (isUnfolded) {
+    // Se for modo auto-desdobramento, acopla a segunda fileira que abre no hover
+    if (mode === 'hover-unfold') {
       const secondaryHtml = renderSecondaryChipsHtml();
       if (secondaryHtml) {
         const secondaryRow = document.createElement('div');
@@ -613,6 +666,17 @@
         secondaryRow.id = 'hud-secondary-row';
         secondaryRow.innerHTML = secondaryHtml;
         subtitleBar.appendChild(secondaryRow);
+
+        let hoverTimeout = null;
+        subtitleBar.addEventListener('mouseenter', () => {
+          if (hoverTimeout) clearTimeout(hoverTimeout);
+          subtitleBar.classList.add('is-hover-expanded');
+        });
+        subtitleBar.addEventListener('mouseleave', () => {
+          hoverTimeout = setTimeout(() => {
+            subtitleBar.classList.remove('is-hover-expanded');
+          }, 320);
+        });
       }
     }
 
@@ -626,12 +690,6 @@
       if (e.target.closest('#hud-quick-copy')) {
         e.stopPropagation();
         copyToClipboard();
-        return;
-      }
-      if (e.target.closest('#hud-toggle-unfold')) {
-        e.stopPropagation();
-        currentSettings.isBarUnfolded = !currentSettings.isBarUnfolded;
-        saveSettings({ isBarUnfolded: currentSettings.isBarUnfolded });
         return;
       }
       if (e.target.closest('#hud-minimize-btn')) {
@@ -869,7 +927,7 @@
             <div>
               <div class="modal-title">
                 <span>Maciota Technical SEO</span>
-                <a href="https://www.linkedin.com/in/joseseoayres/?" target="_blank" rel="noopener" style="color:var(--accent); text-decoration:none; font-size:11px; margin-left:8px; font-weight:600;" title="Ver perfil no LinkedIn">By José SEO Ayres ↗</a>
+                <a href="https://www.linkedin.com/in/joseseoayres/" target="_blank" rel="noopener" style="color:var(--accent); text-decoration:none; font-size:11px; margin-left:8px; font-weight:600;" title="Ver perfil no LinkedIn">By José SEO Ayres ↗</a>
               </div>
               <div class="modal-subtitle" id="modal-url-subtitle">${escapeHtml(window.location.href)}</div>
             </div>
@@ -1306,6 +1364,13 @@
               <option value="large" ${currentSettings.fontSize === 'large' ? 'selected' : ''}>Grande (15px)</option>
             </select>
           </div>
+          <div>
+            <label style="font-size:12px; color:var(--text-muted); display:block; margin-bottom:4px;">Modo Dinâmico:</label>
+            <select class="settings-select" id="select-hud-interaction">
+              <option value="hover-unfold" ${(currentSettings.hudInteractionMode || 'hover-unfold') === 'hover-unfold' ? 'selected' : ''}>Auto-desdobrar no Hover (Recomendado)</option>
+              <option value="edge-slide" ${currentSettings.hudInteractionMode === 'edge-slide' ? 'selected' : ''}>Deslizar Lateralmente nas Bordas</option>
+            </select>
+          </div>
         </div>
 
         <div class="settings-section-title">Padrões de Exclusão de URLs</div>
@@ -1316,7 +1381,7 @@
           <textarea id="modal-txt-excluded" class="settings-select" style="width:100%; height:50px; resize:vertical; font-family:inherit; box-sizing:border-box;">${(currentSettings.excludedUrls || []).join(', ')}</textarea>
           <div style="display:flex; justify-content:space-between; align-items:center; margin-top:8px;">
             <button id="modal-btn-save-excluded" class="action-btn" style="font-size:11px;">Salvar Exclusões</button>
-            <a href="https://www.linkedin.com/in/joseseoayres/?" target="_blank" rel="noopener" style="color:var(--accent); text-decoration:none; font-size:11px; font-weight:600;">
+            <a href="https://www.linkedin.com/in/joseseoayres/" target="_blank" rel="noopener" style="color:var(--accent); text-decoration:none; font-size:11px; font-weight:600;">
               By José SEO Ayres ↗
             </a>
           </div>
@@ -1477,6 +1542,13 @@
     if (fontSelect) {
       fontSelect.addEventListener('change', () => {
         saveSettings({ fontSize: fontSelect.value });
+      });
+    }
+
+    const interactionSelect = shadowRoot.getElementById('select-hud-interaction');
+    if (interactionSelect) {
+      interactionSelect.addEventListener('change', () => {
+        saveSettings({ hudInteractionMode: interactionSelect.value });
       });
     }
 
@@ -1936,21 +2008,19 @@
         padding: 6px 14px;
         display: inline-flex;
         flex-direction: column;
-        gap: 6px;
+        gap: 0;
         font-size: var(--font-base);
         color: var(--text-main);
         max-width: 95vw;
         user-select: none;
         cursor: pointer;
-        transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease, border-radius 0.2s ease;
+        transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease, border-radius 0.25s ease;
       }
-      .seo-subtitle-bar.is-unfolded {
+      .seo-subtitle-bar:hover,
+      .seo-subtitle-bar.is-hover-expanded {
         border-radius: 20px;
-        padding: 6px 14px 8px;
-      }
-      .seo-subtitle-bar:hover {
-        transform: translateY(-2px);
         box-shadow: 0 14px 35px -5px rgba(0, 0, 0, 0.6), 0 0 20px rgba(var(--accent-rgb), 0.25);
+        transform: translateY(-2px);
       }
 
       .hud-main-row {
@@ -1997,21 +2067,49 @@
       .hud-chips-primary { display: inline-flex; align-items: center; gap: 6px; }
       .hud-chips-container { display: inline-flex; align-items: center; gap: 6px; }
 
+      /* Secondary Row (Auto-Unfold on Hover) */
       .hud-secondary-row {
-        display: inline-flex;
+        display: flex;
         align-items: center;
         justify-content: center;
         flex-wrap: wrap;
         gap: 6px;
         width: 100%;
+        max-height: 0;
+        opacity: 0;
+        overflow: hidden;
+        pointer-events: none;
+        padding-top: 0;
+        margin-top: 0;
+        border-top: 1px solid transparent;
+        transition: max-height 0.28s cubic-bezier(0.16, 1, 0.3, 1),
+                    opacity 0.22s ease,
+                    padding 0.22s ease,
+                    margin 0.22s ease,
+                    border-color 0.22s ease;
+      }
+      .seo-subtitle-bar:hover .hud-secondary-row,
+      .seo-subtitle-bar.is-hover-expanded .hud-secondary-row {
+        max-height: 150px;
+        opacity: 1;
+        pointer-events: auto;
         padding-top: 5px;
-        border-top: 1px solid rgba(255, 255, 255, 0.1);
-        animation: hudUnfoldIn 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+        margin-top: 4px;
+        border-top-color: rgba(255, 255, 255, 0.1);
       }
-      @keyframes hudUnfoldIn {
-        from { opacity: 0; transform: translateY(-4px); }
-        to { opacity: 1; transform: translateY(0); }
+
+      /* Single-Track Edge-Slide Container */
+      .chips-slide-container {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        overflow-x: auto;
+        scrollbar-width: none;
+        white-space: nowrap;
+        scroll-behavior: auto;
+        max-width: calc(85vw - 230px);
       }
+      .chips-slide-container::-webkit-scrollbar { display: none; }
 
       .hud-chip {
         display: inline-flex;
@@ -2065,32 +2163,6 @@
         line-height: 1;
       }
       .hud-btn-copy:hover { background: rgba(var(--accent-rgb), 0.25); color: #ffffff; transform: scale(1.08); }
-
-      .hud-btn-unfold {
-        color: var(--accent);
-        font-size: 13px;
-        padding: 2px 6px;
-        border-radius: 6px;
-        line-height: 1;
-        transition: all 0.2s ease;
-        border: 1px solid transparent;
-      }
-      .hud-btn-unfold:hover {
-        background: rgba(var(--accent-rgb), 0.2);
-        border-color: rgba(var(--accent-rgb), 0.35);
-        color: #fff;
-        transform: scale(1.1);
-      }
-      .hud-btn-unfold.active {
-        background: rgba(var(--accent-rgb), 0.22);
-        border-color: rgba(var(--accent-rgb), 0.4);
-        color: #fff;
-      }
-      .hud-unfold-arrow {
-        display: inline-block;
-        font-weight: 800;
-        transform: scale(1.1);
-      }
 
       .seo-minimized-pill {
         position: fixed;

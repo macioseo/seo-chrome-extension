@@ -2,7 +2,7 @@
 
 Uma extensão de SEO **absurdamente leve, rápida e intuitiva**, inspirada no formato de **legendas cinematográficas de filmes**.
 
-**Criado por:** [José SEO Ayres](https://www.linkedin.com/in/joseseoayres/?)  
+**Criado por:** [José SEO Ayres](https://www.linkedin.com/in/joseseoayres/)  
 **Versão:** 2.1.0 (Manifest V3)
 
 ---
@@ -12,7 +12,7 @@ Uma extensão de SEO **absurdamente leve, rápida e intuitiva**, inspirada no fo
 ### 1. 🏷️ Identidade & Créditos
 - Nome oficial da extensão: **Maciota Technical SEO**.
 - Link integrado no popup e no modal para o perfil do LinkedIn de **José SEO Ayres**:  
-  👉 [https://www.linkedin.com/in/joseseoayres/?](https://www.linkedin.com/in/joseseoayres/?)
+  👉 [https://www.linkedin.com/in/joseseoayres/](https://www.linkedin.com/in/joseseoayres/)
 
 ---
 
