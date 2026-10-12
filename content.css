@@ -175,12 +175,14 @@
   max-width: 95vw;
   user-select: none;
   cursor: pointer;
+  box-sizing: border-box;
+  min-height: 38px;
   transition: box-shadow 0.25s ease, border-color 0.25s ease, border-radius 0.25s ease;
 }
 
-.seo-subtitle-bar:hover,
-.seo-subtitle-bar.is-hover-expanded {
-  border-radius: 20px;
+.seo-subtitle-bar.is-unfolded {
+  border-radius: 18px;
+  padding: 6px 14px 8px;
   box-shadow: 0 14px 35px -5px rgba(0, 0, 0, 0.6), 0 0 20px rgba(var(--accent-rgb), 0.25);
   border-color: rgba(var(--accent-rgb), 0.5);
 }
@@ -190,6 +192,8 @@
   align-items: center;
   gap: 8px;
   width: 100%;
+  height: 26px;
+  box-sizing: border-box;
 }
 
 /* Brand badge / Logo Icon */
@@ -233,15 +237,11 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  box-sizing: border-box;
+  height: 26px;
 }
 
-.hud-chips-container {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
-/* Secondary Row (Auto-Unfold on Hover) */
+/* Secondary Row (Unfolded Options) */
 .hud-secondary-row {
   display: flex;
   align-items: center;
@@ -249,43 +249,16 @@
   flex-wrap: wrap;
   gap: 6px;
   width: 100%;
-  max-height: 0;
-  opacity: 0;
-  overflow: hidden;
-  pointer-events: none;
-  padding-top: 0;
-  margin-top: 0;
-  border-top: 1px solid transparent;
-  transition: max-height 0.28s cubic-bezier(0.16, 1, 0.3, 1),
-              opacity 0.22s ease,
-              padding 0.22s ease,
-              margin 0.22s ease,
-              border-color 0.22s ease;
-}
-
-.seo-subtitle-bar.is-hover-expanded .hud-secondary-row {
-  max-height: 150px;
-  opacity: 1;
-  pointer-events: auto;
   padding-top: 5px;
   margin-top: 4px;
-  border-top-color: rgba(255, 255, 255, 0.1);
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  box-sizing: border-box;
+  animation: hudUnfoldIn 0.2s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-/* Single-Track Edge-Slide Container */
-.chips-slide-container {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  overflow-x: auto;
-  scrollbar-width: none;
-  white-space: nowrap;
-  scroll-behavior: auto;
-  max-width: calc(85vw - 230px);
-}
-
-.chips-slide-container::-webkit-scrollbar {
-  display: none;
+@keyframes hudUnfoldIn {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: translateY(0); }
 }
 
 .hud-chip {
@@ -293,13 +266,17 @@
   align-items: center;
   gap: 4px;
   background: var(--chip-bg);
-  padding: 3px 8px;
-  border-radius: 12px;
+  height: 22px;
+  line-height: 22px;
+  padding: 0 8px;
+  border-radius: 11px;
   border: 1px solid rgba(255, 255, 255, 0.08);
   font-size: var(--font-badge);
   font-weight: 500;
   color: var(--text-main);
-  transition: background 0.15s ease, border-color 0.15s ease;
+  box-sizing: border-box;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .hud-chip:hover {
@@ -312,11 +289,31 @@
   font-size: 0.88em;
   text-transform: uppercase;
   letter-spacing: 0.4px;
+  line-height: 1;
 }
 
 .chip-val {
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  display: inline-block;
+  white-space: nowrap;
 }
+
+/* Espaço reservado estável para impedir alteração de largura e altura */
+.chip-val-ttfb { min-width: 44px; text-align: right; }
+.chip-val-lcp { min-width: 32px; text-align: right; }
+.chip-val-cls { min-width: 28px; text-align: right; }
+.chip-val-status { min-width: 52px; text-align: center; }
+.chip-val-len { min-width: 28px; text-align: right; }
+.chip-val-html { min-width: 46px; text-align: right; }
+.chip-val-heavy { min-width: 14px; text-align: center; }
+.chip-val-variants { min-width: 56px; text-align: center; }
+.chip-val-canon { min-width: 38px; text-align: center; }
+.chip-val-sitemap { min-width: 52px; text-align: center; }
+.chip-val-robots { min-width: 44px; text-align: center; }
+.chip-val-headings { min-width: 54px; text-align: center; }
+.chip-val-schema { min-width: 42px; text-align: center; }
 
 .chip-good {
   color: var(--good);
@@ -372,6 +369,38 @@
   background: rgba(var(--accent-rgb), 0.25);
   color: #ffffff;
   transform: scale(1.08);
+}
+
+/* Botão da Seta (Unfold) */
+.hud-btn-unfold {
+  color: var(--accent);
+  font-size: 13px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  line-height: 1;
+  border: 1px solid transparent;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.hud-btn-unfold:hover {
+  background: rgba(var(--accent-rgb), 0.2);
+  border-color: rgba(var(--accent-rgb), 0.35);
+  color: #fff;
+  transform: scale(1.1);
+}
+
+.hud-btn-unfold.active {
+  background: rgba(var(--accent-rgb), 0.22);
+  border-color: rgba(var(--accent-rgb), 0.4);
+  color: #fff;
+}
+
+.hud-unfold-arrow {
+  display: inline-block;
+  font-weight: 800;
+  transition: transform 0.2s ease;
 }
 
 /* Minimized Floating Dot */

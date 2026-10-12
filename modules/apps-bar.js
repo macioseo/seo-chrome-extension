@@ -6,6 +6,9 @@
 export function renderAppsBar(targetWrapper, currentUrl, showToast) {
   if (!targetWrapper) return;
 
+  // Impede rigorosamente duplicação da barra de aplicativos
+  if (targetWrapper.querySelector('#seo-apps-secondary-bar')) return;
+
   const urlObj = new URL(currentUrl);
   const hostname = urlObj.hostname;
   const origin = urlObj.origin;
@@ -17,6 +20,7 @@ export function renderAppsBar(targetWrapper, currentUrl, showToast) {
 
   // Read saved GSC / GA4 bindings
   chrome.storage.sync.get(['gsc_properties', 'ga4_properties', 'sf_cli_template'], (result) => {
+    if (targetWrapper.querySelector('#seo-apps-secondary-bar')) return;
     const gscMap = result.gsc_properties || {};
     const ga4Map = result.ga4_properties || {};
     const sfTemplate = result.sf_cli_template || 'ScreamingFrogSEOSpiderCli --crawl "{URL}" --headless --save-crawl --output-folder "%USERPROFILE%\\Documents\\SFrogReports"';

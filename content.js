@@ -13,10 +13,10 @@
   const DEFAULT_SETTINGS = {
     visible: true,
     showAppsBar: false,        // Only loaded/rendered when enabled by user
+    isBarUnfolded: false,      // Controlado pela seta de desdobrar (▾ / ▴)
     position: 'bottom-center', // 'bottom-center', 'bottom-bar', 'top-bar', 'floating-pill'
     fontSize: 'medium',        // 'small', 'medium', 'large'
     theme: 'cinema',           // 'cinema', 'matrix-dark', 'oled', 'frosted'
-    hudInteractionMode: 'hover-unfold', // 'hover-unfold' (auto-desdobrar no hover) | 'edge-slide' (deslizar lateralmente)
     excludedUrls: ['google.com', 'facebook.com', 'instagram.com', 'linkedin.com', 'twitter.com', 'x.com'],
     chips: {
       status: true,
@@ -546,198 +546,190 @@
     }
 
     hudContainer.style.display = 'flex';
-    hudContainer.innerHTML = '';
 
-    // CONDITIONAL LAZY LOAD: Secondary Apps Bar
+    // 1. Slot Dedicado para Barra de Aplicativos (Nunca duplica)
+    let appsBarSlot = shadowRoot.getElementById('hud-apps-bar-slot');
+    if (!appsBarSlot) {
+      appsBarSlot = document.createElement('div');
+      appsBarSlot.id = 'hud-apps-bar-slot';
+      hudContainer.prepend(appsBarSlot);
+    }
+
     if (currentSettings.showAppsBar) {
-      import(getModuleUrl('apps-bar.js'))
-        .then((module) => {
-          module.renderAppsBar(hudContainer, window.location.href, showToast);
-        })
-        .catch((err) => console.warn('Could not load apps-bar module:', err));
-    }
-
-    // Main Subtitle Bar
-    const mode = currentSettings.hudInteractionMode || 'hover-unfold';
-    const subtitleBar = document.createElement('div');
-    subtitleBar.className = `seo-subtitle-bar mode-${mode}`;
-    subtitleBar.id = 'seo-hud-bar';
-
-    // Top / Main Row
-    const mainRow = document.createElement('div');
-    mainRow.className = 'hud-main-row';
-
-    // 1. Brand (Maciota SEO)
-    const brandWrap = document.createElement('div');
-    brandWrap.className = 'hud-brand';
-    brandWrap.id = 'hud-brand-wrap';
-    brandWrap.title = 'Maciota Technical SEO';
-    brandWrap.innerHTML = `
-      <span class="hud-radar-dot"></span>
-      <span class="hud-brand-text">Maciota SEO</span>
-    `;
-    mainRow.appendChild(brandWrap);
-
-    // 2. Slot de Notificações Google (Bomba Updates & Ouro Search Central)
-    const alertsSlot = document.createElement('div');
-    alertsSlot.className = 'hud-alerts-slot';
-    alertsSlot.id = 'hud-alerts-slot';
-    mainRow.appendChild(alertsSlot);
-
-    // 3. Caixa de seleção para ativar segunda barra de aplicativos rápidos
-    const appsToggle = document.createElement('label');
-    appsToggle.className = `hud-apps-checkbox-label ${currentSettings.showAppsBar ? 'is-active' : ''}`;
-    appsToggle.id = 'hud-apps-toggle-wrap';
-    appsToggle.title = 'Ativar/desativar segunda barra de aplicativos (GSC, GA4, Semrush, Botify, Screaming Frog CLI)';
-    appsToggle.innerHTML = `
-      <input type="checkbox" id="hud-checkbox-apps" ${currentSettings.showAppsBar ? 'checked' : ''}>
-      <span class="apps-label-text">⚡ Apps</span>
-    `;
-    mainRow.appendChild(appsToggle);
-
-    // Listener na caixa de seleção de Apps
-    const appsCheckbox = appsToggle.querySelector('#hud-checkbox-apps');
-    if (appsCheckbox) {
-      appsCheckbox.addEventListener('change', (e) => {
-        e.stopPropagation();
-        currentSettings.showAppsBar = Boolean(appsCheckbox.checked);
-        saveSettings({ showAppsBar: currentSettings.showAppsBar });
-      });
-    }
-
-    if (mode === 'edge-slide') {
-      // CARROSSEL DE DESLIZAMENTO LATERAL NAS BORDAS
-      const chipsSlide = document.createElement('div');
-      chipsSlide.className = 'chips-slide-container';
-      chipsSlide.id = 'hud-chips-slide';
-      chipsSlide.innerHTML = renderChipsHtml();
-      mainRow.appendChild(chipsSlide);
-
-      let glideAnimationId = null;
-      let glideSpeed = 0;
-
-      function startGlide(speed) {
-        glideSpeed = speed;
-        if (!glideAnimationId) {
-          function step() {
-            if (glideSpeed !== 0 && chipsSlide) {
-              chipsSlide.scrollLeft += glideSpeed;
-              glideAnimationId = requestAnimationFrame(step);
-            } else {
-              glideAnimationId = null;
-            }
-          }
-          glideAnimationId = requestAnimationFrame(step);
-        }
+      if (!appsBarSlot.querySelector('#seo-apps-secondary-bar')) {
+        import(getModuleUrl('apps-bar.js'))
+          .then((module) => {
+            module.renderAppsBar(appsBarSlot, window.location.href, showToast);
+          })
+          .catch((err) => console.warn('Could not load apps-bar module:', err));
       }
-
-      function stopGlide() {
-        glideSpeed = 0;
-        if (glideAnimationId) {
-          cancelAnimationFrame(glideAnimationId);
-          glideAnimationId = null;
-        }
-      }
-
-      chipsSlide.addEventListener('mousemove', (e) => {
-        const rect = chipsSlide.getBoundingClientRect();
-        const x = e.clientX - rect.left;
-        const width = rect.width;
-        const edgeThreshold = Math.min(100, Math.max(40, width * 0.22));
-
-        if (x > width - edgeThreshold) {
-          const ratio = (x - (width - edgeThreshold)) / edgeThreshold;
-          startGlide(Math.max(1, Math.round(ratio * 8)));
-        } else if (x < edgeThreshold) {
-          const ratio = (edgeThreshold - x) / edgeThreshold;
-          startGlide(-Math.max(1, Math.round(ratio * 8)));
-        } else {
-          stopGlide();
-        }
-      });
-
-      chipsSlide.addEventListener('mouseleave', () => stopGlide());
     } else {
-      // AUTO-DESDOBRAMENTO INTELIGENTE AO RECEBER O DESTAQUE DO MOUSE (HOVER)
+      appsBarSlot.innerHTML = '';
+    }
+
+    // 2. Barra Principal de Legenda
+    let subtitleBar = shadowRoot.getElementById('seo-hud-bar');
+    const isUnfolded = Boolean(currentSettings.isBarUnfolded);
+
+    if (!subtitleBar) {
+      // Primeira montagem do DOM
+      subtitleBar = document.createElement('div');
+      subtitleBar.id = 'seo-hud-bar';
+      subtitleBar.className = `seo-subtitle-bar ${isUnfolded ? 'is-unfolded' : ''}`;
+
+      const mainRow = document.createElement('div');
+      mainRow.className = 'hud-main-row';
+
+      // 2.1 Brand (Maciota SEO)
+      const brandWrap = document.createElement('div');
+      brandWrap.className = 'hud-brand';
+      brandWrap.id = 'hud-brand-wrap';
+      brandWrap.title = 'Maciota Technical SEO';
+      brandWrap.innerHTML = `
+        <span class="hud-radar-dot"></span>
+        <span class="hud-brand-text">Maciota SEO</span>
+      `;
+      mainRow.appendChild(brandWrap);
+
+      // 2.2 Slot de Notificações Google (Bomba Updates & Ouro Search Central)
+      const alertsSlot = document.createElement('div');
+      alertsSlot.className = 'hud-alerts-slot';
+      alertsSlot.id = 'hud-alerts-slot';
+      mainRow.appendChild(alertsSlot);
+
+      // 2.3 Caixa de seleção para ativar segunda barra de aplicativos rápidos
+      const appsToggle = document.createElement('label');
+      appsToggle.className = `hud-apps-checkbox-label ${currentSettings.showAppsBar ? 'is-active' : ''}`;
+      appsToggle.id = 'hud-apps-toggle-wrap';
+      appsToggle.title = 'Ativar/desativar segunda barra de aplicativos (GSC, GA4, Semrush, Botify, Screaming Frog CLI)';
+      appsToggle.innerHTML = `
+        <input type="checkbox" id="hud-checkbox-apps" ${currentSettings.showAppsBar ? 'checked' : ''}>
+        <span class="apps-label-text">⚡ Apps</span>
+      `;
+      mainRow.appendChild(appsToggle);
+
+      const appsCheckbox = appsToggle.querySelector('#hud-checkbox-apps');
+      if (appsCheckbox) {
+        appsCheckbox.addEventListener('change', (e) => {
+          e.stopPropagation();
+          currentSettings.showAppsBar = Boolean(appsCheckbox.checked);
+          appsToggle.classList.toggle('is-active', currentSettings.showAppsBar);
+          saveSettings({ showAppsBar: currentSettings.showAppsBar });
+        });
+      }
+
+      // 2.4 Chips Primários
       const primaryChips = document.createElement('div');
       primaryChips.className = 'hud-chips-primary';
+      primaryChips.id = 'hud-chips-primary';
       primaryChips.innerHTML = renderPrimaryChipsHtml();
       mainRow.appendChild(primaryChips);
+
+      // 2.5 Ações Rápidas (Copiar, Detalhes, Seta para Desdobrar, Minimizar)
+      const actionsWrap = document.createElement('div');
+      actionsWrap.className = 'hud-actions';
+      actionsWrap.id = 'hud-actions';
+      actionsWrap.innerHTML = `
+        <button class="hud-btn hud-btn-copy" id="hud-quick-copy" title="Copiar resumo SEO para Excel / Google Docs (1 clique)">
+          📋
+        </button>
+        <button class="hud-btn" id="hud-open-details" title="Ver auditoria detalhada">
+          🔍 Detalhes
+        </button>
+        <button class="hud-btn hud-btn-unfold ${isUnfolded ? 'active' : ''}" id="hud-toggle-unfold" title="${isUnfolded ? 'Recolher opções adicionais' : 'Desdobrar opções adicionais'}">
+          <span class="hud-unfold-arrow">${isUnfolded ? '▴' : '▾'}</span>
+        </button>
+        <button class="hud-btn" id="hud-minimize-btn" title="Minimizar legenda (Alt+S)">
+          ✕
+        </button>
+      `;
+      mainRow.appendChild(actionsWrap);
+      subtitleBar.appendChild(mainRow);
+
+      // 2.6 Fileira Secundária de Chips (Controlada pela seta)
+      const secondaryRow = document.createElement('div');
+      secondaryRow.className = `hud-secondary-row ${isUnfolded ? 'is-open' : ''}`;
+      secondaryRow.id = 'hud-secondary-row';
+      secondaryRow.style.display = isUnfolded ? 'flex' : 'none';
+      if (isUnfolded) {
+        secondaryRow.innerHTML = renderSecondaryChipsHtml();
+      }
+      subtitleBar.appendChild(secondaryRow);
+
+      hudContainer.appendChild(subtitleBar);
+
+      // Listeners na barra
+      subtitleBar.addEventListener('click', (e) => {
+        if (e.target.closest('#hud-quick-copy')) {
+          e.stopPropagation();
+          copyToClipboard();
+          return;
+        }
+        if (e.target.closest('#hud-toggle-unfold')) {
+          e.stopPropagation();
+          currentSettings.isBarUnfolded = !currentSettings.isBarUnfolded;
+          saveSettings({ isBarUnfolded: currentSettings.isBarUnfolded });
+          return;
+        }
+        if (e.target.closest('#hud-apps-toggle-wrap')) {
+          return; // Clique gerenciado pelo checkbox de apps
+        }
+        if (e.target.closest('#hud-minimize-btn')) {
+          e.stopPropagation();
+          state.isMinimized = true;
+          updateHudView();
+          return;
+        }
+        if (e.target.closest('.hud-alert-btn')) {
+          return; // Click handled by alert button
+        }
+        openAuditModal();
+      });
+
+      renderGoogleAlertsInBar();
+    } else {
+      // ATUALIZAÇÃO IN-PLACE SEM DESTRUIR O DOM:
+      // Impede tremores, reflows violentos e duplicações ao alterar valores de métricas!
+      subtitleBar.className = `seo-subtitle-bar ${isUnfolded ? 'is-unfolded' : ''}`;
+
+      // Atualiza o estado da caixa de apps
+      const appsCheckbox = shadowRoot.getElementById('hud-checkbox-apps');
+      const appsToggle = shadowRoot.getElementById('hud-apps-toggle-wrap');
+      if (appsCheckbox && appsToggle) {
+        appsCheckbox.checked = Boolean(currentSettings.showAppsBar);
+        appsToggle.classList.toggle('is-active', currentSettings.showAppsBar);
+      }
+
+      // Atualiza a seta de desdobrar
+      const unfoldBtn = shadowRoot.getElementById('hud-toggle-unfold');
+      if (unfoldBtn) {
+        unfoldBtn.className = `hud-btn hud-btn-unfold ${isUnfolded ? 'active' : ''}`;
+        unfoldBtn.title = isUnfolded ? 'Recolher opções adicionais' : 'Desdobrar opções adicionais';
+        unfoldBtn.innerHTML = `<span class="hud-unfold-arrow">${isUnfolded ? '▴' : '▾'}</span>`;
+      }
+
+      // Atualiza os chips primários no local
+      const primaryChips = shadowRoot.getElementById('hud-chips-primary');
+      if (primaryChips) {
+        primaryChips.innerHTML = renderPrimaryChipsHtml();
+      }
+
+      // Atualiza a fileira secundária
+      let secondaryRow = shadowRoot.getElementById('hud-secondary-row');
+      if (secondaryRow) {
+        if (isUnfolded) {
+          secondaryRow.style.display = 'flex';
+          secondaryRow.className = 'hud-secondary-row is-open';
+          secondaryRow.innerHTML = renderSecondaryChipsHtml();
+        } else {
+          secondaryRow.style.display = 'none';
+          secondaryRow.className = 'hud-secondary-row';
+          secondaryRow.innerHTML = '';
+        }
+      }
+
+      renderGoogleAlertsInBar();
     }
-
-    // Ações rápidas da barra
-    const actionsWrap = document.createElement('div');
-    actionsWrap.className = 'hud-actions';
-    actionsWrap.innerHTML = `
-      <button class="hud-btn hud-btn-copy" id="hud-quick-copy" title="Copiar resumo SEO para Excel / Google Docs (1 clique)">
-        📋
-      </button>
-      <button class="hud-btn" id="hud-open-details" title="Ver auditoria detalhada">
-        🔍 Detalhes
-      </button>
-      <button class="hud-btn" id="hud-minimize-btn" title="Minimizar legenda (Alt+S)">
-        ✕
-      </button>
-    `;
-    mainRow.appendChild(actionsWrap);
-    subtitleBar.appendChild(mainRow);
-
-    // Se for modo auto-desdobramento, acopla a segunda fileira que expande no hover
-    if (mode === 'hover-unfold') {
-      const secondaryHtml = renderSecondaryChipsHtml();
-      if (secondaryHtml) {
-        const secondaryRow = document.createElement('div');
-        secondaryRow.className = 'hud-secondary-row';
-        secondaryRow.id = 'hud-secondary-row';
-        secondaryRow.innerHTML = secondaryHtml;
-        subtitleBar.appendChild(secondaryRow);
-      }
-    }
-
-    // ESTABILIDADE DE HOVER SEM FLICKER: 
-    // Permanece ativa enquanto o mouse permanecer sobre, e mais 1,5 segundos após a retirada do ponteiro!
-    let hoverTimeout = null;
-    subtitleBar.addEventListener('mouseenter', () => {
-      if (hoverTimeout) {
-        clearTimeout(hoverTimeout);
-        hoverTimeout = null;
-      }
-      subtitleBar.classList.add('is-hover-expanded');
-    });
-
-    subtitleBar.addEventListener('mouseleave', () => {
-      if (hoverTimeout) clearTimeout(hoverTimeout);
-      hoverTimeout = setTimeout(() => {
-        subtitleBar.classList.remove('is-hover-expanded');
-      }, 1500); // Exatamente 1,5 segundos de tolerância após retirar o mouse!
-    });
-
-    hudContainer.appendChild(subtitleBar);
-
-    // Render Google Alerts (Bomb / Gold Bars) if any
-    renderGoogleAlertsInBar();
-
-    // Listeners on bar
-    subtitleBar.addEventListener('click', (e) => {
-      if (e.target.closest('#hud-quick-copy')) {
-        e.stopPropagation();
-        copyToClipboard();
-        return;
-      }
-      if (e.target.closest('#hud-apps-toggle-wrap')) {
-        return; // Clique gerenciado pelo checkbox de apps
-      }
-      if (e.target.closest('#hud-minimize-btn')) {
-        e.stopPropagation();
-        state.isMinimized = true;
-        updateHudView();
-        return;
-      }
-      if (e.target.closest('.hud-alert-btn')) {
-        return; // Click handled by alert button
-      }
-      openAuditModal();
-    });
   }
 
   function renderPrimaryChipsHtml() {
@@ -750,14 +742,14 @@
         chips.push(`
           <div class="hud-chip" title="Redirecionamento detectado (${state.redirectCount} salto(s) na navegação - ${state.redirectDuration}ms)">
             <span class="chip-label">HTTP</span>
-            <span class="chip-val chip-warn">30x ➔ 200 (${state.redirectCount}x)</span>
+            <span class="chip-val chip-val-status chip-warn">30x ➔ 200 (${state.redirectCount}x)</span>
           </div>
         `);
       } else {
         chips.push(`
           <div class="hud-chip" title="Status HTTP 200 OK (Acesso direto sem redirecionamento)">
             <span class="chip-label">HTTP</span>
-            <span class="chip-val chip-good">200 OK</span>
+            <span class="chip-val chip-val-status chip-good">200 OK</span>
           </div>
         `);
       }
@@ -769,7 +761,7 @@
       chips.push(`
         <div class="hud-chip" title="Time To First Byte">
           <span class="chip-label">TTFB</span>
-          <span class="chip-val ${clsColor}">${state.vitals.ttfb}ms</span>
+          <span class="chip-val chip-val-ttfb ${clsColor}">${state.vitals.ttfb}ms</span>
         </div>
       `);
     }
@@ -783,9 +775,9 @@
       chips.push(`
         <div class="hud-chip" title="Core Web Vitals: LCP e CLS">
           <span class="chip-label">LCP</span>
-          <span class="chip-val ${lcpClass}">${lcpText}</span>
+          <span class="chip-val chip-val-lcp ${lcpClass}">${lcpText}</span>
           <span class="chip-label" style="margin-left:4px;">CLS</span>
-          <span class="chip-val ${clsClass}">${state.vitals.cls}</span>
+          <span class="chip-val chip-val-cls ${clsClass}">${state.vitals.cls}</span>
         </div>
       `);
     }
@@ -796,7 +788,7 @@
       chips.push(`
         <div class="hud-chip" title="Title: ${escapeHtml(state.title)}">
           <span class="chip-label">Title</span>
-          <span class="chip-val ${tClass}">${state.titleLength}ch</span>
+          <span class="chip-val chip-val-len ${tClass}">${state.titleLength}ch</span>
         </div>
       `);
     }
@@ -808,7 +800,7 @@
       chips.push(`
         <div class="hud-chip" title="Canonical: ${escapeHtml(state.canonical || 'Não declarada')}">
           <span class="chip-label">Canônica</span>
-          <span class="chip-val ${cClass}">${cLabel}</span>
+          <span class="chip-val chip-val-canon ${cClass}">${cLabel}</span>
         </div>
       `);
     }
@@ -824,7 +816,7 @@
       chips.push(`
         <div class="hud-chip" title="Presença no Sitemap XML">
           <span class="chip-label">Sitemap</span>
-          <span class="chip-val ${sClass}">${sText}</span>
+          <span class="chip-val chip-val-sitemap ${sClass}">${sText}</span>
         </div>
       `);
     }
@@ -842,7 +834,7 @@
       chips.push(`
         <div class="hud-chip" title="Description: ${escapeHtml(state.description)}">
           <span class="chip-label">Desc</span>
-          <span class="chip-val ${dClass}">${state.descriptionLength}ch</span>
+          <span class="chip-val chip-val-len ${dClass}">${state.descriptionLength}ch</span>
         </div>
       `);
     }
@@ -852,9 +844,9 @@
       const rClass = state.robotsStatus === 'good' ? 'chip-good' : 'chip-danger';
       const rShort = state.robots.toLowerCase().includes('noindex') ? 'noindex' : 'index';
       chips.push(`
-        <div class="hud-chip" title="Robots: ${escapeHtml(state.robots)}">
+        <div class="hud-chip" title="Meta Robots: ${escapeHtml(state.robots)}">
           <span class="chip-label">Robots</span>
-          <span class="chip-val ${rClass}">${rShort}</span>
+          <span class="chip-val chip-val-robots ${rClass}">${rShort}</span>
         </div>
       `);
     }
@@ -866,7 +858,7 @@
       chips.push(`
         <div class="hud-chip" title="Headings H1">
           <span class="chip-label">Headings</span>
-          <span class="chip-val ${hClass}">${hText}</span>
+          <span class="chip-val chip-val-headings ${hClass}">${hText}</span>
         </div>
       `);
     }
@@ -879,7 +871,7 @@
       chips.push(`
         <div class="hud-chip" title="Schemas: ${state.schemas.join(', ') || 'Nenhum encontrado'}">
           <span class="chip-label">Schema</span>
-          <span class="chip-val ${sClass}">${sLabel}</span>
+          <span class="chip-val chip-val-schema ${sClass}">${sLabel}</span>
         </div>
       `);
     }
@@ -890,7 +882,7 @@
       chips.push(`
         <div class="hud-chip" title="Tamanho do HTML da página">
           <span class="chip-label">HTML</span>
-          <span class="chip-val ${htmlClass}">${state.htmlFormatted}</span>
+          <span class="chip-val chip-val-html ${htmlClass}">${state.htmlFormatted}</span>
         </div>
       `);
     }
@@ -901,7 +893,7 @@
       chips.push(`
         <div class="hud-chip" title="Assets pesados (>100k img/font, >250k css, >850k js)">
           <span class="chip-label">Assets >L</span>
-          <span class="chip-val ${heavyClass}">${state.totalHeavyCount}</span>
+          <span class="chip-val chip-val-heavy ${heavyClass}">${state.totalHeavyCount}</span>
         </div>
       `);
     }
@@ -912,7 +904,7 @@
       chips.push(`
         <div class="hud-chip" title="Variantes de URL (www, https, barra, case)">
           <span class="chip-label">Variantes</span>
-          <span class="chip-val chip-good">${vText}</span>
+          <span class="chip-val chip-val-variants chip-good">${vText}</span>
         </div>
       `);
     }
@@ -1398,13 +1390,6 @@
               <option value="large" ${currentSettings.fontSize === 'large' ? 'selected' : ''}>Grande (15px)</option>
             </select>
           </div>
-          <div>
-            <label style="font-size:12px; color:var(--text-muted); display:block; margin-bottom:4px;">Modo Dinâmico:</label>
-            <select class="settings-select" id="select-hud-interaction">
-              <option value="hover-unfold" ${(currentSettings.hudInteractionMode || 'hover-unfold') === 'hover-unfold' ? 'selected' : ''}>Auto-desdobrar no Hover (Recomendado)</option>
-              <option value="edge-slide" ${currentSettings.hudInteractionMode === 'edge-slide' ? 'selected' : ''}>Deslizar Lateralmente nas Bordas</option>
-            </select>
-          </div>
         </div>
 
         <div class="settings-section-title">Padrões de Exclusão de URLs</div>
@@ -1576,13 +1561,6 @@
     if (fontSelect) {
       fontSelect.addEventListener('change', () => {
         saveSettings({ fontSize: fontSelect.value });
-      });
-    }
-
-    const interactionSelect = shadowRoot.getElementById('select-hud-interaction');
-    if (interactionSelect) {
-      interactionSelect.addEventListener('change', () => {
-        saveSettings({ hudInteractionMode: interactionSelect.value });
       });
     }
 
@@ -2048,11 +2026,13 @@
         max-width: 95vw;
         user-select: none;
         cursor: pointer;
+        box-sizing: border-box;
+        min-height: 38px;
         transition: box-shadow 0.25s ease, border-color 0.25s ease, border-radius 0.25s ease;
       }
-      .seo-subtitle-bar:hover,
-      .seo-subtitle-bar.is-hover-expanded {
-        border-radius: 20px;
+      .seo-subtitle-bar.is-unfolded {
+        border-radius: 18px;
+        padding: 6px 14px 8px;
         box-shadow: 0 14px 35px -5px rgba(0, 0, 0, 0.6), 0 0 20px rgba(var(--accent-rgb), 0.25);
         border-color: rgba(var(--accent-rgb), 0.5);
       }
@@ -2062,6 +2042,8 @@
         align-items: center;
         gap: 8px;
         width: 100%;
+        height: 26px;
+        box-sizing: border-box;
       }
 
       .hud-brand {
@@ -2098,10 +2080,15 @@
         100% { transform: scale(0.9); opacity: 0.8; }
       }
 
-      .hud-chips-primary { display: inline-flex; align-items: center; gap: 6px; }
-      .hud-chips-container { display: inline-flex; align-items: center; gap: 6px; }
+      .hud-chips-primary {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        box-sizing: border-box;
+        height: 26px;
+      }
 
-      /* Secondary Row (Auto-Unfold on Hover) */
+      /* Secondary Row (Unfolded options) */
       .hud-secondary-row {
         display: flex;
         align-items: center;
@@ -2109,56 +2096,53 @@
         flex-wrap: wrap;
         gap: 6px;
         width: 100%;
-        max-height: 0;
-        opacity: 0;
-        overflow: hidden;
-        pointer-events: none;
-        padding-top: 0;
-        margin-top: 0;
-        border-top: 1px solid transparent;
-        transition: max-height 0.28s cubic-bezier(0.16, 1, 0.3, 1),
-                    opacity 0.22s ease,
-                    padding 0.22s ease,
-                    margin 0.22s ease,
-                    border-color 0.22s ease;
-      }
-      .seo-subtitle-bar.is-hover-expanded .hud-secondary-row {
-        max-height: 150px;
-        opacity: 1;
-        pointer-events: auto;
         padding-top: 5px;
         margin-top: 4px;
-        border-top-color: rgba(255, 255, 255, 0.1);
+        border-top: 1px solid rgba(255, 255, 255, 0.1);
+        box-sizing: border-box;
+        animation: hudUnfoldIn 0.2s cubic-bezier(0.16, 1, 0.3, 1);
       }
-
-      /* Single-Track Edge-Slide Container */
-      .chips-slide-container {
-        display: inline-flex;
-        align-items: center;
-        gap: 6px;
-        overflow-x: auto;
-        scrollbar-width: none;
-        white-space: nowrap;
-        scroll-behavior: auto;
-        max-width: calc(85vw - 230px);
+      @keyframes hudUnfoldIn {
+        from { opacity: 0; transform: translateY(-4px); }
+        to { opacity: 1; transform: translateY(0); }
       }
-      .chips-slide-container::-webkit-scrollbar { display: none; }
 
       .hud-chip {
         display: inline-flex;
         align-items: center;
         gap: 4px;
         background: var(--chip-bg);
-        padding: 3px 8px;
-        border-radius: 12px;
+        height: 22px;
+        line-height: 22px;
+        padding: 0 8px;
+        border-radius: 11px;
         border: 1px solid rgba(255, 255, 255, 0.08);
         font-size: var(--font-badge);
         font-weight: 500;
         color: var(--text-main);
+        box-sizing: border-box;
+        white-space: nowrap;
+        flex-shrink: 0;
       }
       .hud-chip:hover { border-color: rgba(var(--accent-rgb), 0.4); background: rgba(255, 255, 255, 0.12); }
-      .chip-label { color: var(--text-muted); font-size: 0.88em; text-transform: uppercase; letter-spacing: 0.4px; }
-      .chip-val { font-weight: 600; }
+      .chip-label { color: var(--text-muted); font-size: 0.88em; text-transform: uppercase; letter-spacing: 0.4px; line-height: 1; }
+      .chip-val { font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1; display: inline-block; white-space: nowrap; }
+
+      /* Espaço reservado estável para impedir alteração de largura e altura */
+      .chip-val-ttfb { min-width: 44px; text-align: right; }
+      .chip-val-lcp { min-width: 32px; text-align: right; }
+      .chip-val-cls { min-width: 28px; text-align: right; }
+      .chip-val-status { min-width: 52px; text-align: center; }
+      .chip-val-len { min-width: 28px; text-align: right; }
+      .chip-val-html { min-width: 46px; text-align: right; }
+      .chip-val-heavy { min-width: 14px; text-align: center; }
+      .chip-val-variants { min-width: 56px; text-align: center; }
+      .chip-val-canon { min-width: 38px; text-align: center; }
+      .chip-val-sitemap { min-width: 52px; text-align: center; }
+      .chip-val-robots { min-width: 44px; text-align: center; }
+      .chip-val-headings { min-width: 54px; text-align: center; }
+      .chip-val-schema { min-width: 42px; text-align: center; }
+
       .chip-good { color: var(--good); }
       .chip-warn { color: var(--warn); }
       .chip-danger { color: var(--danger); }
@@ -2196,6 +2180,35 @@
         line-height: 1;
       }
       .hud-btn-copy:hover { background: rgba(var(--accent-rgb), 0.25); color: #ffffff; transform: scale(1.08); }
+
+      /* Botão da Seta (Unfold) */
+      .hud-btn-unfold {
+        color: var(--accent);
+        font-size: 13px;
+        padding: 2px 6px;
+        border-radius: 6px;
+        line-height: 1;
+        border: 1px solid transparent;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .hud-btn-unfold:hover {
+        background: rgba(var(--accent-rgb), 0.2);
+        border-color: rgba(var(--accent-rgb), 0.35);
+        color: #fff;
+        transform: scale(1.1);
+      }
+      .hud-btn-unfold.active {
+        background: rgba(var(--accent-rgb), 0.22);
+        border-color: rgba(var(--accent-rgb), 0.4);
+        color: #fff;
+      }
+      .hud-unfold-arrow {
+        display: inline-block;
+        font-weight: 800;
+        transition: transform 0.2s ease;
+      }
 
       .seo-minimized-pill {
         position: fixed;

@@ -9,10 +9,11 @@ Uma extensão de SEO **absurdamente leve, rápida e intuitiva**, inspirada no fo
 
 ## ✨ Destaques & Funcionalidades (v2.2)
 
-### 1. 🛡️ Estabilidade Total de Hover na Barra (Anti-Jitter com 1,5s de Tolerância)
-- Eliminação definitiva da oscilação ("subindo e descendo várias vezes por segundo").
-- **Zero deslocamento vertical subpixel:** removida animação `translateY(-2px)` no estado de hover, fixando a geometria e bordas da barra com precisão.
-- **Permanência inteligente de 1,5 segundos:** ao passar o ponteiro do mouse, a barra desdobra suas métricas secundárias suavemente e permanece aberta enquanto o ponteiro estiver sobre ela, mantendo-se ativa por **mais 1,5 segundos após a retirada do mouse**, evitando fechamentos acidentais.
+### 1. 🎯 Seta Manual para Desdobrar & Estabilidade Dimensional Absoluta
+- **Seta Manual (`▾` / `▴`):** Desdobramento e recolhimento das métricas estendidas controlado exclusivamente pelo clique manual na seta, eliminando qualquer comportamento instável ou acidental.
+- **Fim dos tremores por alteração de métricas:** O HUD agora é atualizado *in-place*, sem destruir o DOM quando valores de TTFB, LCP, CLS, sitemap ou variantes chegam.
+- **Largura e altura estritamente estáveis:** Chips com altura fixa (22px), alinhamentos rígidos e números tabulares (`tabular-nums`) com larguras mínimas reservadas, garantindo que atualizações de métricas numéricas não alterem as dimensões da barra nem desloquem elementos.
+- **Prevenção total de duplicação:** A segunda barra de aplicativos agora conta com guardas atômicas e slot exclusivo, nunca duplicando sua exibição.
 
 ---
 
