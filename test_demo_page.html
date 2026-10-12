@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Exemplo Especializado em SEO v2 - Teste Completo</title>
+  <meta name="description" content="Página de teste desenvolvida para validar a versão 2 da extensão SEO Subtitles. Auditoria de metatags, schema JSON-LD, Core Web Vitals, Headings e links.">
+  <link rel="canonical" href="https://exemplo.com.br/artigo-seo">
+  <meta name="robots" content="index, follow, max-snippet:-1, max-image-preview:large">
+  
+  <!-- Open Graph -->
+  <meta property="og:title" content="Artigo Especializado em SEO v2">
+  <meta property="og:description" content="Guia completo de testes de performance, headings e links semânticos.">
+  <meta property="og:type" content="article">
+
+  <!-- Schema.org JSON-LD -->
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "Article",
+    "headline": "Guia de SEO com Legendas em Tempo Real v2",
+    "author": {
+      "@type": "Person",
+      "name": "Especialista SEO"
+    },
+    "publisher": {
+      "@type": "Organization",
+      "name": "SEO Assistant Labs"
+    },
+    "datePublished": "2026-10-12"
+  }
+  </script>
+
+  <style>
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      margin: 0;
+      padding: 0;
+      line-height: 1.6;
+      background: #f8fafc;
+      color: #1e293b;
+    }
+    header {
+      background: #0f172a;
+      color: white;
+      padding: 16px 30px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    nav a {
+      color: #94a3b8;
+      text-decoration: none;
+      margin-left: 20px;
+      font-weight: 500;
+    }
+    nav a:hover { color: #38bdf8; }
+    main {
+      max-width: 900px;
+      margin: 30px auto 80px;
+      padding: 0 20px;
+    }
+    h1 { color: #0f172a; font-size: 28px; margin-bottom: 12px; }
+    h2 { color: #1e293b; font-size: 22px; margin-top: 28px; }
+    h4 { color: #475569; font-size: 16px; margin-top: 18px; } /* Salto proposital para testar detector de hierarquia */
+    .card { background: white; padding: 20px; border-radius: 12px; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1); margin-top: 20px; }
+    .btn { display: inline-block; padding: 10px 20px; background: #0284c7; color: white; border-radius: 6px; text-decoration: none; font-weight: 600; margin-top: 10px; }
+    footer {
+      background: #0f172a;
+      color: #94a3b8;
+      padding: 40px 30px;
+      text-align: center;
+      margin-top: 80px;
+    }
+    footer a { color: #38bdf8; text-decoration: none; margin: 0 10px; }
+  </style>
+</head>
+<body>
+  <!-- Semantic Header / Menu -->
+  <header>
+    <div style="font-weight:bold; font-size:18px; color:#facc15;">SEO Assistant Test Site</div>
+    <nav>
+      <a href="https://exemplo.com.br/">Início (Menu)</a>
+      <a href="https://exemplo.com.br/sobre">Sobre Nós</a>
+      <a href="https://exemplo.com.br/servicos">Serviços</a>
+      <a href="https://google.com" target="_blank" rel="noopener nofollow">Google (Externo NF)</a>
+    </nav>
+  </header>
+
+  <main>
+    <!-- H1 da Página -->
+    <h1>Guia de SEO com Legendas em Tempo Real v2.0</h1>
+    <p>Esta página simula uma publicação rica com metatags, schema JSON-LD, headings hierárquicos e links mapeados em pixels.</p>
+
+    <div class="card">
+      <!-- H2 da Página -->
+      <h2>Métricas e Recursos para Validação na v2.0</h2>
+      <ul>
+        <li><strong>Google Updates / Alertas:</strong> Se houver novo incidente ou update do Google, a bomba estilizada com o 'G' aparecerá na legenda.</li>
+        <li><strong>Google Search Central Blog:</strong> Se houver novo artigo recente, as barras de ouro brilhantes aparecerão na legenda.</li>
+        <li><strong>Segunda Barra de Apps:</strong> Ative nas configurações para ver os botões de GSC, GA4, Ahrefs, Semrush, Botify e Screaming Frog CLI.</li>
+        <li><strong>Hierarquia de Headings:</strong> Observe abaixo que inserimos propositalmente um <code>&lt;h4&gt;</code> pulando o <code>&lt;h3&gt;</code> para testar o detector de saltos hierárquicos!</li>
+        <li><strong>Links por Dobras:</strong> Links no menu topo, nesta primeira dobra, no corpo e no rodapé.</li>
+      </ul>
+      <a href="https://exemplo.com.br/artigo-detalhado" class="btn">Link da 1ª Dobra (Interno)</a>
+    </div>
+
+    <!-- H4 proposital (Salto hierárquico H2 -> H4 sem passar por H3) -->
+    <h4>Sub-seção com Salto Hierárquico Proposital (H4)</h4>
+    <p>O analisador de headings da extensão deve identificar: <em>"Salto hierárquico: pulou H3 (foi de H2 para H4)"</em>.</p>
+
+    <!-- H2 adicional -->
+    <h2>Mais Conteúdo no Meio da Página (Corpo)</h2>
+    <p>Parágrafo contendo links adicionais de teste no corpo da página: <a href="https://exemplo.com.br/contato">Entre em Contato</a> ou veja nossos <a href="https://exemplo.com.br/estudos-de-caso">Estudos de Caso</a>.</p>
+  </main>
+
+  <!-- Semantic Footer / Rodapé -->
+  <footer>
+    <p>&copy; 2026 SEO Assistant Labs. Todos os direitos reservados.</p>
+    <p>
+      <a href="https://exemplo.com.br/privacidade">Política de Privacidade (Rodapé)</a> | 
+      <a href="https://exemplo.com.br/termos">Termos de Uso</a> | 
+      <a href="https://exemplo.com.br/sitemap.xml">Mapa do Site XML</a>
+    </p>
+  </footer>
+</body>
+</html>

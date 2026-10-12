@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Maciota Technical SEO</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <div class="popup-container">
+    <!-- Header com Nome e Autor -->
+    <header class="popup-header">
+      <div class="brand">
+        <span class="radar-dot"></span>
+        <div class="brand-text">
+          <h1>Maciota Technical SEO</h1>
+          <div class="author-credits">
+            <a href="https://www.linkedin.com/in/joseseoayres/?" target="_blank" rel="noopener" class="author-link" title="Ver perfil no LinkedIn">
+              By José SEO Ayres ↗
+            </a>
+          </div>
+        </div>
+      </div>
+      <label class="switch" title="Ativar ou desativar a legenda nesta página">
+        <input type="checkbox" id="toggle-visible" checked>
+        <span class="slider"></span>
+      </label>
+    </header>
+
+    <!-- Quick Export Hub (1-Click Actions) -->
+    <section class="section-actions">
+      <div class="section-title">Ações Rápidas em 1 Clique</div>
+      <div class="action-grid">
+        <button class="btn btn-primary" id="btn-quick-copy" title="Copia todos os dados em formato de tabela para colar direto no Excel ou Google Sheets">
+          <span class="btn-icon">📋</span>
+          <span>Copiar p/ Excel / Docs</span>
+        </button>
+        <button class="btn" id="btn-export-csv" title="Download do arquivo CSV da página">
+          <span class="btn-icon">📊</span>
+          <span>Baixar CSV</span>
+        </button>
+        <button class="btn" id="btn-export-md" title="Download do relatório em Markdown">
+          <span class="btn-icon">📝</span>
+          <span>Markdown</span>
+        </button>
+        <button class="btn" id="btn-export-pdf" title="Abrir impressão e salvar PDF">
+          <span class="btn-icon">🖨️</span>
+          <span>PDF / Print</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- Apps Bar Toggle -->
+    <section class="section-config" style="background:#0f172a; border-color:rgba(56,189,248,0.25);">
+      <div class="field-row">
+        <div>
+          <strong style="color:#38bdf8; font-size:12px;">Segunda Barra de Apps</strong>
+          <div style="font-size:10px; color:#94a3b8;">GSC, GA4, Ahrefs, Semrush, Botify, SFrog CLI</div>
+        </div>
+        <label class="switch" title="Ativar segunda barra de aplicativos">
+          <input type="checkbox" id="toggle-apps-bar">
+          <span class="slider"></span>
+        </label>
+      </div>
+    </section>
+
+    <!-- Subtitle Customization -->
+    <section class="section-config">
+      <div class="section-title">Configurações da Legenda</div>
+      
+      <div class="field-row">
+        <label for="select-position">Posição na Tela:</label>
+        <select id="select-position" class="select-input">
+          <option value="bottom-center">Rodapé Centralizado (Cinema)</option>
+          <option value="bottom-bar">Barra de Rodapé Completa</option>
+          <option value="top-bar">Barra Superior (Topo)</option>
+          <option value="floating-pill">Pílula Flutuante Canto</option>
+        </select>
+      </div>
+
+      <div class="field-row">
+        <label for="select-theme">Tema Visual:</label>
+        <select id="select-theme" class="select-input">
+          <option value="cinema">Cinema Subtitle (Dark + Gold)</option>
+          <option value="matrix-dark">Cyberpunk Cyan / Dark</option>
+          <option value="oled">OLED Pure Black</option>
+          <option value="frosted">Frosted Minimal Light</option>
+        </select>
+      </div>
+
+      <div class="field-row">
+        <label for="select-font">Tamanho da Fonte:</label>
+        <select id="select-font" class="select-input">
+          <option value="small">Pequeno (11px)</option>
+          <option value="medium">Médio (13px)</option>
+          <option value="large">Grande (15px)</option>
+        </select>
+      </div>
+    </section>
+
+    <!-- Lista de Exclusão de URLs -->
+    <section class="section-config">
+      <div class="section-title">Padrões de Exclusão de URLs</div>
+      <div style="font-size:10px; color:#94a3b8; margin-bottom:6px;">
+        A extensão não será exibida nos domínios abaixo (separados por vírgula):
+      </div>
+      <textarea id="txt-excluded-urls" class="excluded-textarea" placeholder="google.com, facebook.com, instagram.com"></textarea>
+      <div style="display:flex; justify-content:flex-end; margin-top:4px;">
+        <button id="btn-save-excluded" class="btn" style="padding:4px 8px; font-size:10px;">Salvar Exclusões</button>
+      </div>
+    </section>
+
+    <!-- Chips to Display on Subtitle Ticker -->
+    <section class="section-chips">
+      <div class="section-title">Informações a Exibir na Legenda</div>
+      <div class="chips-grid">
+        <label class="chip-checkbox">
+          <input type="checkbox" id="chip-status" checked>
+          <span>Status HTTP (Redirect)</span>
+        </label>
+        <label class="chip-checkbox">
+          <input type="checkbox" id="chip-ttfb" checked>
+          <span>TTFB (1º Byte)</span>
+        </label>
+        <label class="chip-checkbox">
+          <input type="checkbox" id="chip-vitals" checked>
+          <span>Vitals (LCP, CLS)</span>
+        </label>
+        <label class="chip-checkbox">
+          <input type="checkbox" id="chip-title" checked>
+          <span>Title & Chars</span>
+        </label>
+        <label class="chip-checkbox">
+          <input type="checkbox" id="chip-desc" checked>
+          <span>Meta Description</span>
+        </label>
+        <label class="chip-checkbox">
+          <input type="checkbox" id="chip-canonical" checked>
+          <span>URL Canônica</span>
+        </label>
+        <label class="chip-checkbox">
+          <input type="checkbox" id="chip-robots" checked>
+          <span>Meta Robots</span>
+        </label>
+        <label class="chip-checkbox">
+          <input type="checkbox" id="chip-headings" checked>
+          <span>Headings (H1 a H6)</span>
+        </label>
+        <label class="chip-checkbox">
+          <input type="checkbox" id="chip-sitemap" checked>
+          <span>Sitemap XML</span>
+        </label>
+        <label class="chip-checkbox">
+          <input type="checkbox" id="chip-schema" checked>
+          <span>Schemas</span>
+        </label>
+        <label class="chip-checkbox">
+          <input type="checkbox" id="chip-htmlSize" checked>
+          <span>Tamanho HTML</span>
+        </label>
+        <label class="chip-checkbox">
+          <input type="checkbox" id="chip-heavyAssets" checked>
+          <span>Assets &gt; Limites</span>
+        </label>
+        <label class="chip-checkbox">
+          <input type="checkbox" id="chip-variants" checked>
+          <span>Variantes de URL</span>
+        </label>
+      </div>
+    </section>
+
+    <!-- Footer com Atalho, Feeds e Crédito -->
+    <footer class="popup-footer">
+      <div style="display:flex; flex-direction:column; gap:2px;">
+        <span>Atalho: <kbd>Alt + S</kbd></span>
+        <a href="https://www.linkedin.com/in/joseseoayres/?" target="_blank" rel="noopener" style="color:#38bdf8; text-decoration:none; font-size:10px; font-weight:600;">
+          By José SEO Ayres ↗
+        </a>
+      </div>
+      <button id="btn-refresh-alerts" style="background:transparent; border:none; color:#facc15; font-size:10px; cursor:pointer; text-decoration:underline;">
+        Checar Feeds Google ↻
+      </button>
+      <span id="toast-popup" class="toast-popup">Copiado!</span>
+    </footer>
+  </div>
+
+  <script src="popup.js"></script>
+</body>
+</html>

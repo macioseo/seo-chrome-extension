@@ -1,0 +1,155 @@
+// SEO Subtitles v2.0 - Headings & Hierarchy Analyzer Module
+// Analyzes DOM headings H1-H6, validates hierarchy, detects skips and empty tags.
+
+export function analyzeHeadings() {
+  const elements = Array.from(document.querySelectorAll('h1, h2, h3, h4, h5, h6'));
+  const counts = { h1: 0, h2: 0, h3: 0, h4: 0, h5: 0, h6: 0 };
+  const items = [];
+  const issues = [];
+
+  let previousLevel = 0;
+
+  elements.forEach((el, index) => {
+    const tagName = el.tagName.toUpperCase();
+    const level = parseInt(tagName.charAt(1), 10);
+    counts[tagName.toLowerCase()]++;
+
+    const rawText = (el.textContent || '').trim().replace(/\s+/g, ' ');
+    const isEmpty = rawText.length === 0;
+    const isTooLong = rawText.length > 80;
+
+    const itemIssues = [];
+
+    // 1. Checa se o primeiro heading da página é H1
+    if (index === 0 && level !== 1) {
+      itemIssues.push('Página não inicia com H1 (inicia com ' + tagName + ')');
+      issues.push('Primeiro heading é ' + tagName + ' em vez de H1');
+    }
+
+    // 2. Checa salto de hierarquia (ex: H1 -> H3 sem H2)
+    if (previousLevel > 0 && level > previousLevel + 1) {
+      const skipped = [];
+      for (let s = previousLevel + 1; s < level; s++) {
+        skipped.push('H' + s);
+      }
+      const issueStr = `Salto hierárquico: pulou ${skipped.join(', ')} (foi de H${previousLevel} para H${level})`;
+      itemIssues.push(issueStr);
+      issues.push(issueStr);
+    }
+
+    // 3. Checa heading vazio
+    if (isEmpty) {
+      itemIssues.push('Heading vazio (sem conteúdo textual)');
+      issues.push(`Tag <${tagName}> vazia encontrada`);
+    }
+
+    // 4. Checa heading muito longo
+    if (isTooLong) {
+      itemIssues.push(`Texto muito longo (${rawText.length} caracteres)`);
+    }
+
+    items.push({
+      index: index + 1,
+      tag: tagName,
+      level,
+      text: isEmpty ? '(Vazio)' : rawText,
+      length: rawText.length,
+      issues: itemIssues,
+      hasIssue: itemIssues.length > 0
+    });
+
+    previousLevel = level;
+  });
+
+  // Alertas globais de H1
+  if (counts.h1 === 0) {
+    issues.unshift('CRÍTICO: Nenhum <h1> encontrado na página');
+  } else if (counts.h1 > 1) {
+    issues.push(`ALERTA: Múltiplos <h1> encontrados (${counts.h1} tags)`);
+  }
+
+  // Status resumido para chip
+  let chipStatus = 'good';
+  let chipText = '✓ OK';
+  if (counts.h1 === 0) {
+    chipStatus = 'danger';
+    chipText = '0 H1';
+  } else if (counts.h1 > 1) {
+    chipStatus = 'warn';
+    chipText = `${counts.h1}x H1`;
+  } else if (issues.length > 0) {
+    chipStatus = 'warn';
+    chipText = '⚠️ Salto';
+  }
+
+  return {
+    total: elements.length,
+    counts,
+    items,
+    issues,
+    chipStatus,
+    chipText,
+    isHierarchyValid: issues.length === 0
+  };
+}
+
+export function renderHeadingsHtml(analysis) {
+  const { counts, items, issues } = analysis;
+
+  let html = `
+    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
+      <div style="display:flex; gap:6px; flex-wrap:wrap;">
+        <span class="audit-counter ${counts.h1 === 1 ? 'counter-good' : (counts.h1 === 0 ? 'counter-danger' : 'counter-warn')}">H1: ${counts.h1}</span>
+        <span class="audit-counter counter-good">H2: ${counts.h2}</span>
+        <span class="audit-counter counter-good">H3: ${counts.h3}</span>
+        <span class="audit-counter" style="background:rgba(255,255,255,0.08);">H4: ${counts.h4}</span>
+        <span class="audit-counter" style="background:rgba(255,255,255,0.08);">H5: ${counts.h5}</span>
+        <span class="audit-counter" style="background:rgba(255,255,255,0.08);">H6: ${counts.h6}</span>
+      </div>
+      <div style="font-size:12px; font-weight:700;">
+        Total: ${items.length} Headings | 
+        ${issues.length === 0 
+          ? '<span style="color:var(--good)">✓ Hierarquia Perfeita</span>' 
+          : `<span style="color:var(--warn)">⚠️ ${issues.length} Problema(s) Detectado(s)</span>`}
+      </div>
+    </div>
+  `;
+
+  if (issues.length > 0) {
+    html += `
+      <div style="background:rgba(239,68,68,0.1); border:1px solid rgba(239,68,68,0.3); border-radius:8px; padding:10px 14px; margin-bottom:14px; font-size:12px; color:#fca5a5;">
+        <strong>Problemas Encontrados na Hierarquia:</strong>
+        <ul style="margin:4px 0 0 16px; line-height:1.4;">
+          ${issues.map(iss => `<li>${iss}</li>`).join('')}
+        </ul>
+      </div>
+    `;
+  }
+
+  if (items.length === 0) {
+    return html + '<div style="color:var(--danger); font-size:13px;">Nenhuma tag de cabeçalho (H1 a H6) foi encontrada no DOM desta página.</div>';
+  }
+
+  html += '<div class="headings-tree-list">';
+  items.forEach(item => {
+    const indentPx = (item.level - 1) * 18;
+    const badgeColor = item.level === 1 ? '#facc15' : (item.level === 2 ? '#38bdf8' : (item.level === 3 ? '#a855f7' : '#94a3b8'));
+    
+    html += `
+      <div class="heading-tree-item ${item.hasIssue ? 'heading-has-issue' : ''}" style="margin-left:${indentPx}px;">
+        <span class="heading-tag-pill" style="border-color:${badgeColor}; color:${badgeColor};">[${item.tag}]</span>
+        <span class="heading-text-content ${item.text === '(Vazio)' ? 'heading-empty' : ''}">${escapeHtml(item.text)}</span>
+        <span class="heading-char-count">${item.length}ch</span>
+        ${item.hasIssue ? `<span class="heading-issue-badge" title="${item.issues.join(' | ')}">⚠️ ${item.issues[0]}</span>` : ''}
+      </div>
+    `;
+  });
+  html += '</div>';
+
+  return html;
+}
+
+function escapeHtml(str) {
+  if (!str) return '';
+  return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
