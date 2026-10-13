@@ -1,4 +1,4 @@
-// SEO Subtitles v2.3 - Service Worker (Background)
+// SEO Subtitles v2.4 - Service Worker (Background)
 // Manages Google Algorithm Updates, Search Central RSS, Sitemap verification,
 // URL variant probes, and keyboard commands with Manifest V3 ephemeral persistence.
 

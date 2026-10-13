@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Maciota Technical SEO",
-  "version": "2.3.0",
+  "version": "2.4.0",
   "description": "Legendas de SEO ultra-leves e em tempo real. Metatags, Core Web Vitals, Alertas Google, Apps Rápidos (GSC/GA4/SFrog), Headings, Links Semânticos e Sitemaps. By José SEO Ayres.",
   "permissions": [
     "storage",

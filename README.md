@@ -3,13 +3,47 @@
 Uma extensão de SEO **absurdamente leve, rápida e intuitiva**, inspirada no formato de **legendas cinematográficas de filmes**.
 
 **Criado por:** [José SEO Ayres](https://www.linkedin.com/in/joseseoayres/)  
-**Versão:** 2.3.0 (Manifest V3)
+**Versão:** 2.4.0 (Manifest V3)
 
 ---
 
-## ✨ Destaques & Funcionalidades (v2.3)
+## ✨ Destaques & Funcionalidades (v2.4)
 
-### 1. 🎯 Seta Manual para Desdobrar & Estabilidade Dimensional Absoluta
+### 1. ☕ Ícone de Cafezinho com Link Afiliado & Horário Nobre (15h às 17h)
+- **Localização:** Posicionado estrategicamente à direita da barra principal, ao lado dos controles rápidos.
+- **Modo Monocromático Dinâmico:** Fica monocromático em escala de cinza discreta na maior parte do tempo, preservando foco e elegância.
+- **Modo Colorido (15h às 17h):** Fica vibrante e colorido diariamente entre 15h e 17h com brilho e efeito luminoso suave (*coffee glow*).
+- **Link Afiliado:** Vinculado diretamente ao link de apoio ao criador (`https://www.buymeacoffee.com/joseseoayres`) abrindo em nova aba sem interferir no modal de auditoria.
+- **Tooltip ao Repousar o Mouse:** Exibe imediatamente o texto: *"Que tal um cafezinho? Link afiliado"*.
+
+---
+
+### 2. ⚡ INP em Tempo Real na Barra Principal & Core Web Vitals Agrupados Lado a Lado
+- **Todos os Core Web Vitals Juntos e Lado a Lado:** Na barra principal, as 5 métricas essenciais de performance agora ficam agrupadas em conjunto: `TTFB` | `FCP` | `LCP` | `CLS` | `INP`.
+- **Atualização a Cada Interação:** O valor de **INP** atualiza instantaneamente a cada clique ou tecla acionada pelo usuário, exibindo o resultado em tempo real.
+- **Estabilidade Visual:** Tipografia com largura fixa e números tabulares (`tabular-nums`) para evitar tremores durante a atualização contínua.
+
+---
+
+### 3. 🎯 Captura no Console do Elemento Clicado e Detalhamento de Performance (Event Timing)
+- **Identificação do Elemento Alvo:** A extensão identifica precisamente o elemento DOM interagido (tag, ID, classes, seletor CSS e texto do botão/link), ignorando interações no próprio HUD.
+- **Quebra em 3 Fases da Latência:**
+  1. *Input Delay* (Atraso de Entrada na fila)
+  2. *Processing Time* (Tempo de execução dos manipuladores JS)
+  3. *Presentation Delay* (Atraso de renderização/pintura do próximo frame)
+- **Log Estruturado no DevTools Console:** Agrupamento colorido com `console.groupCollapsed`, `console.table` com os tempos das 3 fases e objeto `PerformanceEventTiming` nativo para auditoria avançada.
+
+---
+
+### 4. 📊 Exportação de Interações para Excel e Markdown
+- **Tabela de Interações no Modal de Core Web Vitals:** Histórico completo de eventos registrados na sessão.
+- **Copiar p/ Excel (TSV):** Exporta todas as interações formatadas em TSV para colar diretamente em colunas no Microsoft Excel ou Google Sheets (`Ctrl + V`).
+- **Copiar Markdown:** Gera tabela formatada em Markdown pronta para documentações no GitHub ou Notion.
+- **Integração no Relatório Geral:** Todas as interações também são incluídas nas exportações completas da página.
+
+---
+
+### 5. 🎯 Seta Manual para Desdobrar & Estabilidade Dimensional Absoluta
 - **Seta Manual (`▾` / `▴`):** Desdobramento e recolhimento das métricas estendidas controlado exclusivamente pelo clique manual na seta, eliminando qualquer comportamento instável ou acidental.
 - **Fim dos tremores por alteração de métricas:** O HUD agora é atualizado *in-place*, sem destruir o DOM quando valores de TTFB, LCP, CLS, sitemap ou variantes chegam.
 - **Largura e altura estritamente estáveis:** Chips com altura fixa (22px), alinhamentos rígidos e números tabulares (`tabular-nums`) com larguras mínimas reservadas, garantindo que atualizações de métricas numéricas não alterem as dimensões da barra nem desloquem elementos.

@@ -1,4 +1,4 @@
-// SEO Subtitles v2.3 - Content Script
+// SEO Subtitles v2.4 - Content Script
 // Real-time, ultra-lightweight SEO Subtitle HUD & Full Audit Engine
 // Modularized for minimal permanent memory footprint.
 
@@ -13,7 +13,7 @@
   if (window.__SEO_SUBTITLES_INITIALIZED__) return;
   window.__SEO_SUBTITLES_INITIALIZED__ = true;
 
-  // Default User Preferences v2.3
+  // Default User Preferences v2.4
   const DEFAULT_SETTINGS = {
     visible: true,
     showAppsBar: false,        // Only loaded/rendered when enabled by user
@@ -42,7 +42,7 @@
 
   let currentSettings = { ...DEFAULT_SETTINGS };
 
-  // SEO State v2.1
+  // SEO State v2.4
   const state = {
     url: window.location.href,
     status: 200,
@@ -81,7 +81,9 @@
       fcp: null,
       lcp: null,
       cls: 0,
-      inp: null
+      inp: null,
+      worstInp: null,
+      interactions: []
     },
     variants: [],
     variantsLoading: true,
@@ -415,10 +417,66 @@
 
   // ---------------------------------------------------------------------------
   // ---------------------------------------------------------------------------
-  // 2. CORE WEB VITALS (ASYNCHRONOUS, ZERO-OVERHEAD & LEAK-FREE)
+  // ---------------------------------------------------------------------------
+  // 2. CORE WEB VITALS & INP INTERACTION ENGINE (LEAK-FREE, ASYNC)
   // ---------------------------------------------------------------------------
 
   let activePerfObservers = [];
+  let lastUserTargetInfo = null;
+
+  function recordUserTarget(e) {
+    try {
+      const el = e.target;
+      if (!el || !(el instanceof Element)) return;
+      // Desconsidera cliques na propria legenda da extensao
+      if (hostElement && (hostElement === el || hostElement.contains(el))) return;
+
+      const tag = el.tagName.toLowerCase();
+      const id = el.id ? `#${el.id}` : '';
+      const classes = typeof el.className === 'string' && el.className.trim()
+        ? '.' + el.className.trim().split(/\s+/).slice(0, 3).join('.')
+        : '';
+      const rawText = (el.innerText || el.textContent || el.getAttribute('aria-label') || el.getAttribute('title') || '').trim();
+      const text = rawText.replace(/\s+/g, ' ').slice(0, 60);
+
+      lastUserTargetInfo = {
+        element: el,
+        tag: tag,
+        id: id,
+        classes: classes,
+        text: text,
+        selector: getCssSelectorPath(el),
+        time: performance.now()
+      };
+    } catch (err) {}
+  }
+
+  try {
+    window.addEventListener('pointerdown', recordUserTarget, { capture: true, passive: true });
+    window.addEventListener('keydown', recordUserTarget, { capture: true, passive: true });
+  } catch (e) {}
+
+  function getCssSelectorPath(el) {
+    if (!el || !(el instanceof Element)) return 'desconhecido';
+    if (el.id) return `#${el.id}`;
+    const parts = [];
+    let curr = el;
+    while (curr && curr.nodeType === Node.ELEMENT_NODE && curr !== document.body && curr !== document.documentElement && parts.length < 4) {
+      let part = curr.tagName.toLowerCase();
+      if (curr.id) {
+        part += `#${curr.id}`;
+        parts.unshift(part);
+        break;
+      }
+      if (curr.className && typeof curr.className === 'string') {
+        const firstCls = curr.className.trim().split(/\s+/)[0];
+        if (firstCls) part += `.${firstCls}`;
+      }
+      parts.unshift(part);
+      curr = curr.parentElement;
+    }
+    return parts.length ? parts.join(' > ') : el.tagName.toLowerCase();
+  }
 
   function setupPerformanceObservers() {
     // Teardown any existing observers to prevent accumulation & memory leaks
@@ -487,13 +545,103 @@
       activePerfObservers.push(clsObs);
     } catch (e) {}
 
+    // INP (Interaction to Next Paint) - Captura em tempo real a cada interacao
     try {
       const inpObs = new PerformanceObserver((entryList) => {
         for (const entry of entryList.getEntries()) {
+          // Desconsidera interacoes disparadas dentro da propria legenda
+          let targetEl = entry.target;
+          if (hostElement && targetEl && (hostElement === targetEl || hostElement.contains(targetEl))) {
+            continue;
+          }
+
           const duration = Math.round(entry.duration);
-          if (state.vitals.inp === null || duration > state.vitals.inp) {
-            state.vitals.inp = duration;
-            updateHudView();
+          // Calculo das 3 fases do INP:
+          // 1. Input Delay (Atraso de Entrada)
+          const inputDelay = entry.processingStart && entry.startTime 
+            ? Math.max(0, Math.round(entry.processingStart - entry.startTime)) 
+            : 0;
+          // 2. Processing Time (Tempo de Execucao dos Handlers JS)
+          const processingTime = entry.processingEnd && entry.processingStart 
+            ? Math.max(0, Math.round(entry.processingEnd - entry.processingStart)) 
+            : 0;
+          // 3. Presentation Delay (Atraso ate a renderizacao do proximo frame)
+          const presentationDelay = entry.processingEnd 
+            ? Math.max(0, Math.round(entry.startTime + entry.duration - entry.processingEnd)) 
+            : Math.max(0, duration - inputDelay - processingTime);
+
+          // Fallback para elemento capturado na fase de captura
+          if (!targetEl && lastUserTargetInfo && (performance.now() - lastUserTargetInfo.time < 2500)) {
+            targetEl = lastUserTargetInfo.element;
+          }
+
+          const tag = targetEl ? targetEl.tagName.toLowerCase() : (lastUserTargetInfo ? lastUserTargetInfo.tag : 'interacao');
+          const id = targetEl && targetEl.id ? `#${targetEl.id}` : (lastUserTargetInfo ? lastUserTargetInfo.id : '');
+          const classes = targetEl && typeof targetEl.className === 'string' && targetEl.className.trim()
+            ? '.' + targetEl.className.trim().split(/\s+/).slice(0, 3).join('.')
+            : (lastUserTargetInfo ? lastUserTargetInfo.classes : '');
+          const rawTxt = targetEl ? (targetEl.innerText || targetEl.textContent || targetEl.getAttribute('aria-label') || targetEl.getAttribute('title') || '') : (lastUserTargetInfo ? lastUserTargetInfo.text : '');
+          const textSnippet = rawTxt.replace(/\s+/g, ' ').trim().slice(0, 50);
+          const selector = targetEl ? getCssSelectorPath(targetEl) : (lastUserTargetInfo ? lastUserTargetInfo.selector : `${tag}${id}${classes}`);
+          const elementDescriptor = `<${tag}${id}${classes}>${textSnippet ? ` "${textSnippet}"` : ''}`;
+
+          const statusDesc = duration <= 200 ? 'Bom (<= 200ms)' : (duration <= 500 ? 'Precisa Melhorar (200-500ms)' : 'Ruim (> 500ms)');
+          const inpColor = duration <= 200 ? '#10b981' : (duration <= 500 ? '#f59e0b' : '#ef4444');
+
+          // LOG COMPLETO NO CONSOLE DA PAGINA (DevTools)
+          try {
+            console.groupCollapsed(
+              `%c⚡ [Maciota SEO] Interação INP: ${entry.name} (${duration}ms) - ${statusDesc}`,
+              `color: ${inpColor}; font-weight: bold; font-size: 11px; padding: 2px 4px; background: rgba(0,0,0,0.06); border-radius: 3px;`
+            );
+            console.log('%c🎯 Elemento Clicado / Alvo:', 'font-weight: bold; color: #0284c7;', targetEl || elementDescriptor);
+            console.log('%c📍 Seletor CSS:', 'color: #64748b;', selector);
+            if (textSnippet) console.log('%c📝 Texto / Conteúdo:', 'color: #64748b;', textSnippet);
+            console.log('%c🏷️ Tipo de Evento:', 'font-weight: bold;', entry.name);
+            console.log('%c⏱️ Detalhamento dos Processos (Performance Timing):', 'font-weight: bold; color: #8b5cf6;');
+            console.table([
+              { 'Fase / Processo': '1. Atraso de Entrada (Input Delay)', 'Duração': `${inputDelay}ms`, 'Descrição': 'Fila até os event listeners iniciarem' },
+              { 'Fase / Processo': '2. Processamento JS (Listener Duration)', 'Duração': `${processingTime}ms`, 'Descrição': 'Execução dos manipuladores JavaScript' },
+              { 'Fase / Processo': '3. Atraso de Apresentação (Render Delay)', 'Duração': `${presentationDelay}ms`, 'Descrição': 'Renderização do próximo frame na tela' },
+              { 'Fase / Processo': '⚡ Latência Total (INP)', 'Duração': `${duration}ms`, 'Descrição': `Classificação: ${statusDesc}` }
+            ]);
+            console.log('%c🔍 Objeto PerformanceEventTiming Bruto:', 'color: #94a3b8;', entry);
+            console.groupEnd();
+          } catch (logErr) {}
+
+          // Atualiza o estado: INP na barra principal atualiza a cada interacao
+          state.vitals.inp = duration;
+          if (!state.vitals.worstInp || duration > state.vitals.worstInp) {
+            state.vitals.worstInp = duration;
+          }
+
+          // Registra no historico de interacoes (ate 100 itens)
+          state.vitals.interactions.push({
+            id: state.vitals.interactions.length + 1,
+            time: new Date().toLocaleTimeString('pt-BR', { hour12: false }),
+            eventType: entry.name,
+            targetSelector: selector,
+            targetTag: tag,
+            targetText: textSnippet,
+            elementDescriptor: elementDescriptor,
+            duration: duration,
+            inputDelay: inputDelay,
+            processingTime: processingTime,
+            presentationDelay: presentationDelay,
+            status: duration <= 200 ? 'Bom' : (duration <= 500 ? 'Atenção' : 'Ruim'),
+            statusClass: duration <= 200 ? 'chip-good' : (duration <= 500 ? 'chip-warn' : 'chip-danger')
+          });
+
+          if (state.vitals.interactions.length > 100) {
+            state.vitals.interactions.shift();
+          }
+
+          // Atualiza a barra do HUD em tempo real
+          updateHudView();
+
+          // Se o modal estiver aberto na aba de Core Web Vitals, atualiza os dados na tela
+          if (state.isModalOpen && activeModalTabId === 'tab-vitals') {
+            renderModalContent();
           }
         }
       });
@@ -898,6 +1046,11 @@
     }, 2800);
   }
 
+  function isCoffeeTime() {
+    const hours = new Date().getHours();
+    return hours >= 15 && hours < 17;
+  }
+
   function updateHudView() {
     if (!hudContainer) return;
 
@@ -1014,11 +1167,14 @@
       primaryChips.innerHTML = renderPrimaryChipsHtml();
       mainRow.appendChild(primaryChips);
 
-      // 2.5 Ações Rápidas (Copiar, Detalhes, Seta para Desdobrar, Minimizar)
+      // 2.5 Ações Rápidas (Café Afiliado, Copiar, Detalhes, Seta para Desdobrar, Minimizar)
       const actionsWrap = document.createElement('div');
       actionsWrap.className = 'hud-actions';
       actionsWrap.id = 'hud-actions';
       actionsWrap.innerHTML = `
+        <a href="https://www.buymeacoffee.com/joseseoayres" target="_blank" rel="noopener noreferrer" class="hud-btn hud-btn-coffee ${isCoffeeTime() ? 'is-coffee-time' : 'is-coffee-mono'}" id="hud-coffee-btn" title="Que tal um cafezinho? Link afiliado" data-tooltip="Que tal um cafezinho? Link afiliado">
+          ☕
+        </a>
         <button class="hud-btn hud-btn-copy" id="hud-quick-copy" title="Copiar resumo SEO para Excel / Google Docs (1 clique)">
           📋
         </button>
@@ -1049,6 +1205,10 @@
 
       // Listeners na barra
       subtitleBar.addEventListener('click', (e) => {
+        if (e.target.closest('#hud-coffee-btn')) {
+          e.stopPropagation();
+          return; // Permite abrir o link afiliado sem abrir o modal
+        }
         if (e.target.closest('#hud-quick-copy')) {
           e.stopPropagation();
           copyToClipboard();
@@ -1097,6 +1257,13 @@
       if (appsCheckbox && appsToggle) {
         appsCheckbox.checked = Boolean(currentSettings.showAppsBar);
         appsToggle.classList.toggle('is-active', currentSettings.showAppsBar);
+      }
+
+      // Atualiza o botão de cafezinho
+      const coffeeBtn = shadowRoot.getElementById('hud-coffee-btn');
+      if (coffeeBtn) {
+        const isCoffee = isCoffeeTime();
+        coffeeBtn.className = `hud-btn hud-btn-coffee ${isCoffee ? 'is-coffee-time' : 'is-coffee-mono'}`;
       }
 
       // Atualiza a seta de desdobrar
@@ -1154,29 +1321,38 @@
       }
     }
 
-    // 2. TTFB
-    if (cfg.ttfb && state.vitals.ttfb !== null) {
-      const clsColor = state.vitals.ttfb < 800 ? 'chip-good' : (state.vitals.ttfb < 1800 ? 'chip-warn' : 'chip-danger');
-      chips.push(`
-        <div class="hud-chip" data-tab="tab-vitals" title="Time To First Byte">
-          <span class="chip-label">TTFB</span>
-          <span class="chip-val chip-val-ttfb ${clsColor}">${state.vitals.ttfb}ms</span>
-        </div>
-      `);
-    }
+    // 2. Core Web Vitals (TTFB, FCP, LCP, CLS, INP - Todos agrupados lado a lado)
+    if (cfg.vitals || cfg.ttfb) {
+      const ttfbText = state.vitals.ttfb !== null ? `${state.vitals.ttfb}ms` : '...';
+      const ttfbClass = state.vitals.ttfb === null ? '' : (state.vitals.ttfb < 800 ? 'chip-good' : (state.vitals.ttfb < 1800 ? 'chip-warn' : 'chip-danger'));
 
-    // 3. Web Vitals
-    if (cfg.vitals) {
+      const fcpText = state.vitals.fcp !== null ? `${(state.vitals.fcp / 1000).toFixed(1)}s` : '...';
+      const fcpClass = state.vitals.fcp === null ? '' : (state.vitals.fcp < 1800 ? 'chip-good' : (state.vitals.fcp < 3000 ? 'chip-warn' : 'chip-danger'));
+
       const lcpText = state.vitals.lcp !== null ? `${(state.vitals.lcp / 1000).toFixed(1)}s` : '...';
       const lcpClass = state.vitals.lcp === null ? '' : (state.vitals.lcp < 2500 ? 'chip-good' : (state.vitals.lcp < 4000 ? 'chip-warn' : 'chip-danger'));
-      const clsClass = state.vitals.cls < 0.1 ? 'chip-good' : (state.vitals.cls < 0.25 ? 'chip-warn' : 'chip-danger');
+
+      const clsVal = state.vitals.cls !== undefined ? state.vitals.cls : 0;
+      const clsClass = clsVal < 0.1 ? 'chip-good' : (clsVal < 0.25 ? 'chip-warn' : 'chip-danger');
+
+      const inpText = state.vitals.inp !== null ? `${state.vitals.inp}ms` : '--';
+      const inpClass = state.vitals.inp === null ? '' : (state.vitals.inp <= 200 ? 'chip-good' : (state.vitals.inp <= 500 ? 'chip-warn' : 'chip-danger'));
+      const inpTitle = state.vitals.inp !== null 
+        ? `INP: Último ${state.vitals.inp}ms | Pior: ${state.vitals.worstInp || state.vitals.inp}ms (${state.vitals.interactions.length} interações registradas)`
+        : 'INP: Aguardando primeira interação na página (clique ou teclado)...';
 
       chips.push(`
-        <div class="hud-chip" data-tab="tab-vitals" title="Core Web Vitals: LCP e CLS">
-          <span class="chip-label">LCP</span>
+        <div class="hud-chip hud-chip-vitals" data-tab="tab-vitals" title="Core Web Vitals & Performance: TTFB, FCP, LCP, CLS, INP (Clique para ver logs de interações)">
+          <span class="chip-label">TTFB</span>
+          <span class="chip-val chip-val-ttfb ${ttfbClass}">${ttfbText}</span>
+          <span class="chip-label" style="margin-left:4px;">FCP</span>
+          <span class="chip-val chip-val-fcp ${fcpClass}">${fcpText}</span>
+          <span class="chip-label" style="margin-left:4px;">LCP</span>
           <span class="chip-val chip-val-lcp ${lcpClass}">${lcpText}</span>
           <span class="chip-label" style="margin-left:4px;">CLS</span>
-          <span class="chip-val chip-val-cls ${clsClass}">${state.vitals.cls}</span>
+          <span class="chip-val chip-val-cls ${clsClass}">${clsVal}</span>
+          <span class="chip-label" style="margin-left:4px;" title="${escapeHtml(inpTitle)}">INP</span>
+          <span class="chip-val chip-val-inp ${inpClass}" title="${escapeHtml(inpTitle)}">${inpText}</span>
         </div>
       `);
     }
@@ -1825,7 +2001,32 @@
             <div class="vital-metric ${getVitalClass(state.vitals.inp, 200, 500)}">
               ${state.vitals.inp !== null ? state.vitals.inp + 'ms' : 'Aguardando interação'}
             </div>
-            <div class="vital-desc">Interaction to Next Paint (&lt; 200ms)</div>
+            <div class="vital-desc">
+              ${state.vitals.worstInp ? `Pior da sessão: ${state.vitals.worstInp}ms` : 'Interaction to Next Paint (&lt; 200ms)'}
+            </div>
+          </div>
+        </div>
+
+        <!-- Histórico e Auditoria de Interações (INP Live Log) -->
+        <div class="audit-card" style="margin-top:16px;">
+          <div class="audit-card-title" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+            <span>
+              <strong>⚡ Histórico de Interações do Cliente (INP Live Log)</strong>
+              <span class="audit-counter ${state.vitals.interactions.length > 0 ? 'counter-good' : 'counter-warn'}" style="margin-left:6px;">
+                ${state.vitals.interactions.length} registrada(s)
+              </span>
+            </span>
+            <div style="display:flex; gap:6px;">
+              <button class="hud-btn hud-btn-copy" id="btn-copy-inp-excel" title="Copiar todas as interações para colar no Excel ou Google Sheets (TSV)">
+                📊 Copiar p/ Excel
+              </button>
+              <button class="hud-btn hud-btn-copy" id="btn-copy-inp-md" title="Copiar todas as interações formatadas em tabela Markdown">
+                📝 Copiar Markdown
+              </button>
+            </div>
+          </div>
+          <div class="audit-card-value" style="margin-top:10px;">
+            ${renderInteractionsTableHtml()}
           </div>
         </div>
       </div>
@@ -1937,6 +2138,7 @@
     `;
 
     setupSettingsListeners();
+    setupVitalsTabListeners();
     switchModalTab(activeModalTabId);
   }
 
@@ -2034,6 +2236,156 @@
     html += makeSection('Folhas de Estilo CSS Pesadas (&gt; 250 KB)', css, 'counter-warn');
     html += makeSection('Fontes Web Pesadas (&gt; 100 KB)', fonts, 'counter-warn');
     return html;
+  }
+
+  function renderInteractionsTableHtml() {
+    if (!state.vitals.interactions || state.vitals.interactions.length === 0) {
+      return `
+        <div style="padding:16px; text-align:center; color:var(--text-muted); font-size:12px; line-height:1.5;">
+          Nenhuma interação do usuário capturada ainda nesta página.<br>
+          <span style="font-size:11px; opacity:0.8;">
+            Clique ou use o teclado em qualquer botão, link ou campo para visualizar em tempo real o elemento disparado, atraso de entrada (Input Delay), execução de scripts e atraso de apresentação (Presentation Delay).
+          </span>
+        </div>
+      `;
+    }
+
+    const rows = state.vitals.interactions.slice().reverse().map(item => {
+      const statusClass = item.status === 'Bom' ? 'chip-good' : (item.status === 'Atenção' ? 'chip-warn' : 'chip-danger');
+      return `
+        <tr>
+          <td>#${item.id}</td>
+          <td style="color:var(--text-muted);">${item.time}</td>
+          <td>
+            <div style="font-weight:600; color:var(--text-main); max-width:180px; overflow:hidden; text-overflow:ellipsis;" title="${escapeHtml(item.elementDescriptor)}">
+              ${escapeHtml(item.elementDescriptor)}
+            </div>
+            ${item.targetText ? `<div style="font-size:10px; color:var(--text-muted); max-width:180px; overflow:hidden; text-overflow:ellipsis;">"${escapeHtml(item.targetText)}"</div>` : ''}
+          </td>
+          <td>
+            <code class="inp-code-pill" title="${escapeHtml(item.targetSelector)}">
+              ${escapeHtml(item.targetSelector.length > 25 ? item.targetSelector.slice(0, 25) + '…' : item.targetSelector)}
+            </code>
+          </td>
+          <td><span style="font-weight:600;">${escapeHtml(item.eventType)}</span></td>
+          <td><strong class="${statusClass}">${item.duration}ms</strong></td>
+          <td style="color:var(--text-muted);">${item.inputDelay}ms</td>
+          <td style="color:var(--text-muted);">${item.processingTime}ms</td>
+          <td style="color:var(--text-muted);">${item.presentationDelay}ms</td>
+          <td><span class="badge-status ${item.status === 'Bom' ? 'badge-200' : (item.status === 'Atenção' ? 'badge-300' : 'badge-400')}">${item.status}</span></td>
+        </tr>
+      `;
+    }).join('');
+
+    return `
+      <div class="inp-table-wrap">
+        <table class="inp-table">
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Horário</th>
+              <th>Elemento Clicado</th>
+              <th>Seletor CSS</th>
+              <th>Evento</th>
+              <th>INP Total</th>
+              <th>Atraso Entrada</th>
+              <th>Processamento</th>
+              <th>Atraso Render</th>
+              <th>Classificação</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${rows}
+          </tbody>
+        </table>
+      </div>
+    `;
+  }
+
+  function setupVitalsTabListeners() {
+    const btnExcel = shadowRoot.getElementById('btn-copy-inp-excel');
+    if (btnExcel) {
+      btnExcel.addEventListener('click', (e) => {
+        e.stopPropagation();
+        copyInteractionsToExcel();
+      });
+    }
+
+    const btnMd = shadowRoot.getElementById('btn-copy-inp-md');
+    if (btnMd) {
+      btnMd.addEventListener('click', (e) => {
+        e.stopPropagation();
+        copyInteractionsToMarkdown();
+      });
+    }
+  }
+
+  function copyInteractionsToExcel() {
+    if (!state.vitals.interactions || state.vitals.interactions.length === 0) {
+      showToast('Nenhuma interação registrada para copiar.');
+      return;
+    }
+    const headers = ['#', 'Horário', 'Elemento', 'Seletor CSS', 'Texto', 'Evento', 'INP Total (ms)', 'Atraso Entrada (ms)', 'Processamento (ms)', 'Atraso Render (ms)', 'Classificação'];
+    const rows = state.vitals.interactions.map(item => [
+      item.id,
+      item.time,
+      item.elementDescriptor.replace(/[\t\r\n]+/g, ' '),
+      item.targetSelector,
+      item.targetText.replace(/[\t\r\n]+/g, ' '),
+      item.eventType,
+      item.duration,
+      item.inputDelay,
+      item.processingTime,
+      item.presentationDelay,
+      item.status
+    ]);
+    const tsv = [headers.join('\t'), ...rows.map(r => r.join('\t'))].join('\n');
+    copyToClipboardGeneric(tsv, `✓ ${state.vitals.interactions.length} interações copiadas para Excel!`);
+  }
+
+  function copyInteractionsToMarkdown() {
+    if (!state.vitals.interactions || state.vitals.interactions.length === 0) {
+      showToast('Nenhuma interação registrada para copiar.');
+      return;
+    }
+    const header = '| # | Horário | Elemento | Seletor CSS | Texto | Evento | INP Total | Atraso Entrada | Processamento | Atraso Render | Status |';
+    const divider = '|---|---|---|---|---|---|---|---|---|---|---|';
+    const rows = state.vitals.interactions.map(item => {
+      const elSafe = item.elementDescriptor.replace(/\|/g, '\\|');
+      const selSafe = item.targetSelector.replace(/\|/g, '\\|');
+      const txtSafe = item.targetText.replace(/\|/g, '\\|');
+      return `| ${item.id} | ${item.time} | \`${elSafe}\` | \`${selSafe}\` | ${txtSafe} | ${item.eventType} | ${item.duration}ms | ${item.inputDelay}ms | ${item.processingTime}ms | ${item.presentationDelay}ms | ${item.status} |`;
+    });
+    const md = [header, divider, ...rows].join('\n');
+    copyToClipboardGeneric(md, `✓ ${state.vitals.interactions.length} interações copiadas em Markdown!`);
+  }
+
+  function copyToClipboardGeneric(text, successMsg) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(() => {
+        showToast(successMsg);
+      }).catch(() => {
+        fallbackCopyText(text, successMsg);
+      });
+    } else {
+      fallbackCopyText(text, successMsg);
+    }
+  }
+
+  function fallbackCopyText(text, msg) {
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+      showToast(msg);
+    } catch (e) {
+      showToast('Falha ao copiar para o clipboard.');
+    }
   }
 
   function renderChipCheckboxes() {
@@ -2145,7 +2497,9 @@
       { categoria: 'Performance', metrica: 'FCP', valor: state.vitals.fcp !== null ? `${state.vitals.fcp} ms` : '-', status: state.vitals.fcp < 1800 ? 'BOM' : 'ATENÇÃO' },
       { categoria: 'Performance', metrica: 'LCP', valor: state.vitals.lcp !== null ? `${state.vitals.lcp} ms` : '-', status: state.vitals.lcp < 2500 ? 'BOM' : 'ATENÇÃO' },
       { categoria: 'Performance', metrica: 'CLS', valor: String(state.vitals.cls), status: state.vitals.cls < 0.1 ? 'BOM' : 'ATENÇÃO' },
-      { categoria: 'Performance', metrica: 'INP', valor: state.vitals.inp !== null ? `${state.vitals.inp} ms` : '-', status: 'Medido' },
+      { categoria: 'Performance', metrica: 'INP (Último)', valor: state.vitals.inp !== null ? `${state.vitals.inp} ms` : '-', status: state.vitals.inp !== null ? (state.vitals.inp <= 200 ? 'BOM' : (state.vitals.inp <= 500 ? 'ATENÇÃO' : 'RUIM')) : '-' },
+      { categoria: 'Performance', metrica: 'INP (Pior da Sessão)', valor: state.vitals.worstInp !== null ? `${state.vitals.worstInp} ms` : '-', status: state.vitals.worstInp !== null ? (state.vitals.worstInp <= 200 ? 'BOM' : (state.vitals.worstInp <= 500 ? 'ATENÇÃO' : 'RUIM')) : '-' },
+      { categoria: 'Performance', metrica: 'Interações INP Registradas', valor: `${state.vitals.interactions.length} evento(s)`, status: 'OK' },
       { categoria: 'Assets Pesados', metrica: 'Imagens > 100 KB', valor: `${state.heavyAssets.images.length} arquivo(s)`, status: state.heavyAssets.images.map(i => `${i.fileName} (${i.formatted})`).join(', ') || 'Nenhum' },
       { categoria: 'Assets Pesados', metrica: 'JavaScript > 850 KB', valor: `${state.heavyAssets.js.length} arquivo(s)`, status: state.heavyAssets.js.map(i => `${i.fileName} (${i.formatted})`).join(', ') || 'Nenhum' },
       { categoria: 'Assets Pesados', metrica: 'CSS > 250 KB', valor: `${state.heavyAssets.css.length} arquivo(s)`, status: state.heavyAssets.css.map(i => `${i.fileName} (${i.formatted})`).join(', ') || 'Nenhum' },
@@ -2159,6 +2513,17 @@
           metrica: v.type,
           valor: `${v.status} (${v.url})`,
           status: v.redirectLocation ? `Redireciona para: ${v.redirectLocation}` : (v.status === 200 ? 'Alerta: Responde 200' : v.statusText)
+        });
+      });
+    }
+
+    if (state.vitals.interactions && state.vitals.interactions.length > 0) {
+      state.vitals.interactions.forEach(item => {
+        rows.push({
+          categoria: 'Interações (INP)',
+          metrica: `#${item.id} ${item.eventType} (${item.time})`,
+          valor: `${item.duration}ms [Entrada:${item.inputDelay}ms | Proc:${item.processingTime}ms | Render:${item.presentationDelay}ms]`,
+          status: `${item.status} - ${item.elementDescriptor} [${item.targetSelector}]`
         });
       });
     }
@@ -2678,8 +3043,10 @@
 
       /* Espaço reservado estável para impedir alteração de largura e altura */
       .chip-val-ttfb { min-width: 44px; text-align: right; }
+      .chip-val-fcp { min-width: 32px; text-align: right; }
       .chip-val-lcp { min-width: 32px; text-align: right; }
       .chip-val-cls { min-width: 28px; text-align: right; }
+      .chip-val-inp { min-width: 42px; text-align: right; }
       .chip-val-status { min-width: 52px; text-align: center; }
       .chip-val-len { min-width: 28px; text-align: right; }
       .chip-val-html { min-width: 46px; text-align: right; }
@@ -2720,6 +3087,63 @@
         transition: all 0.15s ease;
       }
       .hud-btn:hover { color: var(--text-main); background: rgba(255, 255, 255, 0.1); }
+      
+      /* Botão Cafezinho Afiliado (Monocromático exceto 15h-17h colorido) */
+      .hud-btn-coffee {
+        position: relative;
+        text-decoration: none;
+        font-size: 13px;
+        line-height: 1;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        padding: 3px 5px;
+        border-radius: 6px;
+        border: 1px solid transparent;
+        cursor: pointer;
+        transition: transform 0.2s ease, filter 0.3s ease, background 0.3s ease, border-color 0.3s ease;
+      }
+      .hud-btn-coffee.is-coffee-mono {
+        filter: grayscale(100%) opacity(0.65);
+      }
+      .hud-btn-coffee.is-coffee-mono:hover {
+        filter: grayscale(60%) opacity(0.95);
+        background: rgba(255, 255, 255, 0.08);
+        transform: scale(1.12);
+      }
+      .hud-btn-coffee.is-coffee-time {
+        filter: none;
+        background: rgba(245, 158, 11, 0.18);
+        border-color: rgba(245, 158, 11, 0.45);
+        animation: coffeeGlow 2.5s infinite alternate ease-in-out;
+      }
+      .hud-btn-coffee.is-coffee-time:hover {
+        transform: scale(1.18) rotate(6deg);
+        background: rgba(245, 158, 11, 0.3);
+        box-shadow: 0 0 10px rgba(245, 158, 11, 0.5);
+      }
+      @keyframes coffeeGlow {
+        0% { box-shadow: 0 0 4px rgba(245, 158, 11, 0.25); border-color: rgba(245, 158, 11, 0.35); }
+        100% { box-shadow: 0 0 12px rgba(245, 158, 11, 0.65); border-color: rgba(245, 158, 11, 0.8); }
+      }
+      .hud-btn-coffee:hover::after {
+        content: "Que tal um cafezinho? Link afiliado";
+        position: absolute;
+        bottom: calc(100% + 7px);
+        right: 0;
+        white-space: nowrap;
+        background: #0f172a;
+        color: #f8fafc;
+        font-size: 11px;
+        font-weight: 600;
+        padding: 5px 9px;
+        border-radius: 6px;
+        border: 1px solid rgba(245, 158, 11, 0.4);
+        box-shadow: 0 4px 14px rgba(0,0,0,0.45);
+        pointer-events: none;
+        z-index: 2147483647;
+      }
+
       .hud-btn-copy {
         background: rgba(var(--accent-rgb), 0.15);
         color: var(--accent);
@@ -2995,6 +3419,50 @@
       .heading-empty { color: var(--danger); font-style: italic; }
       .heading-char-count { font-size: 10px; color: var(--text-muted); }
       .heading-issue-badge { font-size: 10px; font-weight: 700; color: #f87171; background: rgba(239, 68, 68, 0.15); padding: 2px 6px; border-radius: 4px; }
+
+      /* Tabela de Interações INP e Exportação */
+      .inp-table-wrap {
+        max-height: 280px;
+        overflow-y: auto;
+        overflow-x: auto;
+        border: 1px solid var(--modal-border);
+        border-radius: 8px;
+        background: rgba(0, 0, 0, 0.2);
+      }
+      .inp-table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 11px;
+        text-align: left;
+      }
+      .inp-table th {
+        background: var(--modal-card);
+        color: var(--text-muted);
+        padding: 6px 8px;
+        font-weight: 700;
+        border-bottom: 1px solid var(--modal-border);
+        position: sticky;
+        top: 0;
+        z-index: 2;
+        white-space: nowrap;
+      }
+      .inp-table td {
+        padding: 6px 8px;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+        white-space: nowrap;
+        font-variant-numeric: tabular-nums;
+      }
+      .inp-table tr:hover td {
+        background: rgba(255, 255, 255, 0.04);
+      }
+      .inp-code-pill {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        font-size: 10px;
+        background: rgba(255, 255, 255, 0.08);
+        padding: 2px 5px;
+        border-radius: 4px;
+        color: #38bdf8;
+      }
     `;
   }
 

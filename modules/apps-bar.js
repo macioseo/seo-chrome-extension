@@ -1,4 +1,4 @@
-// SEO Subtitles v2.3 - Apps Bar Module
+// SEO Subtitles v2.4 - Apps Bar Module
 // Renders the secondary floating toolbar for fast SEO Apps integration:
 // GSC, GA4, Ahrefs, Semrush, Botify, and Screaming Frog CLI.
 // Loaded ONLY when user has enabled "showAppsBar".
