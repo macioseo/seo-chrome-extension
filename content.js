@@ -1,15 +1,19 @@
-// SEO Subtitles v2.2 - Content Script
+// SEO Subtitles v2.3 - Content Script
 // Real-time, ultra-lightweight SEO Subtitle HUD & Full Audit Engine
 // Modularized for minimal permanent memory footprint.
 
 (function () {
   'use strict';
 
+  // Guard: Only run in the top-level window (never in ad iframes or embedded sub-frames)
+  if (window.top !== window.self) return;
+  if (!['http:', 'https:'].includes(window.location.protocol)) return;
+
   // Prevent multiple injections
   if (window.__SEO_SUBTITLES_INITIALIZED__) return;
   window.__SEO_SUBTITLES_INITIALIZED__ = true;
 
-  // Default User Preferences v2.2
+  // Default User Preferences v2.3
   const DEFAULT_SETTINGS = {
     visible: true,
     showAppsBar: false,        // Only loaded/rendered when enabled by user
@@ -113,11 +117,18 @@
   let hudContainer = null;
   let modalOverlay = null;
 
-  // Safe Extension Context Guard (prevents 'Extension context invalidated' uncaught error)
+  // Safe Extension Context Guard & Memory Leak Terminator
   function isContextValid() {
     try {
-      return typeof chrome !== 'undefined' && Boolean(chrome.runtime && chrome.runtime.id);
+      const valid = typeof chrome !== 'undefined' && Boolean(chrome.runtime && chrome.runtime.id);
+      if (!valid && typeof cleanupObserversAndTimers === 'function') {
+        cleanupObserversAndTimers();
+      }
+      return valid;
     } catch (e) {
+      if (typeof cleanupObserversAndTimers === 'function') {
+        cleanupObserversAndTimers();
+      }
       return false;
     }
   }
@@ -403,10 +414,21 @@
   }
 
   // ---------------------------------------------------------------------------
-  // 2. CORE WEB VITALS (ASYNCHRONOUS & ZERO-OVERHEAD)
+  // ---------------------------------------------------------------------------
+  // 2. CORE WEB VITALS (ASYNCHRONOUS, ZERO-OVERHEAD & LEAK-FREE)
   // ---------------------------------------------------------------------------
 
+  let activePerfObservers = [];
+
   function setupPerformanceObservers() {
+    // Teardown any existing observers to prevent accumulation & memory leaks
+    if (activePerfObservers && activePerfObservers.length > 0) {
+      activePerfObservers.forEach((obs) => {
+        try { obs.disconnect(); } catch (e) {}
+      });
+      activePerfObservers = [];
+    }
+
     const navEntries = performance.getEntriesByType('navigation');
     if (navEntries && navEntries[0]) {
       const entry = navEntries[0];
@@ -422,7 +444,7 @@
       state.vitals.fcp = Math.round(fcpEntry.startTime);
     } else {
       try {
-        new PerformanceObserver((entryList, observer) => {
+        const fcpObs = new PerformanceObserver((entryList, observer) => {
           for (const entry of entryList.getEntries()) {
             if (entry.name === 'first-contentful-paint') {
               state.vitals.fcp = Math.round(entry.startTime);
@@ -431,24 +453,28 @@
               break;
             }
           }
-        }).observe({ type: 'paint', buffered: true });
+        });
+        fcpObs.observe({ type: 'paint', buffered: true });
+        activePerfObservers.push(fcpObs);
       } catch (e) {}
     }
 
     try {
-      new PerformanceObserver((entryList) => {
+      const lcpObs = new PerformanceObserver((entryList) => {
         const entries = entryList.getEntries();
         const lastEntry = entries[entries.length - 1];
         if (lastEntry) {
           state.vitals.lcp = Math.round(lastEntry.startTime);
           updateHudView();
         }
-      }).observe({ type: 'largest-contentful-paint', buffered: true });
+      });
+      lcpObs.observe({ type: 'largest-contentful-paint', buffered: true });
+      activePerfObservers.push(lcpObs);
     } catch (e) {}
 
     try {
       let clsValue = 0;
-      new PerformanceObserver((entryList) => {
+      const clsObs = new PerformanceObserver((entryList) => {
         for (const entry of entryList.getEntries()) {
           if (!entry.hadRecentInput) {
             clsValue += entry.value;
@@ -456,11 +482,13 @@
           }
         }
         updateHudView();
-      }).observe({ type: 'layout-shift', buffered: true });
+      });
+      clsObs.observe({ type: 'layout-shift', buffered: true });
+      activePerfObservers.push(clsObs);
     } catch (e) {}
 
     try {
-      new PerformanceObserver((entryList) => {
+      const inpObs = new PerformanceObserver((entryList) => {
         for (const entry of entryList.getEntries()) {
           const duration = Math.round(entry.duration);
           if (state.vitals.inp === null || duration > state.vitals.inp) {
@@ -468,7 +496,9 @@
             updateHudView();
           }
         }
-      }).observe({ type: 'event', buffered: true, durationThreshold: 16 });
+      });
+      inpObs.observe({ type: 'event', buffered: true, durationThreshold: 16 });
+      activePerfObservers.push(inpObs);
     } catch (e) {}
   }
 
@@ -604,6 +634,33 @@
 
   let lastTrackedUrl = window.location.href;
   let hydrationDebounceTimer = null;
+  let domMutationObserver = null;
+  let spaPollerInterval = null;
+
+  function cleanupObserversAndTimers() {
+    if (domMutationObserver) {
+      try { domMutationObserver.disconnect(); } catch (e) {}
+      domMutationObserver = null;
+    }
+    if (activePerfObservers && activePerfObservers.length > 0) {
+      activePerfObservers.forEach((obs) => {
+        try { obs.disconnect(); } catch (e) {}
+      });
+      activePerfObservers = [];
+    }
+    if (spaPollerInterval) {
+      clearInterval(spaPollerInterval);
+      spaPollerInterval = null;
+    }
+    if (hydrationDebounceTimer) {
+      clearTimeout(hydrationDebounceTimer);
+      hydrationDebounceTimer = null;
+    }
+  }
+
+  // Teardown observers when user navigates away or closes the tab to eliminate memory leaks
+  window.addEventListener('pagehide', cleanupObserversAndTimers, { once: true });
+  window.addEventListener('beforeunload', cleanupObserversAndTimers, { once: true });
 
   function handleSpaRouteTransition(newUrl) {
     if (!newUrl) newUrl = window.location.href;
@@ -676,7 +733,15 @@
     }
 
     // 3. Lightweight route poller (checks every 400ms - ultra-lean, <0.001ms CPU)
-    setInterval(() => {
+    if (spaPollerInterval) {
+      clearInterval(spaPollerInterval);
+      spaPollerInterval = null;
+    }
+    spaPollerInterval = setInterval(() => {
+      if (!isContextValid()) {
+        cleanupObserversAndTimers();
+        return;
+      }
       if (window.location.href !== lastTrackedUrl) {
         handleSpaRouteTransition(window.location.href);
       }
@@ -684,6 +749,11 @@
   }
 
   function setupDomMutationObserver() {
+    if (domMutationObserver) {
+      try { domMutationObserver.disconnect(); } catch (e) {}
+      domMutationObserver = null;
+    }
+
     const observer = new MutationObserver((mutations) => {
       let isRelevant = false;
 
@@ -774,6 +844,8 @@
         characterData: true
       });
     }
+
+    domMutationObserver = observer;
   }
 
   // ---------------------------------------------------------------------------

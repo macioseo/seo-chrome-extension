@@ -1,9 +1,36 @@
-// SEO Subtitles v2.0 - Service Worker (Background)
+// SEO Subtitles v2.3 - Service Worker (Background)
 // Manages Google Algorithm Updates, Search Central RSS, Sitemap verification,
-// URL variant probes, and keyboard commands.
+// URL variant probes, and keyboard commands with Manifest V3 ephemeral persistence.
 
 const ALARM_INCIDENTS = 'ALARM_CHECK_INCIDENTS';
 const ALARM_FEED = 'ALARM_CHECK_FEED';
+
+// ---------------------------------------------------------------------------
+// 0. EPHEMERAL SERVICE WORKER SESSION CACHE (SURVIVES 30s IDLE SHUTDOWNS)
+// ---------------------------------------------------------------------------
+
+const CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutos de cache em sessão
+
+async function getStorageCache(key) {
+  try {
+    const storage = chrome.storage.session || chrome.storage.local;
+    const data = await storage.get([key]);
+    if (data && data[key]) {
+      const entry = data[key];
+      if (Date.now() - entry.timestamp < CACHE_TTL_MS) {
+        return entry.value;
+      }
+    }
+  } catch (e) {}
+  return null;
+}
+
+async function setStorageCache(key, value) {
+  try {
+    const storage = chrome.storage.session || chrome.storage.local;
+    await storage.set({ [key]: { timestamp: Date.now(), value } });
+  } catch (e) {}
+}
 
 // ---------------------------------------------------------------------------
 // 1. INITIALIZATION & ALARMS
@@ -180,26 +207,55 @@ async function checkRobotsTxt(targetUrl) {
   const path = urlObj.pathname + (urlObj.search || '');
   const robotsUrl = `${origin}/robots.txt`;
 
-  try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 4000);
-    const res = await fetch(robotsUrl, { signal: controller.signal, cache: 'no-store' });
-    clearTimeout(timer);
+  const cacheKey = `robots_cache_${origin}`;
+  let cached = await getStorageCache(cacheKey);
+  let text = '';
+  let status = 200;
+  let exists = true;
 
-    if (res.status === 404 || !res.ok) {
+  if (cached) {
+    exists = cached.exists;
+    status = cached.status;
+    text = cached.text;
+  } else {
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 4000);
+      const res = await fetch(robotsUrl, { signal: controller.signal, cache: 'no-store' });
+      clearTimeout(timer);
+
+      status = res.status;
+      if (res.status === 404 || !res.ok) {
+        exists = false;
+        await setStorageCache(cacheKey, { exists: false, status: res.status, text: '' });
+      } else {
+        text = await res.text();
+        await setStorageCache(cacheKey, { exists: true, status: 200, text });
+      }
+    } catch (err) {
       return {
         isBlocked: false,
         exists: false,
-        status: res.status,
+        status: 0,
         robotsUrl,
-        reason: `Arquivo robots.txt não encontrado (HTTP ${res.status}). Rastreamento liberado.`,
-        rule: null
+        reason: `Não foi possível verificar robots.txt (${err.message}).`
       };
     }
+  }
 
-    const text = await res.text();
-    const lines = text.split(/\r?\n/);
+  if (!exists) {
+    return {
+      isBlocked: false,
+      exists: false,
+      status: status || 404,
+      robotsUrl,
+      reason: `Arquivo robots.txt não encontrado (HTTP ${status || 404}). Rastreamento liberado.`,
+      rule: null
+    };
+  }
 
+  try {
+    const lines = (text || '').split(/\r?\n/);
     const groups = [];
     let currentGroup = null;
 
@@ -339,11 +395,23 @@ async function checkPageSitemap(targetUrl) {
 
   const sitemapsToInspect = new Set();
 
-  // 1. Inspeciona robots.txt
+  // 1. Inspeciona robots.txt (usando cache em sessão do Service Worker)
   try {
-    const robotsRes = await fetch(`${origin}/robots.txt`, { cache: 'no-store' });
-    if (robotsRes.ok) {
-      const robotsTxt = await robotsRes.text();
+    const cacheKey = `robots_cache_${origin}`;
+    let cachedRobots = await getStorageCache(cacheKey);
+    let robotsTxt = cachedRobots ? cachedRobots.text : '';
+
+    if (!cachedRobots) {
+      const robotsRes = await fetch(`${origin}/robots.txt`, { cache: 'no-store' });
+      if (robotsRes.ok) {
+        robotsTxt = await robotsRes.text();
+        await setStorageCache(cacheKey, { exists: true, status: 200, text: robotsTxt });
+      } else {
+        await setStorageCache(cacheKey, { exists: false, status: robotsRes.status, text: '' });
+      }
+    }
+
+    if (robotsTxt) {
       const lines = robotsTxt.split('\n');
       for (const line of lines) {
         const m = line.match(/^Sitemap:\s*(https?:\/\/[^\s]+)/i);
@@ -636,10 +704,20 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   }
 
   if (request.action === 'GET_GOOGLE_ALERTS_STATE') {
-    chrome.storage.local.get(['google_incident_state', 'google_feed_state'], (data) => {
+    chrome.storage.local.get(['google_incident_state', 'google_feed_state'], async (data) => {
+      let incidentState = data.google_incident_state || null;
+      let feedState = data.google_feed_state || null;
+
+      if (!incidentState) {
+        try { incidentState = await checkGoogleIncidents(); } catch (e) {}
+      }
+      if (!feedState) {
+        try { feedState = await checkSearchCentralFeed(); } catch (e) {}
+      }
+
       sendResponse({
-        incidentState: data.google_incident_state || null,
-        feedState: data.google_feed_state || null
+        incidentState: incidentState || null,
+        feedState: feedState || null
       });
     });
     return true;

@@ -3,11 +3,11 @@
 Uma extensão de SEO **absurdamente leve, rápida e intuitiva**, inspirada no formato de **legendas cinematográficas de filmes**.
 
 **Criado por:** [José SEO Ayres](https://www.linkedin.com/in/joseseoayres/)  
-**Versão:** 2.2.0 (Manifest V3)
+**Versão:** 2.3.0 (Manifest V3)
 
 ---
 
-## ✨ Destaques & Funcionalidades (v2.2)
+## ✨ Destaques & Funcionalidades (v2.3)
 
 ### 1. 🎯 Seta Manual para Desdobrar & Estabilidade Dimensional Absoluta
 - **Seta Manual (`▾` / `▴`):** Desdobramento e recolhimento das métricas estendidas controlado exclusivamente pelo clique manual na seta, eliminando qualquer comportamento instável ou acidental.
@@ -63,6 +63,13 @@ Uma extensão de SEO **absurdamente leve, rápida e intuitiva**, inspirada no fo
 - **Reidratação Tardia & Streaming SSR:** `MutationObserver` com *debounce inteligente* (250ms) monitora atualizações tardias em `<title>`, `<meta name="description">`, `<link rel="canonical">`, `<meta name="robots">` e `<script type="application/ld+json">` (ex: React Helmet, Next/Head ou client-side fetching), evitando a leitura de dados estáticos falsos ou incompletos.
 - **Piercing de Shadow DOM & Web Components:** Algoritmo de busca profunda (`deepQuerySelectorAll`) que ultrapassa as barreiras de Shadow Roots abertos (Lit, Stencil, Micro-frontends). Identifica cabeçalhos e links encapsulados dentro de web components com indicador visual `[Shadow DOM]`.
 - **Auditoria de Iframes no Documento:** Detecção e listagem de iframes embutidos na página, acompanhados de alerta técnico SEO sobre a não-indexação de conteúdos de iframes como pertencentes à URL pai pelo Googlebot.
+
+---
+
+### 8. 🛡️ Blindagem Manifest V3 (Persistência no Service Worker, Zero Leaks & Privilégio Mínimo)
+- **Service Worker Efêmero Imune a Perda de Estado:** O background script utiliza `chrome.storage.session` e `chrome.storage.local` com TTL de 5 minutos para caches de `robots.txt` e `sitemaps`, sobrevivendo ao encerramento por inatividade de 30 segundos do Chrome sem abortar tarefas ou perder dados.
+- **Prevenção Atômica de Memory Leaks:** Todos os `MutationObserver`, `PerformanceObserver` e intervalos de roteamento possuem encerramento garantido (`disconnect()` e `clearInterval()`), sendo destruídos nos eventos `pagehide`, `beforeunload` e quando o contexto da extensão é invalidado. A injeção é restrita estritamente ao topo (`window.top`), ignorando sub-iframes de anúncios.
+- **Aprovação Acelerada na Chrome Web Store (Princípio do Menor Privilégio):** Removidas permissões excessivas e arriscadas como `<all_urls>` ou `webRequest`. A extensão solicita apenas `https://*/*` e `http://*/*` e permissões atômicas (`storage`, `activeTab`, `alarms`), atendendo rigorosamente às diretrizes de submissão do Google.
 
 ---
 
