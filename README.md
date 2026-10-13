@@ -37,6 +37,20 @@ Uma extensão de SEO **absurdamente leve, rápida e intuitiva**, inspirada no fo
 
 ---
 
+### 4. 🤖 Verificação de Bloqueio em Robots.txt (RFC 9309 / Googlebot)
+- **Análise em Tempo Real:** Faz a requisição e interpreta as diretivas do arquivo `robots.txt` no servidor do domínio atual.
+- **Conformidade RFC 9309:** Suporte a agrupamento de User-agents (`Googlebot` com precedência sobre `*`), padrões com curinga `*`, âncoras de fim de linha `$`, e precedência para a regra mais específica (maior comprimento) e desempate para `Allow`.
+- **Feedback no HUD:** Chip dedicado `Robots.txt` indicando `✓ OK` ou `✕ Bloq` sem deslocamento visual.
+- **Card Completo no Modal:** Detalhes da regra correspondente (ex: `Disallow: /admin/`), motivo do bloqueio/liberação e link direto para o arquivo `robots.txt` original.
+
+---
+
+### 5. 🎯 Navegação Direta para Abas do Modal ao Clicar nos Chips
+- **1 Clique Direto no Alvo:** Ao clicar em qualquer métrica ou chip na barra (ex: `HTTP`, `TTFB`, `LCP/CLS`, `Sitemap`, `Robots.txt`, `Headings`, `Schema`, `Assets >L`, `Variantes`), o modal de detalhes se abre **imediatamente na aba correspondente**.
+- **Fim da navegação manual:** Elimina cliques redundantes para encontrar onde a métrica auditada está detalhada.
+
+---
+
 ### 6. 📑 Headings, Links Semânticos & Sitemaps XML
 - **Árvore de Headings (H1 a H6):** Validação estrita de hierarquia e identificação de saltos (ex: H2 ➔ H4 sem passar por H3).
 - **Links por Dobras & Altura em Pixels:** Mapeamento automático de links no Menu Topo (<120px), 1ª Dobra (Above-the-fold), Corpo e Rodapé (>85% da página).

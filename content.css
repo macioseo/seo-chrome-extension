@@ -277,6 +277,7 @@
   box-sizing: border-box;
   white-space: nowrap;
   flex-shrink: 0;
+  cursor: pointer;
 }
 
 .hud-chip:hover {
@@ -312,6 +313,7 @@
 .chip-val-canon { min-width: 38px; text-align: center; }
 .chip-val-sitemap { min-width: 52px; text-align: center; }
 .chip-val-robots { min-width: 44px; text-align: center; }
+.chip-val-robots-txt { min-width: 44px; text-align: center; }
 .chip-val-headings { min-width: 54px; text-align: center; }
 .chip-val-schema { min-width: 42px; text-align: center; }
 

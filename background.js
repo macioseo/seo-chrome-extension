@@ -155,6 +155,162 @@ async function checkSearchCentralFeed() {
 }
 
 // ---------------------------------------------------------------------------
+// 4.1. ROBOTS.TXT CHECKER & URL BLOCK VALIDATION (RFC 9309 / Googlebot)
+// ---------------------------------------------------------------------------
+
+async function checkRobotsTxt(targetUrl) {
+  let urlObj;
+  try {
+    urlObj = new URL(targetUrl);
+  } catch (e) {
+    return { isBlocked: false, error: 'URL inválida', exists: false, reason: 'URL inválida' };
+  }
+
+  const origin = urlObj.origin;
+  const path = urlObj.pathname + (urlObj.search || '');
+  const robotsUrl = `${origin}/robots.txt`;
+
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 4000);
+    const res = await fetch(robotsUrl, { signal: controller.signal, cache: 'no-store' });
+    clearTimeout(timer);
+
+    if (res.status === 404 || !res.ok) {
+      return {
+        isBlocked: false,
+        exists: false,
+        status: res.status,
+        robotsUrl,
+        reason: `Arquivo robots.txt não encontrado (HTTP ${res.status}). Rastreamento liberado.`,
+        rule: null
+      };
+    }
+
+    const text = await res.text();
+    const lines = text.split(/\r?\n/);
+
+    const groups = [];
+    let currentGroup = null;
+
+    for (const rawLine of lines) {
+      const line = rawLine.trim();
+      if (!line || line.startsWith('#')) continue;
+
+      const uaMatch = line.match(/^User-agent:\s*([^\s#]+)/i);
+      if (uaMatch) {
+        const ua = uaMatch[1].toLowerCase();
+        if (!currentGroup || currentGroup.rules.length > 0) {
+          currentGroup = { agents: [], rules: [] };
+          groups.push(currentGroup);
+        }
+        currentGroup.agents.push(ua);
+        continue;
+      }
+
+      const disMatch = line.match(/^Disallow:\s*([^\s#]*)/i);
+      if (disMatch && currentGroup) {
+        currentGroup.rules.push({ type: 'disallow', pattern: disMatch[1].trim(), raw: line });
+        continue;
+      }
+
+      const allowMatch = line.match(/^Allow:\s*([^\s#]*)/i);
+      if (allowMatch && currentGroup) {
+        currentGroup.rules.push({ type: 'allow', pattern: allowMatch[1].trim(), raw: line });
+        continue;
+      }
+    }
+
+    // Procura grupo específico para googlebot ou fallback para *
+    const relevantGroup = groups.find(g => g.agents.includes('googlebot')) ||
+                          groups.find(g => g.agents.includes('*'));
+
+    if (!relevantGroup) {
+      return {
+        isBlocked: false,
+        exists: true,
+        status: 200,
+        robotsUrl,
+        reason: 'Nenhuma diretiva para Googlebot ou * encontrada. Rastreamento liberado.',
+        rule: null
+      };
+    }
+
+    function matchRobotsPattern(pattern, testPath) {
+      if (!pattern) return false;
+      let escaped = pattern
+        .replace(/([.+?^=!:${}()|\[\]\/\\])/g, '\\$1')
+        .replace(/\*/g, '.*');
+      if (escaped.endsWith('\\$')) {
+        escaped = escaped.slice(0, -2) + '$';
+      } else {
+        escaped = '^' + escaped;
+      }
+      try {
+        const reg = new RegExp(escaped);
+        return reg.test(testPath);
+      } catch (e) {
+        return testPath.startsWith(pattern);
+      }
+    }
+
+    let bestMatch = null;
+
+    for (const r of relevantGroup.rules) {
+      if (!r.pattern) continue; // "Disallow: " vazio significa que tudo é permitido
+      if (matchRobotsPattern(r.pattern, path)) {
+        if (!bestMatch || r.pattern.length > bestMatch.pattern.length) {
+          bestMatch = r;
+        } else if (r.pattern.length === bestMatch.pattern.length && r.type === 'allow') {
+          bestMatch = r;
+        }
+      }
+    }
+
+    if (bestMatch && bestMatch.type === 'disallow') {
+      return {
+        isBlocked: true,
+        exists: true,
+        status: 200,
+        robotsUrl,
+        matchedRule: bestMatch.raw,
+        pattern: bestMatch.pattern,
+        reason: `BLOQUEADA: A URL corresponde à regra "${bestMatch.raw}" no robots.txt.`
+      };
+    }
+
+    if (bestMatch && bestMatch.type === 'allow') {
+      return {
+        isBlocked: false,
+        exists: true,
+        status: 200,
+        robotsUrl,
+        matchedRule: bestMatch.raw,
+        pattern: bestMatch.pattern,
+        reason: `LIBERADA: A URL foi permitida pela regra "${bestMatch.raw}".`
+      };
+    }
+
+    return {
+      isBlocked: false,
+      exists: true,
+      status: 200,
+      robotsUrl,
+      matchedRule: null,
+      reason: 'Nenhuma regra Disallow correspondente. Rastreamento liberado.'
+    };
+  } catch (err) {
+    return {
+      isBlocked: false,
+      exists: false,
+      status: 0,
+      robotsUrl,
+      reason: `Não foi possível verificar robots.txt (${err.message}).`
+    };
+  }
+}
+
+// ---------------------------------------------------------------------------
 // 4. SITEMAP.XML CHECKER & SITEMAP INDEX RESOLVER
 // ---------------------------------------------------------------------------
 
@@ -402,6 +558,13 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   if (request.action === 'CHECK_PAGE_SITEMAP') {
     checkPageSitemap(request.url).then(sendResponse).catch((err) => {
       sendResponse({ listed: false, error: err.message, checkedSitemaps: [] });
+    });
+    return true;
+  }
+
+  if (request.action === 'CHECK_ROBOTS_TXT') {
+    checkRobotsTxt(request.url).then(sendResponse).catch((err) => {
+      sendResponse({ isBlocked: false, error: err.message, exists: false, reason: err.message });
     });
     return true;
   }

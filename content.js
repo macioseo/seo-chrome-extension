@@ -26,6 +26,7 @@
       desc: true,
       canonical: true,
       robots: true,
+      robotsTxt: true,
       headings: true,          // v2.0
       sitemap: true,           // v2.0
       schema: true,
@@ -80,6 +81,17 @@
     },
     variants: [],
     variantsLoading: true,
+    // Robots.txt v2.2
+    robotsTxt: {
+      loading: true,
+      isBlocked: false,
+      exists: true,
+      status: null,
+      matchedRule: null,
+      pattern: null,
+      reason: 'Verificando robots.txt...',
+      robotsUrl: ''
+    },
     // v2.0 Features
     googleAlerts: {
       incidentState: null,
@@ -462,6 +474,51 @@
     }
   }
 
+  function checkRobotsTxt() {
+    try {
+      chrome.runtime.sendMessage({ action: 'CHECK_ROBOTS_TXT', url: window.location.href }, (response) => {
+        if (response) {
+          state.robotsTxt = {
+            loading: false,
+            isBlocked: Boolean(response.isBlocked),
+            exists: response.exists !== false,
+            status: response.status,
+            matchedRule: response.matchedRule || null,
+            pattern: response.pattern || null,
+            reason: response.reason || '',
+            robotsUrl: response.robotsUrl || `${window.location.origin}/robots.txt`
+          };
+        } else {
+          state.robotsTxt = {
+            loading: false,
+            isBlocked: false,
+            exists: true,
+            status: 200,
+            matchedRule: null,
+            pattern: null,
+            reason: 'Robots.txt não reportou bloqueio.',
+            robotsUrl: `${window.location.origin}/robots.txt`
+          };
+        }
+        updateHudView();
+        if (state.isModalOpen) {
+          renderModalContent();
+        }
+      });
+    } catch (e) {
+      state.robotsTxt = {
+        loading: false,
+        isBlocked: false,
+        exists: false,
+        status: 0,
+        matchedRule: null,
+        pattern: null,
+        reason: 'Falha ao verificar robots.txt.',
+        robotsUrl: ''
+      };
+    }
+  }
+
   // ---------------------------------------------------------------------------
   // 4. SHADOW DOM INJECTION & UI
   // ---------------------------------------------------------------------------
@@ -683,7 +740,17 @@
         if (e.target.closest('.hud-alert-btn')) {
           return; // Click handled by alert button
         }
-        openAuditModal();
+
+        // Navegação direta: Se o usuário clicou em um chip específico, abre a aba correspondente
+        const chip = e.target.closest('.hud-chip');
+        if (chip && chip.dataset.tab) {
+          e.stopPropagation();
+          openAuditModal(chip.dataset.tab);
+          return;
+        }
+
+        // Se clicou em "Detalhes" ou na barra geral
+        openAuditModal('tab-meta');
       });
 
       renderGoogleAlertsInBar();
@@ -740,14 +807,14 @@
     if (cfg.status) {
       if (state.hasRedirect) {
         chips.push(`
-          <div class="hud-chip" title="Redirecionamento detectado (${state.redirectCount} salto(s) na navegação - ${state.redirectDuration}ms)">
+          <div class="hud-chip" data-tab="tab-meta" title="Redirecionamento detectado (${state.redirectCount} salto(s) na navegação - ${state.redirectDuration}ms)">
             <span class="chip-label">HTTP</span>
             <span class="chip-val chip-val-status chip-warn">30x ➔ 200 (${state.redirectCount}x)</span>
           </div>
         `);
       } else {
         chips.push(`
-          <div class="hud-chip" title="Status HTTP 200 OK (Acesso direto sem redirecionamento)">
+          <div class="hud-chip" data-tab="tab-meta" title="Status HTTP 200 OK (Acesso direto sem redirecionamento)">
             <span class="chip-label">HTTP</span>
             <span class="chip-val chip-val-status chip-good">200 OK</span>
           </div>
@@ -759,7 +826,7 @@
     if (cfg.ttfb && state.vitals.ttfb !== null) {
       const clsColor = state.vitals.ttfb < 800 ? 'chip-good' : (state.vitals.ttfb < 1800 ? 'chip-warn' : 'chip-danger');
       chips.push(`
-        <div class="hud-chip" title="Time To First Byte">
+        <div class="hud-chip" data-tab="tab-vitals" title="Time To First Byte">
           <span class="chip-label">TTFB</span>
           <span class="chip-val chip-val-ttfb ${clsColor}">${state.vitals.ttfb}ms</span>
         </div>
@@ -773,7 +840,7 @@
       const clsClass = state.vitals.cls < 0.1 ? 'chip-good' : (state.vitals.cls < 0.25 ? 'chip-warn' : 'chip-danger');
 
       chips.push(`
-        <div class="hud-chip" title="Core Web Vitals: LCP e CLS">
+        <div class="hud-chip" data-tab="tab-vitals" title="Core Web Vitals: LCP e CLS">
           <span class="chip-label">LCP</span>
           <span class="chip-val chip-val-lcp ${lcpClass}">${lcpText}</span>
           <span class="chip-label" style="margin-left:4px;">CLS</span>
@@ -786,7 +853,7 @@
     if (cfg.title) {
       const tClass = state.titleStatus === 'good' ? 'chip-good' : (state.titleStatus === 'warn' ? 'chip-warn' : 'chip-danger');
       chips.push(`
-        <div class="hud-chip" title="Title: ${escapeHtml(state.title)}">
+        <div class="hud-chip" data-tab="tab-meta" title="Title: ${escapeHtml(state.title)}">
           <span class="chip-label">Title</span>
           <span class="chip-val chip-val-len ${tClass}">${state.titleLength}ch</span>
         </div>
@@ -798,7 +865,7 @@
       const cClass = state.canonicalStatus === 'good' ? 'chip-good' : (state.canonicalStatus === 'warn' ? 'chip-warn' : 'chip-danger');
       const cLabel = state.canonicalStatus === 'good' ? '✓ OK' : (state.canonical ? 'Diverge' : 'Falta');
       chips.push(`
-        <div class="hud-chip" title="Canonical: ${escapeHtml(state.canonical || 'Não declarada')}">
+        <div class="hud-chip" data-tab="tab-meta" title="Canonical: ${escapeHtml(state.canonical || 'Não declarada')}">
           <span class="chip-label">Canônica</span>
           <span class="chip-val chip-val-canon ${cClass}">${cLabel}</span>
         </div>
@@ -814,7 +881,7 @@
         sClass = state.sitemapResult.listed ? 'chip-good' : 'chip-danger';
       }
       chips.push(`
-        <div class="hud-chip" title="Presença no Sitemap XML">
+        <div class="hud-chip" data-tab="tab-sitemap" title="Presença no Sitemap XML">
           <span class="chip-label">Sitemap</span>
           <span class="chip-val chip-val-sitemap ${sClass}">${sText}</span>
         </div>
@@ -832,21 +899,45 @@
     if (cfg.desc) {
       const dClass = state.descriptionStatus === 'good' ? 'chip-good' : 'chip-warn';
       chips.push(`
-        <div class="hud-chip" title="Description: ${escapeHtml(state.description)}">
+        <div class="hud-chip" data-tab="tab-meta" title="Description: ${escapeHtml(state.description)}">
           <span class="chip-label">Desc</span>
           <span class="chip-val chip-val-len ${dClass}">${state.descriptionLength}ch</span>
         </div>
       `);
     }
 
-    // 8. Robots
+    // 8. Robots (Meta Robots)
     if (cfg.robots) {
       const rClass = state.robotsStatus === 'good' ? 'chip-good' : 'chip-danger';
       const rShort = state.robots.toLowerCase().includes('noindex') ? 'noindex' : 'index';
       chips.push(`
-        <div class="hud-chip" title="Meta Robots: ${escapeHtml(state.robots)}">
+        <div class="hud-chip" data-tab="tab-meta" title="Meta Robots: ${escapeHtml(state.robots)}">
           <span class="chip-label">Robots</span>
           <span class="chip-val chip-val-robots ${rClass}">${rShort}</span>
+        </div>
+      `);
+    }
+
+    // 8.1 Robots.txt (Googlebot / RFC 9309)
+    if (cfg.robotsTxt) {
+      let rText = '...';
+      let rClass = 'chip-warn';
+      let rTitle = 'Robots.txt: Verificando diretivas...';
+      if (state.robotsTxt && !state.robotsTxt.loading) {
+        if (state.robotsTxt.isBlocked) {
+          rText = '✕ Bloq';
+          rClass = 'chip-danger';
+          rTitle = `Robots.txt: BLOQUEADO (${state.robotsTxt.matchedRule || state.robotsTxt.reason})`;
+        } else {
+          rText = '✓ OK';
+          rClass = 'chip-good';
+          rTitle = `Robots.txt: Liberado para rastreamento (${state.robotsTxt.reason || 'OK'})`;
+        }
+      }
+      chips.push(`
+        <div class="hud-chip" data-tab="tab-meta" title="${escapeHtml(rTitle)}">
+          <span class="chip-label">Robots.txt</span>
+          <span class="chip-val chip-val-robots-txt ${rClass}">${rText}</span>
         </div>
       `);
     }
@@ -856,7 +947,7 @@
       const hClass = state.h1Status === 'good' ? 'chip-good' : (state.h1Status === 'warn' ? 'chip-warn' : 'chip-danger');
       const hText = state.h1List.length === 1 ? '1 H1 (OK)' : (state.h1List.length === 0 ? '0 H1' : `${state.h1List.length}x H1`);
       chips.push(`
-        <div class="hud-chip" title="Headings H1">
+        <div class="hud-chip" data-tab="tab-headings" title="Headings H1">
           <span class="chip-label">Headings</span>
           <span class="chip-val chip-val-headings ${hClass}">${hText}</span>
         </div>
@@ -869,7 +960,7 @@
       const sClass = sCount > 0 ? 'chip-good' : 'chip-warn';
       const sLabel = sCount > 0 ? `${sCount} tipo${sCount > 1 ? 's' : ''}` : '0';
       chips.push(`
-        <div class="hud-chip" title="Schemas: ${state.schemas.join(', ') || 'Nenhum encontrado'}">
+        <div class="hud-chip" data-tab="tab-schemas" title="Schemas: ${state.schemas.join(', ') || 'Nenhum encontrado'}">
           <span class="chip-label">Schema</span>
           <span class="chip-val chip-val-schema ${sClass}">${sLabel}</span>
         </div>
@@ -880,7 +971,7 @@
     if (cfg.htmlSize) {
       const htmlClass = state.htmlBytes < 100 * 1024 ? 'chip-good' : (state.htmlBytes < 250 * 1024 ? 'chip-warn' : 'chip-danger');
       chips.push(`
-        <div class="hud-chip" title="Tamanho do HTML da página">
+        <div class="hud-chip" data-tab="tab-assets" title="Tamanho do HTML da página">
           <span class="chip-label">HTML</span>
           <span class="chip-val chip-val-html ${htmlClass}">${state.htmlFormatted}</span>
         </div>
@@ -891,7 +982,7 @@
     if (cfg.heavyAssets) {
       const heavyClass = state.totalHeavyCount === 0 ? 'chip-good' : 'chip-warn';
       chips.push(`
-        <div class="hud-chip" title="Assets pesados (>100k img/font, >250k css, >850k js)">
+        <div class="hud-chip" data-tab="tab-assets" title="Assets pesados (>100k img/font, >250k css, >850k js)">
           <span class="chip-label">Assets >L</span>
           <span class="chip-val chip-val-heavy ${heavyClass}">${state.totalHeavyCount}</span>
         </div>
@@ -902,7 +993,7 @@
     if (cfg.variants) {
       const vText = state.variantsLoading ? '...' : `${state.variants.length} checked`;
       chips.push(`
-        <div class="hud-chip" title="Variantes de URL (www, https, barra, case)">
+        <div class="hud-chip" data-tab="tab-variants" title="Variantes de URL (www, https, barra, case)">
           <span class="chip-label">Variantes</span>
           <span class="chip-val chip-val-variants chip-good">${vText}</span>
         </div>
@@ -1000,6 +1091,32 @@
     `;
   }
 
+  let activeModalTabId = 'tab-meta';
+
+  function switchModalTab(tabId) {
+    if (!shadowRoot) return;
+    activeModalTabId = tabId || 'tab-meta';
+    const tabs = shadowRoot.querySelectorAll('.modal-tab');
+    const panes = shadowRoot.querySelectorAll('.tab-pane');
+
+    tabs.forEach((t) => {
+      if (t.getAttribute('data-tab') === activeModalTabId) {
+        t.classList.add('active');
+      } else {
+        t.classList.remove('active');
+      }
+    });
+
+    panes.forEach((p) => {
+      if (p.id === activeModalTabId) {
+        p.classList.add('active');
+        handleTabSwitch(activeModalTabId, p);
+      } else {
+        p.classList.remove('active');
+      }
+    });
+  }
+
   function setupModalEvents() {
     modalOverlay.addEventListener('click', (e) => {
       if (e.target === modalOverlay) closeAuditModal();
@@ -1011,16 +1128,8 @@
     const tabs = shadowRoot.querySelectorAll('.modal-tab');
     tabs.forEach((tab) => {
       tab.addEventListener('click', () => {
-        tabs.forEach(t => t.classList.remove('active'));
-        tab.classList.add('active');
         const targetTab = tab.getAttribute('data-tab');
-        const panes = shadowRoot.querySelectorAll('.tab-pane');
-        panes.forEach(p => p.classList.remove('active'));
-        const activePane = shadowRoot.getElementById(targetTab);
-        if (activePane) {
-          activePane.classList.add('active');
-          handleTabSwitch(targetTab, activePane);
-        }
+        switchModalTab(targetTab);
       });
     });
 
@@ -1043,9 +1152,11 @@
     });
   }
 
-  function openAuditModal() {
+  function openAuditModal(targetTabId = 'tab-meta') {
     state.isModalOpen = true;
+    activeModalTabId = targetTabId;
     renderModalContent();
+    switchModalTab(activeModalTabId);
     modalOverlay.classList.add('open');
   }
 
@@ -1196,6 +1307,49 @@
               </span>
             </div>
             <div class="audit-card-value">${escapeHtml(state.robots)}</div>
+          </div>
+
+          <div class="audit-card">
+            <div class="audit-card-title">
+              <span>Robots.txt (Rastreamento do Googlebot)</span>
+              <span class="audit-counter ${state.robotsTxt?.isBlocked ? 'counter-danger' : (state.robotsTxt?.loading ? 'counter-warn' : 'counter-good')}">
+                ${state.robotsTxt?.loading ? 'Verificando...' : (state.robotsTxt?.isBlocked ? 'BLOQUEADO' : 'LIBERADO')}
+              </span>
+            </div>
+            <div class="audit-card-value">
+              ${state.robotsTxt?.loading ? `
+                <div style="color:var(--text-muted); font-size:12px;">Consultando diretivas do arquivo robots.txt no servidor...</div>
+              ` : state.robotsTxt?.isBlocked ? `
+                <div style="color:var(--danger); font-weight:700; margin-bottom:4px;">
+                  🚫 Rastreamento Bloqueado para o Googlebot!
+                </div>
+                <div style="font-size:12px; line-height:1.4;">
+                  Regra correspondente: <code>${escapeHtml(state.robotsTxt.matchedRule || 'Disallow')}</code><br>
+                  ${escapeHtml(state.robotsTxt.reason || '')}
+                </div>
+                ${state.robotsTxt?.robotsUrl ? `
+                  <div style="font-size:11px; margin-top:6px;">
+                    <a href="${escapeHtml(state.robotsTxt.robotsUrl)}" target="_blank" rel="noopener" style="color:var(--accent); text-decoration:underline;">
+                      Abrir robots.txt original ↗
+                    </a>
+                  </div>
+                ` : ''}
+              ` : `
+                <div style="color:var(--good); font-weight:600; margin-bottom:4px;">
+                  ✓ Permitido para rastreamento pelo Googlebot
+                </div>
+                <div style="font-size:12px; color:var(--text-muted); line-height:1.4;">
+                  ${escapeHtml(state.robotsTxt?.reason || 'Nenhuma regra Disallow bloqueia esta URL.')}
+                </div>
+                ${state.robotsTxt?.robotsUrl ? `
+                  <div style="font-size:11px; margin-top:6px;">
+                    <a href="${escapeHtml(state.robotsTxt.robotsUrl)}" target="_blank" rel="noopener" style="color:var(--accent); text-decoration:underline;">
+                      Abrir robots.txt original ↗
+                    </a>
+                  </div>
+                ` : ''}
+              `}
+            </div>
           </div>
 
           <div class="audit-card">
@@ -1414,6 +1568,7 @@
     `;
 
     setupSettingsListeners();
+    switchModalTab(activeModalTabId);
   }
 
   function getVitalClass(val, goodThreshold, warnThreshold) {
@@ -1519,6 +1674,7 @@
       { key: 'desc', label: 'Meta Description' },
       { key: 'canonical', label: 'URL Canônica' },
       { key: 'robots', label: 'Meta Robots (index/noindex)' },
+      { key: 'robotsTxt', label: 'Robots.txt (Bloqueio do Googlebot)' },
       { key: 'headings', label: 'Headings (v2.0)' },
       { key: 'sitemap', label: 'Presença em Sitemap XML (v2.0)' },
       { key: 'schema', label: 'Tipos de Schemas' },
@@ -1602,6 +1758,12 @@
       { categoria: 'Metatags', metrica: 'Meta Description', valor: `${state.description || 'Ausente'} (${state.descriptionLength} caracteres)`, status: state.descriptionStatus.toUpperCase() },
       { categoria: 'Metatags', metrica: 'Canonical', valor: state.canonical || 'Ausente', status: state.canonicalText },
       { categoria: 'Metatags', metrica: 'Meta Robots', valor: state.robots, status: state.robotsStatus.toUpperCase() },
+      { 
+        categoria: 'Rastreabilidade', 
+        metrica: 'Robots.txt (Googlebot)', 
+        valor: state.robotsTxt?.isBlocked ? `Bloqueada (${state.robotsTxt.matchedRule || 'Disallow'})` : 'Liberada para rastreamento', 
+        status: state.robotsTxt?.isBlocked ? 'BLOQUEADA' : (state.robotsTxt?.exists === false ? 'SEM ROBOTS.TXT' : 'PERMITIDO') 
+      },
       { categoria: 'Metatags', metrica: 'Viewport', valor: state.viewport || 'Ausente', status: state.viewportStatus.toUpperCase() },
       { categoria: 'Estrutura', metrica: 'Headings H1', valor: state.h1List.join(' | ') || 'Ausente', status: `${state.h1List.length} tag(s)` },
       { categoria: 'Estrutura', metrica: 'Presença em Sitemap', valor: state.sitemapResult?.listed ? `Sim (${state.sitemapResult.sitemapUrl})` : 'Não listada', status: state.sitemapResult?.listed ? 'OK' : 'ALERTA' },
@@ -2123,6 +2285,7 @@
         box-sizing: border-box;
         white-space: nowrap;
         flex-shrink: 0;
+        cursor: pointer;
       }
       .hud-chip:hover { border-color: rgba(var(--accent-rgb), 0.4); background: rgba(255, 255, 255, 0.12); }
       .chip-label { color: var(--text-muted); font-size: 0.88em; text-transform: uppercase; letter-spacing: 0.4px; line-height: 1; }
@@ -2140,6 +2303,7 @@
       .chip-val-canon { min-width: 38px; text-align: center; }
       .chip-val-sitemap { min-width: 52px; text-align: center; }
       .chip-val-robots { min-width: 44px; text-align: center; }
+      .chip-val-robots-txt { min-width: 44px; text-align: center; }
       .chip-val-headings { min-width: 54px; text-align: center; }
       .chip-val-schema { min-width: 42px; text-align: center; }
 
@@ -2462,6 +2626,7 @@
     requestUrlVariants();
     fetchGoogleAlertsState();
     checkSitemap();
+    checkRobotsTxt();
 
     setTimeout(() => {
       analyzeResources();

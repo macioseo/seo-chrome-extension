@@ -17,6 +17,7 @@ document.addEventListener('DOMContentLoaded', () => {
       desc: true,
       canonical: true,
       robots: true,
+      robotsTxt: true,
       headings: true,
       sitemap: true,
       schema: true,
@@ -39,7 +40,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const txtExcludedUrls = document.getElementById('txt-excluded-urls');
   const btnSaveExcluded = document.getElementById('btn-save-excluded');
 
-  const chipKeys = ['status', 'ttfb', 'vitals', 'title', 'desc', 'canonical', 'robots', 'headings', 'sitemap', 'schema', 'htmlSize', 'heavyAssets', 'variants'];
+  const chipKeys = ['status', 'ttfb', 'vitals', 'title', 'desc', 'canonical', 'robots', 'robotsTxt', 'headings', 'sitemap', 'schema', 'htmlSize', 'heavyAssets', 'variants'];
   const chipInputs = {};
   chipKeys.forEach(k => {
     chipInputs[k] = document.getElementById(`chip-${k}`);
