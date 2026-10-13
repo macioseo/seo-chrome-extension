@@ -58,6 +58,14 @@ Uma extensão de SEO **absurdamente leve, rápida e intuitiva**, inspirada no fo
 
 ---
 
+### 7. 🚀 Resiliência Extrema na Web Moderna (SPAs, Reidratação Tardia & Shadow DOM)
+- **SPAs & Soft Navigations:** Suporte nativo e instantâneo a aplicações Next.js (App Router / Pages), Nuxt, Angular e React Router. As transições de rota via `history.pushState`, `replaceState`, `popstate` e Chromium `navigation` API disparam reauditoria instantânea em segundo plano, sem exigir F5 ou recarregamento manual da aba.
+- **Reidratação Tardia & Streaming SSR:** `MutationObserver` com *debounce inteligente* (250ms) monitora atualizações tardias em `<title>`, `<meta name="description">`, `<link rel="canonical">`, `<meta name="robots">` e `<script type="application/ld+json">` (ex: React Helmet, Next/Head ou client-side fetching), evitando a leitura de dados estáticos falsos ou incompletos.
+- **Piercing de Shadow DOM & Web Components:** Algoritmo de busca profunda (`deepQuerySelectorAll`) que ultrapassa as barreiras de Shadow Roots abertos (Lit, Stencil, Micro-frontends). Identifica cabeçalhos e links encapsulados dentro de web components com indicador visual `[Shadow DOM]`.
+- **Auditoria de Iframes no Documento:** Detecção e listagem de iframes embutidos na página, acompanhados de alerta técnico SEO sobre a não-indexação de conteúdos de iframes como pertencentes à URL pai pelo Googlebot.
+
+---
+
 ### 📋 Ações em 1 Clique & Exportações
 
 - **Copiar p/ Excel / Google Sheets:** Tabela formatada em TSV + HTML pronta para `Ctrl + V` em planilhas com colunas organizadas (incluindo diagnóstico de redirects, headings e sitemaps).

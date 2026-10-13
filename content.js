@@ -101,6 +101,8 @@
     linksAnalysis: null,
     sitemapResult: null,
     sitemapLoading: true,
+    iframesCount: 0,
+    iframesList: [],
     isModalOpen: false,
     isMinimized: false
   };
@@ -118,6 +120,36 @@
     } catch (e) {
       return false;
     }
+  }
+
+  // Deep DOM & Shadow DOM piercing tree walker
+  function deepQuerySelectorAll(selector, root = document) {
+    const results = [];
+    function walk(node) {
+      if (!node) return;
+      if (node.id === 'seo-subtitles-root' || (node.classList && node.classList.contains('seo-hud-host'))) return;
+
+      if (node.matches && node.matches(selector)) {
+        results.push(node);
+      }
+
+      if (node.shadowRoot) {
+        walk(node.shadowRoot);
+      }
+
+      let child = node.firstElementChild;
+      while (child) {
+        walk(child);
+        child = child.nextElementSibling;
+      }
+    }
+
+    if (root.nodeType === 9) { // Document
+      walk(root.documentElement);
+    } else {
+      walk(root);
+    }
+    return results;
   }
 
   // Module loaders
@@ -220,8 +252,8 @@
     state.charset = document.characterSet || 
                     document.querySelector('meta[charset]')?.getAttribute('charset') || 'UTF-8';
 
-    // Fast H1 count
-    const h1Elements = Array.from(document.querySelectorAll('h1'));
+    // Fast H1 count (pierces Shadow DOM and Web Components)
+    const h1Elements = deepQuerySelectorAll('h1');
     state.h1List = h1Elements.map(el => (el.textContent || '').trim().replace(/\s+/g, ' ')).filter(Boolean);
     if (state.h1List.length === 0) {
       state.h1Status = 'danger';
@@ -236,8 +268,8 @@
     const schemasFound = new Set();
     const rawList = [];
 
-    // JSON-LD
-    const jsonLdScripts = document.querySelectorAll('script[type="application/ld+json"]');
+    // JSON-LD (pierces Shadow DOM roots)
+    const jsonLdScripts = deepQuerySelectorAll('script[type="application/ld+json"]');
     jsonLdScripts.forEach((script) => {
       try {
         const text = script.textContent.trim();
@@ -278,8 +310,8 @@
       }
     });
 
-    // Microdata
-    const microdataElements = document.querySelectorAll('[itemtype]');
+    // Microdata (pierces Shadow DOM)
+    const microdataElements = deepQuerySelectorAll('[itemtype]');
     microdataElements.forEach((el) => {
       const typeUrl = el.getAttribute('itemtype') || '';
       const typeName = typeUrl.split('/').pop().replace('#', '');
@@ -311,6 +343,15 @@
       state.htmlBytes = document.documentElement.outerHTML.length;
     }
     state.htmlFormatted = formatBytes(state.htmlBytes);
+
+    // Iframes Audit (SEO Impact: Googlebot treats iframes separately)
+    const iframeElements = deepQuerySelectorAll('iframe');
+    state.iframesCount = iframeElements.length;
+    state.iframesList = iframeElements.map(f => ({
+      src: f.getAttribute('src') || f.src || '',
+      title: f.getAttribute('title') || f.getAttribute('aria-label') || '',
+      loading: f.getAttribute('loading') || 'eager'
+    }));
 
     // Heavy Resources Audit
     // Limits: Images > 100 KB, JS > 850 KB, CSS > 250 KB, Fonts > 100 KB
@@ -554,6 +595,184 @@
         reason: 'Falha ao verificar robots.txt.',
         robotsUrl: ''
       };
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // 3.5 SPA & HYDRATION ARCHITECTURE (NEXT.JS, NUXT, REACT, ANGULAR, STREAMING SSR)
+  // ---------------------------------------------------------------------------
+
+  let lastTrackedUrl = window.location.href;
+  let hydrationDebounceTimer = null;
+
+  function handleSpaRouteTransition(newUrl) {
+    if (!newUrl) newUrl = window.location.href;
+    if (newUrl === lastTrackedUrl) return;
+
+    lastTrackedUrl = newUrl;
+
+    // Reset route-dependent state & caches
+    state.variants = [];
+    state.variantsLoading = true;
+    state.robotsTxt = {
+      loading: true,
+      isBlocked: false,
+      exists: true,
+      status: null,
+      matchedRule: null,
+      pattern: null,
+      reason: 'Verificando robots.txt...',
+      robotsUrl: ''
+    };
+    state.sitemapResult = null;
+    state.sitemapLoading = true;
+    state.headingsAnalysis = null;
+    state.linksAnalysis = null;
+
+    // Re-run DOM extraction on the newly mounted SPA route
+    analyzeMetatags();
+    analyzeStructuredData();
+    analyzeResources();
+    updateHudView();
+
+    // Re-render Apps Bar with new URL if active
+    if (currentSettings.showAppsBar) {
+      const appsBarSlot = shadowRoot && shadowRoot.getElementById('hud-apps-bar-slot');
+      if (appsBarSlot) {
+        const appsUrl = getModuleUrl('apps-bar.js');
+        if (appsUrl) {
+          import(appsUrl).then(m => m.renderAppsBar(appsBarSlot, window.location.href, showToast)).catch(() => {});
+        }
+      }
+    }
+
+    // Trigger async background checks for the new URL
+    requestUrlVariants();
+    checkSitemap();
+    checkRobotsTxt();
+
+    // Refresh Modal if user has it open
+    if (state.isModalOpen && shadowRoot) {
+      const urlSubtitle = shadowRoot.getElementById('modal-url-subtitle');
+      if (urlSubtitle) urlSubtitle.textContent = window.location.href;
+      renderModalContent();
+      const activePane = shadowRoot.getElementById(activeModalTabId);
+      if (activePane) {
+        handleTabSwitch(activeModalTabId, activePane);
+      }
+    }
+  }
+
+  function setupSpaRouteListener() {
+    // 1. Popstate and Hashchange
+    window.addEventListener('popstate', () => handleSpaRouteTransition(window.location.href));
+    window.addEventListener('hashchange', () => handleSpaRouteTransition(window.location.href));
+
+    // 2. Navigation API (Modern Chromium 102+)
+    if (typeof window.navigation !== 'undefined' && window.navigation.addEventListener) {
+      window.navigation.addEventListener('navigatesuccess', () => {
+        handleSpaRouteTransition(window.location.href);
+      });
+    }
+
+    // 3. Lightweight route poller (checks every 400ms - ultra-lean, <0.001ms CPU)
+    setInterval(() => {
+      if (window.location.href !== lastTrackedUrl) {
+        handleSpaRouteTransition(window.location.href);
+      }
+    }, 400);
+  }
+
+  function setupDomMutationObserver() {
+    const observer = new MutationObserver((mutations) => {
+      let isRelevant = false;
+
+      for (let i = 0; i < mutations.length; i++) {
+        const mut = mutations[i];
+        const target = mut.target;
+
+        // Skip any mutations triggered inside the extension's own host element
+        if (target && (target.id === 'seo-subtitles-root' || (target.closest && target.closest('#seo-subtitles-root')))) {
+          continue;
+        }
+
+        const tag = target ? (target.tagName || '').toLowerCase() : '';
+        if (['head', 'title', 'meta', 'link', 'script', 'h1', 'h2', 'iframe'].includes(tag)) {
+          isRelevant = true;
+          break;
+        }
+
+        if (mut.addedNodes && mut.addedNodes.length > 0) {
+          for (let j = 0; j < mut.addedNodes.length; j++) {
+            const node = mut.addedNodes[j];
+            if (node.nodeType === 1) {
+              const nTag = node.tagName.toLowerCase();
+              if (['title', 'meta', 'link', 'script', 'h1', 'h2', 'iframe'].includes(nTag)) {
+                isRelevant = true;
+                break;
+              }
+            }
+          }
+          if (isRelevant) break;
+        }
+      }
+
+      if (!isRelevant) return;
+
+      // Fast check if URL changed concurrently
+      if (window.location.href !== lastTrackedUrl) {
+        handleSpaRouteTransition(window.location.href);
+        return;
+      }
+
+      // Debounce hydration checks (250ms) to allow streaming hydration to settle
+      clearTimeout(hydrationDebounceTimer);
+      hydrationDebounceTimer = setTimeout(() => {
+        const prevTitle = state.title;
+        const prevDesc = state.description;
+        const prevCanon = state.canonical;
+        const prevH1Count = state.h1List.length;
+        const prevSchemasCount = state.schemas.length;
+        const prevIframes = state.iframesCount;
+
+        analyzeMetatags();
+        analyzeStructuredData();
+        analyzeResources();
+
+        const hasChanged = (
+          state.title !== prevTitle ||
+          state.description !== prevDesc ||
+          state.canonical !== prevCanon ||
+          state.h1List.length !== prevH1Count ||
+          state.schemas.length !== prevSchemasCount ||
+          state.iframesCount !== prevIframes
+        );
+
+        if (hasChanged) {
+          updateHudView();
+          if (state.isModalOpen && shadowRoot && (activeModalTabId === 'tab-meta' || activeModalTabId === 'tab-schemas')) {
+            renderModalContent();
+          }
+        }
+      }, 250);
+    });
+
+    if (document.head) {
+      observer.observe(document.head, {
+        childList: true,
+        subtree: true,
+        characterData: true,
+        attributes: true,
+        attributeFilter: ['content', 'href', 'name', 'property', 'rel']
+      });
+    }
+
+    if (document.body) {
+      observer.observe(document.body, {
+        childList: true,
+        subtree: true,
+        characterData: true
+      });
     }
   }
 
@@ -1421,6 +1640,34 @@
               Transferência / DOM: <strong>${state.htmlBytes.toLocaleString()} bytes</strong>
             </div>
           </div>
+
+          <div class="audit-card">
+            <div class="audit-card-title">
+              <span>Iframes no Documento</span>
+              <span class="audit-counter ${state.iframesCount === 0 ? 'counter-good' : 'counter-warn'}">
+                ${state.iframesCount} iframe(s)
+              </span>
+            </div>
+            <div class="audit-card-value">
+              ${state.iframesCount === 0 ? `
+                <div style="color:var(--good); font-weight:600;">✓ Nenhum iframe detectado. Todo o conteúdo reside no DOM nativo da página.</div>
+              ` : `
+                <div style="color:var(--warn); font-weight:700; margin-bottom:4px;">
+                  ⚠️ ${state.iframesCount} iframe(s) embutido(s) no documento.
+                </div>
+                <div style="font-size:11px; color:var(--text-muted); line-height:1.4;">
+                  <strong>Impacto SEO:</strong> O Googlebot rastreia iframes como páginas separadas e geralmente <em>não associa</em> os textos e links contidos neles à relevância da URL pai. Elementos críticos para SEO nunca devem residir em iframes.
+                </div>
+                <div style="margin-top:6px; max-height:80px; overflow-y:auto; font-size:10px;">
+                  ${state.iframesList.map((f, idx) => `
+                    <div style="padding:2px 0; border-bottom:1px solid rgba(255,255,255,0.05); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
+                      #${idx+1}: <code>${escapeHtml(f.src || '(sem src)')}</code> ${f.title ? `— <em>${escapeHtml(f.title)}</em>` : ''}
+                    </div>
+                  `).join('')}
+                </div>
+              `}
+            </div>
+          </div>
         </div>
       </div>
 
@@ -1820,6 +2067,7 @@
       { categoria: 'Estrutura', metrica: 'Headings H1', valor: state.h1List.join(' | ') || 'Ausente', status: `${state.h1List.length} tag(s)` },
       { categoria: 'Estrutura', metrica: 'Presença em Sitemap', valor: state.sitemapResult?.listed ? `Sim (${state.sitemapResult.sitemapUrl})` : 'Não listada', status: state.sitemapResult?.listed ? 'OK' : 'ALERTA' },
       { categoria: 'Estrutura', metrica: 'Schemas Encontrados', valor: state.schemas.join(', ') || 'Nenhum', status: `${state.schemas.length} tipos` },
+      { categoria: 'Estrutura', metrica: 'Iframes Embutidos', valor: `${state.iframesCount} iframe(s)`, status: state.iframesCount === 0 ? 'DOM LIMPO (0 IFRAMES)' : `ATENÇÃO (${state.iframesCount} DETECTADOS)` },
       { categoria: 'Performance', metrica: 'Tamanho HTML', valor: state.htmlFormatted, status: `${state.htmlBytes} bytes` },
       { categoria: 'Performance', metrica: 'TTFB', valor: state.vitals.ttfb !== null ? `${state.vitals.ttfb} ms` : '-', status: state.vitals.ttfb < 800 ? 'BOM' : 'ATENÇÃO' },
       { categoria: 'Performance', metrica: 'FCP', valor: state.vitals.fcp !== null ? `${state.vitals.fcp} ms` : '-', status: state.vitals.fcp < 1800 ? 'BOM' : 'ATENÇÃO' },
@@ -2077,6 +2325,11 @@
   }
 
   chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
+    if (request.action === 'SPA_URL_CHANGED') {
+      handleSpaRouteTransition(request.newUrl || window.location.href);
+      sendResponse({ success: true });
+      return;
+    }
     if (request.action === 'SETTINGS_UPDATED') {
       currentSettings = {
         ...DEFAULT_SETTINGS,
@@ -2684,6 +2937,10 @@
 
     initShadowDom();
     loadSettings();
+
+    // Modern Web Resilience (SPAs, Hydration, Web Components)
+    setupSpaRouteListener();
+    setupDomMutationObserver();
 
     // Async Non-blocking tasks
     setupPerformanceObservers();

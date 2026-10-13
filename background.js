@@ -48,6 +48,16 @@ chrome.commands.onCommand.addListener(async (command) => {
   }
 });
 
+// SPA Route & URL Changes (Next.js, Nuxt, Angular, React Router)
+chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
+  if (changeInfo.url) {
+    chrome.tabs.sendMessage(tabId, {
+      action: 'SPA_URL_CHANGED',
+      newUrl: changeInfo.url
+    }).catch(() => {});
+  }
+});
+
 // ---------------------------------------------------------------------------
 // 2. GOOGLE INCIDENTS (ALGORITHM UPDATES)
 // ---------------------------------------------------------------------------

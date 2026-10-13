@@ -2,6 +2,54 @@
 // Classifies links by HTML semantics (header, nav, main, footer)
 // and pixel elevation intervals (Menu, Above-the-fold, Body, Footer).
 
+// Deep DOM & Shadow DOM piercing tree walker
+export function deepQuerySelectorAll(selector, root = document) {
+  const results = [];
+  function walk(node) {
+    if (!node) return;
+    if (node.id === 'seo-subtitles-root' || (node.classList && node.classList.contains('seo-hud-host'))) return;
+
+    if (node.matches && node.matches(selector)) {
+      results.push(node);
+    }
+
+    if (node.shadowRoot) {
+      walk(node.shadowRoot);
+    }
+
+    let child = node.firstElementChild;
+    while (child) {
+      walk(child);
+      child = child.nextElementSibling;
+    }
+  }
+
+  if (root.nodeType === 9) { // Document
+    walk(root.documentElement);
+  } else {
+    walk(root);
+  }
+  return results;
+}
+
+// Traverse closest across shadow boundaries
+function findClosest(el, selector) {
+  let current = el;
+  while (current) {
+    if (current.closest) {
+      const found = current.closest(selector);
+      if (found) return found;
+    }
+    const root = current.getRootNode ? current.getRootNode() : null;
+    if (root && root.host) {
+      current = root.host;
+    } else {
+      break;
+    }
+  }
+  return null;
+}
+
 export function extractLinks() {
   const currentHost = window.location.hostname;
   const pageHeight = Math.max(
@@ -12,7 +60,7 @@ export function extractLinks() {
   const viewportHeight = window.innerHeight;
   const footerThreshold = Math.max(pageHeight - 450, pageHeight * 0.85);
 
-  const anchorElements = Array.from(document.querySelectorAll('a[href]'));
+  const anchorElements = deepQuerySelectorAll('a[href]');
   const links = [];
 
   const counts = {
@@ -21,6 +69,7 @@ export function extractLinks() {
     external: 0,
     nofollow: 0,
     emptyAnchor: 0,
+    shadowDom: 0,
     menu: 0,
     fold: 0,
     body: 0,
@@ -30,6 +79,9 @@ export function extractLinks() {
   anchorElements.forEach((el, idx) => {
     const rawHref = el.getAttribute('href') || '';
     if (!rawHref || rawHref.startsWith('javascript:') || rawHref.startsWith('#')) return;
+
+    const isShadowDom = Boolean(el.getRootNode() && el.getRootNode() !== document);
+    if (isShadowDom) counts.shadowDom++;
 
     let fullUrl = '';
     let isInternal = true;
@@ -45,10 +97,10 @@ export function extractLinks() {
     const rect = el.getBoundingClientRect();
     const absY = Math.round(rect.top + window.scrollY);
 
-    // Semântica do DOM
-    const inHeaderNav = !!el.closest('header, nav, [role="navigation"]');
-    const inFooter = !!el.closest('footer, [role="contentinfo"]');
-    const inMain = !!el.closest('main, article, [role="main"]');
+    // Semântica do DOM (incluindo piercing de Shadow DOM)
+    const inHeaderNav = !!findClosest(el, 'header, nav, [role="navigation"]');
+    const inFooter = !!findClosest(el, 'footer, [role="contentinfo"]');
+    const inMain = !!findClosest(el, 'main, article, [role="main"]');
 
     // Classificação por intervalos de pixels e semântica
     let zone = 'Corpo';
@@ -91,6 +143,7 @@ export function extractLinks() {
       zone,
       absY,
       isInternal,
+      isShadowDom,
       rel: rel || 'follow',
       isNofollow,
       target: el.getAttribute('target') || '_self'
@@ -105,12 +158,13 @@ export function renderLinksHtml(data) {
 
   let html = `
     <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
-      <div style="display:flex; gap:6px; flex-wrap:wrap;">
+      <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
         <span class="audit-counter counter-good">Total: ${counts.total}</span>
         <span class="audit-counter" style="background:rgba(56,189,248,0.2); color:#38bdf8;">Internos: ${counts.internal}</span>
         <span class="audit-counter" style="background:rgba(168,85,247,0.2); color:#c084fc;">Externos: ${counts.external}</span>
         <span class="audit-counter ${counts.nofollow > 0 ? 'counter-warn' : ''}">Nofollow: ${counts.nofollow}</span>
         ${counts.emptyAnchor > 0 ? `<span class="audit-counter counter-danger" title="Links sem texto âncora prejudicam SEO">Sem Âncora: ${counts.emptyAnchor}</span>` : ''}
+        ${counts.shadowDom > 0 ? `<span class="audit-counter" style="background:rgba(168,85,247,0.2); color:#c084fc;" title="Links encapsulados em Web Components / Shadow DOM">🔮 Shadow DOM: ${counts.shadowDom}</span>` : ''}
       </div>
       <div style="font-size:11px; color:var(--text-muted);">
         Altura Total da Página: <strong>${pageHeight.toLocaleString()}px</strong>
@@ -197,6 +251,7 @@ export function renderLinkRows(linksToRender) {
             ${l.isInternal ? 'Interno' : 'Externo'}
           </span>
           ${l.isNofollow ? '<span style="font-size:9px; color:#f59e0b; margin-left:3px;">(NF)</span>' : ''}
+          ${l.isShadowDom ? '<span style="font-size:9px; background:rgba(168,85,247,0.2); color:#c084fc; border:1px solid rgba(168,85,247,0.4); padding:1px 3px; border-radius:3px; margin-left:3px;" title="Link em Web Component / Shadow DOM">Shadow</span>' : ''}
         </td>
         <td>
           <span style="${l.isEmptyAnchor ? 'color:var(--danger); font-style:italic;' : 'font-weight:600;'}">

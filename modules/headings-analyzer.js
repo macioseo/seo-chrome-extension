@@ -1,8 +1,38 @@
 // SEO Subtitles v2.0 - Headings & Hierarchy Analyzer Module
 // Analyzes DOM headings H1-H6, validates hierarchy, detects skips and empty tags.
 
+// Deep DOM & Shadow DOM piercing tree walker
+export function deepQuerySelectorAll(selector, root = document) {
+  const results = [];
+  function walk(node) {
+    if (!node) return;
+    if (node.id === 'seo-subtitles-root' || (node.classList && node.classList.contains('seo-hud-host'))) return;
+
+    if (node.matches && node.matches(selector)) {
+      results.push(node);
+    }
+
+    if (node.shadowRoot) {
+      walk(node.shadowRoot);
+    }
+
+    let child = node.firstElementChild;
+    while (child) {
+      walk(child);
+      child = child.nextElementSibling;
+    }
+  }
+
+  if (root.nodeType === 9) { // Document
+    walk(root.documentElement);
+  } else {
+    walk(root);
+  }
+  return results;
+}
+
 export function analyzeHeadings() {
-  const elements = Array.from(document.querySelectorAll('h1, h2, h3, h4, h5, h6'));
+  const elements = deepQuerySelectorAll('h1, h2, h3, h4, h5, h6');
   const counts = { h1: 0, h2: 0, h3: 0, h4: 0, h5: 0, h6: 0 };
   const items = [];
   const issues = [];
@@ -14,6 +44,7 @@ export function analyzeHeadings() {
     const level = parseInt(tagName.charAt(1), 10);
     counts[tagName.toLowerCase()]++;
 
+    const isShadowDom = Boolean(el.getRootNode() && el.getRootNode() !== document);
     const rawText = (el.textContent || '').trim().replace(/\s+/g, ' ');
     const isEmpty = rawText.length === 0;
     const isTooLong = rawText.length > 80;
@@ -54,6 +85,7 @@ export function analyzeHeadings() {
       level,
       text: isEmpty ? '(Vazio)' : rawText,
       length: rawText.length,
+      isShadowDom,
       issues: itemIssues,
       hasIssue: itemIssues.length > 0
     });
@@ -96,15 +128,18 @@ export function analyzeHeadings() {
 export function renderHeadingsHtml(analysis) {
   const { counts, items, issues } = analysis;
 
+  const shadowCount = items.filter(i => i.isShadowDom).length;
+
   let html = `
     <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
-      <div style="display:flex; gap:6px; flex-wrap:wrap;">
+      <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
         <span class="audit-counter ${counts.h1 === 1 ? 'counter-good' : (counts.h1 === 0 ? 'counter-danger' : 'counter-warn')}">H1: ${counts.h1}</span>
         <span class="audit-counter counter-good">H2: ${counts.h2}</span>
         <span class="audit-counter counter-good">H3: ${counts.h3}</span>
         <span class="audit-counter" style="background:rgba(255,255,255,0.08);">H4: ${counts.h4}</span>
         <span class="audit-counter" style="background:rgba(255,255,255,0.08);">H5: ${counts.h5}</span>
         <span class="audit-counter" style="background:rgba(255,255,255,0.08);">H6: ${counts.h6}</span>
+        ${shadowCount > 0 ? `<span class="audit-counter" style="background:rgba(168,85,247,0.2); color:#c084fc; border:1px solid rgba(168,85,247,0.4);" title="Encapsulados em Web Components / Shadow DOM">🔮 ${shadowCount} Shadow DOM</span>` : ''}
       </div>
       <div style="font-size:12px; font-weight:700;">
         Total: ${items.length} Headings | 
@@ -139,6 +174,7 @@ export function renderHeadingsHtml(analysis) {
       <div class="heading-tree-item ${item.hasIssue ? 'heading-has-issue' : ''}" style="margin-left:${indentPx}px;">
         <span class="heading-tag-pill" style="border-color:${badgeColor}; color:${badgeColor};">[${item.tag}]</span>
         <span class="heading-text-content ${item.text === '(Vazio)' ? 'heading-empty' : ''}">${escapeHtml(item.text)}</span>
+        ${item.isShadowDom ? '<span style="font-size:9px; background:rgba(168,85,247,0.2); color:#c084fc; border:1px solid rgba(168,85,247,0.4); padding:1px 4px; border-radius:3px; margin-right:4px;" title="Heading encapsulado em Web Component / Shadow DOM">Shadow DOM</span>' : ''}
         <span class="heading-char-count">${item.length}ch</span>
         ${item.hasIssue ? `<span class="heading-issue-badge" title="${item.issues.join(' | ')}">⚠️ ${item.issues[0]}</span>` : ''}
       </div>
