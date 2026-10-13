@@ -2650,6 +2650,10 @@
       .app-btn:hover { background: rgba(255, 255, 255, 0.12); border-color: var(--accent); }
       .app-btn-active { background: rgba(16, 185, 129, 0.15); border-color: rgba(16, 185, 129, 0.4); color: #34d399; }
       .app-btn-frog { background: rgba(34, 197, 94, 0.1); border-color: rgba(34, 197, 94, 0.3); }
+      .app-btn-group { display: inline-flex; align-items: center; }
+      .app-btn-group .app-btn:first-child { border-top-right-radius: 0; border-bottom-right-radius: 0; border-right: none; }
+      .app-btn-gear { padding: 3px 6px; font-size: 10px; border-top-left-radius: 0; border-bottom-left-radius: 0; opacity: 0.8; cursor: pointer; }
+      .app-btn-gear:hover { opacity: 1; }
       .app-dropdown-wrap { position: relative; display: inline-block; }
       .app-dropdown-menu { position: absolute; bottom: 110%; left: 0; background: #0f172a; border: 1px solid #334155; border-radius: 8px; box-shadow: 0 10px 25px rgba(0,0,0,0.7); min-width: 220px; padding: 6px; display: none; z-index: 2147483647; }
       .app-dropdown-menu.show { display: block; }

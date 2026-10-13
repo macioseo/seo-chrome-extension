@@ -1,4 +1,4 @@
-// SEO Subtitles v2.0 - Apps Bar Module
+// SEO Subtitles v2.2 - Apps Bar Module
 // Renders the secondary floating toolbar for fast SEO Apps integration:
 // GSC, GA4, Ahrefs, Semrush, Botify, and Screaming Frog CLI.
 // Loaded ONLY when user has enabled "showAppsBar".
@@ -33,30 +33,38 @@ export function renderAppsBar(targetWrapper, currentUrl, showToast) {
 
       <!-- 1. GOOGLE SEARCH CONSOLE -->
       <div class="app-dropdown-wrap">
-        <button class="app-btn ${linkedGsc ? 'app-btn-active' : ''}" id="btn-app-gsc" title="Google Search Console">
-          <span class="app-icon">📈</span>
-          <span>GSC${linkedGsc ? ' ✓' : ''}</span>
-        </button>
+        <div class="app-btn-group">
+          <button class="app-btn ${linkedGsc ? 'app-btn-active' : ''}" id="btn-app-gsc-main" title="${linkedGsc ? 'Abrir GSC de ' + cleanDomain + ' em nova aba' : 'Vincular URL da Propriedade GSC para ' + cleanDomain}">
+            <span class="app-icon">📈</span>
+            <span>GSC${linkedGsc ? ' ✓' : ' +'}</span>
+          </button>
+          <button class="app-btn app-btn-gear" id="btn-app-gsc-options" title="Opções do GSC (Inspecionar URL / Alterar)">
+            ⚙️
+          </button>
+        </div>
         <div class="app-dropdown-menu" id="menu-app-gsc">
-          <div class="dropdown-header">Google Search Console</div>
+          <div class="dropdown-header">Google Search Console (${cleanDomain})</div>
           ${linkedGsc ? `
-            <a class="dropdown-item" href="${getGscPerformanceUrl(linkedGsc)}" target="_blank" rel="noopener">
-              📊 Performance de Busca
+            <a class="dropdown-item" href="${getGscDirectUrl(linkedGsc, cleanDomain)}" target="_blank" rel="noopener">
+              📊 Abrir Propriedade Cadastrada ↗
             </a>
-            <a class="dropdown-item" href="${getGscInspectUrl(linkedGsc, currentUrl)}" target="_blank" rel="noopener">
-              🔍 Inspecionar URL Atual
+            <a class="dropdown-item" href="${getGscInspectUrl(linkedGsc, currentUrl, cleanDomain)}" target="_blank" rel="noopener">
+              🔍 Inspecionar URL Atual no GSC ↗
             </a>
             <div class="dropdown-divider"></div>
             <button class="dropdown-item btn-link-action" id="btn-rebind-gsc">
-              ⚙️ Propriedade: <strong>${linkedGsc}</strong> (Alterar)
+              ✏️ Colar / Alterar URL do GSC
+            </button>
+            <button class="dropdown-item btn-link-action" id="btn-unbind-gsc" style="color:#ef4444;">
+              🗑️ Desvincular GSC deste site
             </button>
           ` : `
-            <div style="font-size:11px; color:#94a3b8; padding:4px 8px;">Vincular com 1 clique:</div>
-            <button class="dropdown-item btn-link-action" id="btn-bind-domain-gsc">
-              + Vincular: <strong>sc-domain:${cleanDomain}</strong>
+            <div style="font-size:11px; color:#94a3b8; padding:4px 8px;">Nenhuma propriedade vinculada:</div>
+            <button class="dropdown-item btn-link-action" id="btn-bind-gsc-prompt">
+              📋 Colar URL da Propriedade GSC
             </button>
-            <button class="dropdown-item btn-link-action" id="btn-bind-url-gsc">
-              + Vincular: <strong>${origin}/</strong>
+            <button class="dropdown-item btn-link-action" id="btn-bind-domain-gsc">
+              ⚡ Usar padrão sc-domain:${cleanDomain}
             </button>
           `}
         </div>
@@ -64,23 +72,32 @@ export function renderAppsBar(targetWrapper, currentUrl, showToast) {
 
       <!-- 2. GOOGLE ANALYTICS 4 -->
       <div class="app-dropdown-wrap">
-        <button class="app-btn ${linkedGa4 ? 'app-btn-active' : ''}" id="btn-app-ga4" title="Google Analytics 4">
-          <span class="app-icon">📊</span>
-          <span>GA4${linkedGa4 ? ' ✓' : ''}</span>
-        </button>
+        <div class="app-btn-group">
+          <button class="app-btn ${linkedGa4 ? 'app-btn-active' : ''}" id="btn-app-ga4-main" title="${linkedGa4 ? 'Abrir GA4 de ' + cleanDomain + ' em nova aba' : 'Vincular URL ou ID do GA4 para ' + cleanDomain}">
+            <span class="app-icon">📊</span>
+            <span>GA4${linkedGa4 ? ' ✓' : ' +'}</span>
+          </button>
+          <button class="app-btn app-btn-gear" id="btn-app-ga4-options" title="Opções do GA4 (Alterar URL / ID)">
+            ⚙️
+          </button>
+        </div>
         <div class="app-dropdown-menu" id="menu-app-ga4">
-          <div class="dropdown-header">Google Analytics 4</div>
+          <div class="dropdown-header">Google Analytics 4 (${cleanDomain})</div>
           ${linkedGa4 ? `
-            <a class="dropdown-item" href="https://analytics.google.com/analytics/web/#/p${linkedGa4}/reports/reportinghub" target="_blank" rel="noopener">
-              📈 Abrir Relatórios do GA4
+            <a class="dropdown-item" href="${getGa4DirectUrl(linkedGa4)}" target="_blank" rel="noopener">
+              📈 Abrir Relatórios do GA4 ↗
             </a>
+            <div class="dropdown-divider"></div>
             <button class="dropdown-item btn-link-action" id="btn-rebind-ga4">
-              ⚙️ ID da Propriedade: <strong>p${linkedGa4}</strong> (Alterar)
+              ✏️ Colar / Alterar URL ou ID do GA4
+            </button>
+            <button class="dropdown-item btn-link-action" id="btn-unbind-ga4" style="color:#ef4444;">
+              🗑️ Desvincular GA4 deste site
             </button>
           ` : `
-            <div style="font-size:11px; color:#94a3b8; padding:4px 8px;">Vincular Propriedade:</div>
-            <button class="dropdown-item btn-link-action" id="btn-bind-ga4">
-              + Informar ID da Propriedade GA4
+            <div style="font-size:11px; color:#94a3b8; padding:4px 8px;">Nenhuma propriedade vinculada:</div>
+            <button class="dropdown-item btn-link-action" id="btn-bind-ga4-prompt">
+              📋 Colar URL ou ID da Propriedade GA4
             </button>
           `}
         </div>
@@ -127,27 +144,63 @@ export function renderAppsBar(targetWrapper, currentUrl, showToast) {
     `;
 
     targetWrapper.prepend(appsBar);
-    setupAppListeners(appsBar, cleanDomain, origin, currentUrl, sfTemplate, showToast);
+    setupAppListeners(appsBar, targetWrapper, cleanDomain, origin, currentUrl, linkedGsc, linkedGa4, sfTemplate, showToast);
   });
 }
 
-function getGscPerformanceUrl(resourceId) {
-  // URLs sem /u/n/ fixo para permitir resolução automática da conta ativa
-  return `https://search.google.com/search-console/performance/search-analytics?resource_id=${encodeURIComponent(resourceId)}`;
+export function getGscDirectUrl(savedGsc, domain) {
+  if (!savedGsc) return 'https://search.google.com/search-console';
+  const trimmed = savedGsc.trim();
+  if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+    if (trimmed.includes('search.google.com')) return trimmed;
+    return `https://search.google.com/search-console?resource_id=${encodeURIComponent(trimmed)}`;
+  }
+  if (trimmed.startsWith('sc-domain:')) {
+    return `https://search.google.com/search-console?resource_id=${encodeURIComponent(trimmed)}`;
+  }
+  return `https://search.google.com/search-console?resource_id=${encodeURIComponent('sc-domain:' + trimmed)}`;
 }
 
-function getGscInspectUrl(resourceId, url) {
-  return `https://search.google.com/search-console/inspect?resource_id=${encodeURIComponent(resourceId)}&id=${encodeURIComponent(url)}`;
+export function getGscInspectUrl(savedGsc, currentUrl, domain) {
+  let userPrefix = '';
+  let resourceId = '';
+  const trimmed = (savedGsc || '').trim();
+
+  if (trimmed.includes('search.google.com')) {
+    const uMatch = trimmed.match(/\/u\/(\d+)/i);
+    userPrefix = uMatch ? `/u/${uMatch[1]}` : '';
+    const resMatch = trimmed.match(/[?&]resource_id=([^&#]+)/i);
+    resourceId = resMatch ? decodeURIComponent(resMatch[1]) : (trimmed.startsWith('sc-domain:') ? trimmed : `sc-domain:${domain}`);
+  } else if (trimmed) {
+    resourceId = trimmed;
+  } else {
+    resourceId = `sc-domain:${domain}`;
+  }
+
+  return `https://search.google.com${userPrefix}/search-console/inspect?resource_id=${encodeURIComponent(resourceId)}&id=${encodeURIComponent(currentUrl)}`;
 }
 
-function setupAppListeners(appsBar, cleanDomain, origin, currentUrl, sfTemplate, showToast) {
-  // Dropdown toggles
+export function getGa4DirectUrl(savedGa4) {
+  if (!savedGa4) return 'https://analytics.google.com/analytics/web/';
+  const trimmed = savedGa4.trim();
+  if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+    return trimmed;
+  }
+  const cleanPid = trimmed.replace(/\D/g, '');
+  if (cleanPid) {
+    return `https://analytics.google.com/analytics/web/#/p${cleanPid}/reports/reportinghub`;
+  }
+  return 'https://analytics.google.com/analytics/web/';
+}
+
+function setupAppListeners(appsBar, targetWrapper, cleanDomain, origin, currentUrl, linkedGsc, linkedGa4, sfTemplate, showToast) {
+  // Dropdown toggles (for gear options buttons and frog)
   const dropdownWraps = appsBar.querySelectorAll('.app-dropdown-wrap');
   dropdownWraps.forEach((wrap) => {
-    const btn = wrap.querySelector('.app-btn');
+    const trigger = wrap.querySelector('.app-btn-gear, .app-btn-frog');
     const menu = wrap.querySelector('.app-dropdown-menu');
-    if (btn && menu) {
-      btn.addEventListener('click', (e) => {
+    if (trigger && menu) {
+      trigger.addEventListener('click', (e) => {
         e.stopPropagation();
         const isOpen = menu.classList.contains('show');
         closeAllDropdowns();
@@ -162,61 +215,141 @@ function setupAppListeners(appsBar, cleanDomain, origin, currentUrl, sfTemplate,
     appsBar.querySelectorAll('.app-dropdown-menu').forEach(m => m.classList.remove('show'));
   }
 
-  // GSC Binding Buttons
-  const btnBindDomainGsc = appsBar.querySelector('#btn-bind-domain-gsc');
-  if (btnBindDomainGsc) {
-    btnBindDomainGsc.addEventListener('click', () => {
-      saveGscBinding(cleanDomain, `sc-domain:${cleanDomain}`);
-    });
-  }
-
-  const btnBindUrlGsc = appsBar.querySelector('#btn-bind-url-gsc');
-  if (btnBindUrlGsc) {
-    btnBindUrlGsc.addEventListener('click', () => {
-      saveGscBinding(cleanDomain, `${origin}/`);
-    });
-  }
-
-  const btnRebindGsc = appsBar.querySelector('#btn-rebind-gsc');
-  if (btnRebindGsc) {
-    btnRebindGsc.addEventListener('click', () => {
-      const custom = prompt('Digite a propriedade GSC (ex: sc-domain:site.com ou https://site.com/):', `sc-domain:${cleanDomain}`);
-      if (custom) saveGscBinding(cleanDomain, custom.trim());
-    });
+  function reloadAppsBar() {
+    targetWrapper.innerHTML = '';
+    renderAppsBar(targetWrapper, currentUrl, showToast);
   }
 
   function saveGscBinding(domainKey, propertyVal) {
+    if (!propertyVal) return;
     chrome.storage.sync.get(['gsc_properties'], (res) => {
       const map = res.gsc_properties || {};
-      map[domainKey] = propertyVal;
+      map[domainKey] = propertyVal.trim();
       chrome.storage.sync.set({ gsc_properties: map }, () => {
-        if (showToast) showToast(`GSC vinculado com sucesso: ${propertyVal}`);
-        setTimeout(() => location.reload(), 600);
+        if (showToast) showToast(`GSC vinculado com sucesso para ${domainKey}!`);
+        reloadAppsBar();
       });
     });
   }
 
-  // GA4 Binding Buttons
-  const btnBindGa4 = appsBar.querySelector('#btn-bind-ga4');
-  const btnRebindGa4 = appsBar.querySelector('#btn-rebind-ga4');
-  const handleGa4Prompt = () => {
-    const pid = prompt('Digite o número da Propriedade do Google Analytics 4 (ex: 345678901):');
-    if (pid) {
-      const cleanPid = pid.replace(/\D/g, '');
-      if (cleanPid) {
-        chrome.storage.sync.get(['ga4_properties'], (res) => {
-          const map = res.ga4_properties || {};
-          map[cleanDomain] = cleanPid;
-          chrome.storage.sync.set({ ga4_properties: map }, () => {
-            if (showToast) showToast(`GA4 vinculado: p${cleanPid}`);
-            setTimeout(() => location.reload(), 600);
-          });
-        });
-      }
+  function unbindGsc(domainKey) {
+    chrome.storage.sync.get(['gsc_properties'], (res) => {
+      const map = res.gsc_properties || {};
+      delete map[domainKey];
+      chrome.storage.sync.set({ gsc_properties: map }, () => {
+        if (showToast) showToast(`GSC desvinculado de ${domainKey}.`);
+        reloadAppsBar();
+      });
+    });
+  }
+
+  function promptBindGsc() {
+    const defaultVal = linkedGsc || `https://search.google.com/search-console?resource_id=sc-domain%3A${cleanDomain}`;
+    const input = prompt(
+      `Cole a URL da propriedade do Google Search Console para ${cleanDomain}:\n\n` +
+      `Exemplo:\nhttps://search.google.com/u/1/search-console?resource_id=https%3A%2F%2Fwww.${cleanDomain}%2F\n` +
+      `(ou sc-domain:${cleanDomain})`,
+      defaultVal
+    );
+    if (input && input.trim()) {
+      const val = input.trim();
+      saveGscBinding(cleanDomain, val);
+      window.open(getGscDirectUrl(val, cleanDomain), '_blank', 'noopener,noreferrer');
     }
-  };
-  if (btnBindGa4) btnBindGa4.addEventListener('click', handleGa4Prompt);
-  if (btnRebindGa4) btnRebindGa4.addEventListener('click', handleGa4Prompt);
+  }
+
+  function saveGa4Binding(domainKey, propertyVal) {
+    if (!propertyVal) return;
+    chrome.storage.sync.get(['ga4_properties'], (res) => {
+      const map = res.ga4_properties || {};
+      map[domainKey] = propertyVal.trim();
+      chrome.storage.sync.set({ ga4_properties: map }, () => {
+        if (showToast) showToast(`GA4 vinculado com sucesso para ${domainKey}!`);
+        reloadAppsBar();
+      });
+    });
+  }
+
+  function unbindGa4(domainKey) {
+    chrome.storage.sync.get(['ga4_properties'], (res) => {
+      const map = res.ga4_properties || {};
+      delete map[domainKey];
+      chrome.storage.sync.set({ ga4_properties: map }, () => {
+        if (showToast) showToast(`GA4 desvinculado de ${domainKey}.`);
+        reloadAppsBar();
+      });
+    });
+  }
+
+  function promptBindGa4() {
+    const defaultVal = linkedGa4 || '';
+    const input = prompt(
+      `Cole a URL da propriedade do Google Analytics 4 (GA4) para ${cleanDomain}:\n\n` +
+      `Exemplo:\nhttps://analytics.google.com/analytics/web/?authuser=1#/p412345678/reports/reportinghub\n` +
+      `(ou o número da propriedade)`,
+      defaultVal
+    );
+    if (input && input.trim()) {
+      const val = input.trim();
+      saveGa4Binding(cleanDomain, val);
+      window.open(getGa4DirectUrl(val), '_blank', 'noopener,noreferrer');
+    }
+  }
+
+  // GSC Main Button Click
+  const btnGscMain = appsBar.querySelector('#btn-app-gsc-main');
+  if (btnGscMain) {
+    btnGscMain.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (linkedGsc) {
+        window.open(getGscDirectUrl(linkedGsc, cleanDomain), '_blank', 'noopener,noreferrer');
+      } else {
+        promptBindGsc();
+      }
+    });
+  }
+
+  // GSC Menu Actions
+  const btnBindGscPrompt = appsBar.querySelector('#btn-bind-gsc-prompt');
+  if (btnBindGscPrompt) btnBindGscPrompt.addEventListener('click', promptBindGsc);
+
+  const btnBindDomainGsc = appsBar.querySelector('#btn-bind-domain-gsc');
+  if (btnBindDomainGsc) {
+    btnBindDomainGsc.addEventListener('click', () => {
+      const defaultDomain = `sc-domain:${cleanDomain}`;
+      saveGscBinding(cleanDomain, defaultDomain);
+      window.open(getGscDirectUrl(defaultDomain, cleanDomain), '_blank', 'noopener,noreferrer');
+    });
+  }
+
+  const btnRebindGsc = appsBar.querySelector('#btn-rebind-gsc');
+  if (btnRebindGsc) btnRebindGsc.addEventListener('click', promptBindGsc);
+
+  const btnUnbindGsc = appsBar.querySelector('#btn-unbind-gsc');
+  if (btnUnbindGsc) btnUnbindGsc.addEventListener('click', () => unbindGsc(cleanDomain));
+
+  // GA4 Main Button Click
+  const btnGa4Main = appsBar.querySelector('#btn-app-ga4-main');
+  if (btnGa4Main) {
+    btnGa4Main.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (linkedGa4) {
+        window.open(getGa4DirectUrl(linkedGa4), '_blank', 'noopener,noreferrer');
+      } else {
+        promptBindGa4();
+      }
+    });
+  }
+
+  // GA4 Menu Actions
+  const btnBindGa4Prompt = appsBar.querySelector('#btn-bind-ga4-prompt');
+  if (btnBindGa4Prompt) btnBindGa4Prompt.addEventListener('click', promptBindGa4);
+
+  const btnRebindGa4 = appsBar.querySelector('#btn-rebind-ga4');
+  if (btnRebindGa4) btnRebindGa4.addEventListener('click', promptBindGa4);
+
+  const btnUnbindGa4 = appsBar.querySelector('#btn-unbind-ga4');
+  if (btnUnbindGa4) btnUnbindGa4.addEventListener('click', () => unbindGa4(cleanDomain));
 
   // Screaming Frog CLI Handlers
   const btnCopyFrog = appsBar.querySelector('#btn-copy-frog-cli');
