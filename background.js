@@ -438,16 +438,72 @@ async function probeUrl(url) {
     }
     clearTimeout(timer);
 
+    // Na especificação Fetch, quando redirect é 'manual' e o servidor responde 30x,
+    // o navegador retorna res.type = 'opaqueredirect' com status 0 por segurança cross-origin.
+    if (res.type === 'opaqueredirect' || [301, 302, 307, 308].includes(res.status)) {
+      let finalLocation = res.headers?.get('location') || '';
+      if (!finalLocation) {
+        try {
+          const followCtrl = new AbortController();
+          const followTimer = setTimeout(() => followCtrl.abort(), 3500);
+          const followRes = await fetch(url, {
+            method: 'GET',
+            headers: { Range: 'bytes=0-10' },
+            redirect: 'follow',
+            signal: followCtrl.signal,
+            cache: 'no-store'
+          });
+          clearTimeout(followTimer);
+          if (followRes.url && followRes.url !== url) {
+            finalLocation = followRes.url;
+          }
+        } catch (eFollow) {}
+      }
+
+      return {
+        url,
+        status: res.status && res.status !== 0 ? res.status : 301,
+        statusText: res.statusText || '301/302 Redirect',
+        redirectLocation: finalLocation || 'Redirecionamento Detectado',
+        isRedirect: true,
+        ok: true
+      };
+    }
+
     const location = res.headers.get('location') || '';
     return {
       url,
       status: res.status,
       statusText: res.statusText || String(res.status),
       redirectLocation: location,
-      isRedirect: [301, 302, 307, 308].includes(res.status),
+      isRedirect: Boolean(location),
       ok: res.status >= 200 && res.status < 400
     };
   } catch (err) {
+    // Tenta fallback com follow para verificar se foi um redirect bloqueado por CORS
+    try {
+      const followCtrl = new AbortController();
+      const followTimer = setTimeout(() => followCtrl.abort(), 3500);
+      const followRes = await fetch(url, {
+        method: 'GET',
+        headers: { Range: 'bytes=0-10' },
+        redirect: 'follow',
+        signal: followCtrl.signal,
+        cache: 'no-store'
+      });
+      clearTimeout(followTimer);
+      if (followRes.url && followRes.url !== url) {
+        return {
+          url,
+          status: 301,
+          statusText: '301 Redirect',
+          redirectLocation: followRes.url,
+          isRedirect: true,
+          ok: true
+        };
+      }
+    } catch (eFallback) {}
+
     return {
       url,
       status: 0,

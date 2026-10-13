@@ -1598,6 +1598,8 @@
         diag = '<span style="color:var(--warn)">⚠️ Responde 200 (Alerta se não houver canônica)</span>';
       } else if (v.status === 404) {
         diag = '<span style="color:var(--text-muted)">404 Não encontrado</span>';
+      } else if (v.status === 0) {
+        diag = `<span style="color:var(--danger)">⚠️ Inacessível (${escapeHtml(v.statusText || 'Erro de rede/CORS')})</span>`;
       } else {
         diag = `<span style="color:var(--text-muted)">${escapeHtml(v.statusText)}</span>`;
       }
