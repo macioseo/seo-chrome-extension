@@ -111,8 +111,24 @@
   let hudContainer = null;
   let modalOverlay = null;
 
+  // Safe Extension Context Guard (prevents 'Extension context invalidated' uncaught error)
+  function isContextValid() {
+    try {
+      return typeof chrome !== 'undefined' && Boolean(chrome.runtime && chrome.runtime.id);
+    } catch (e) {
+      return false;
+    }
+  }
+
   // Module loaders
-  const getModuleUrl = (filename) => chrome.runtime.getURL(`modules/${filename}`);
+  const getModuleUrl = (filename) => {
+    if (!isContextValid()) return '';
+    try {
+      return chrome.runtime.getURL(`modules/${filename}`);
+    } catch (e) {
+      return '';
+    }
+  };
 
   function isCurrentUrlExcluded() {
     const host = window.location.hostname.toLowerCase();
@@ -420,11 +436,15 @@
   // ---------------------------------------------------------------------------
 
   function requestUrlVariants() {
+    if (!isContextValid()) {
+      state.variantsLoading = false;
+      return;
+    }
     try {
       chrome.runtime.sendMessage(
         { action: 'CHECK_URL_VARIANTS', url: window.location.href },
         (response) => {
-          if (chrome.runtime.lastError || !response) {
+          if (!isContextValid() || chrome.runtime.lastError || !response) {
             state.variantsLoading = false;
             updateHudView();
             return;
@@ -443,8 +463,10 @@
   }
 
   function fetchGoogleAlertsState() {
+    if (!isContextValid()) return;
     try {
       chrome.runtime.sendMessage({ action: 'GET_GOOGLE_ALERTS_STATE' }, (response) => {
+        if (!isContextValid() || chrome.runtime.lastError) return;
         if (response) {
           state.googleAlerts.incidentState = response.incidentState;
           state.googleAlerts.feedState = response.feedState;
@@ -455,8 +477,16 @@
   }
 
   function checkSitemap() {
+    if (!isContextValid()) {
+      state.sitemapLoading = false;
+      return;
+    }
     try {
       chrome.runtime.sendMessage({ action: 'CHECK_PAGE_SITEMAP', url: window.location.href }, (response) => {
+        if (!isContextValid() || chrome.runtime.lastError) {
+          state.sitemapLoading = false;
+          return;
+        }
         state.sitemapLoading = false;
         if (response) {
           state.sitemapResult = response;
@@ -475,8 +505,16 @@
   }
 
   function checkRobotsTxt() {
+    if (!isContextValid()) {
+      state.robotsTxt.loading = false;
+      return;
+    }
     try {
       chrome.runtime.sendMessage({ action: 'CHECK_ROBOTS_TXT', url: window.location.href }, (response) => {
+        if (!isContextValid() || chrome.runtime.lastError) {
+          state.robotsTxt.loading = false;
+          return;
+        }
         if (response) {
           state.robotsTxt = {
             loading: false,
@@ -614,11 +652,14 @@
 
     if (currentSettings.showAppsBar) {
       if (!appsBarSlot.querySelector('#seo-apps-secondary-bar')) {
-        import(getModuleUrl('apps-bar.js'))
-          .then((module) => {
-            module.renderAppsBar(appsBarSlot, window.location.href, showToast);
-          })
-          .catch((err) => console.warn('Could not load apps-bar module:', err));
+        const appsUrl = getModuleUrl('apps-bar.js');
+        if (appsUrl) {
+          import(appsUrl)
+            .then((module) => {
+              module.renderAppsBar(appsBarSlot, window.location.href, showToast);
+            })
+            .catch((err) => console.warn('Could not load apps-bar module:', err));
+        }
       }
     } else {
       appsBarSlot.innerHTML = '';
@@ -1018,16 +1059,19 @@
 
     // Only loads module if there's an actual alert to display
     if (hasIncident || hasFeed) {
-      import(getModuleUrl('google-alerts.js'))
-        .then((module) => {
-          const alertsEl = module.createGoogleAlerts(state.googleAlerts, () => {
-            fetchGoogleAlertsState();
-          });
-          if (alertsEl) {
-            alertsSlot.appendChild(alertsEl);
-          }
-        })
-        .catch((err) => console.warn('Could not load google-alerts module:', err));
+      const alertsUrl = getModuleUrl('google-alerts.js');
+      if (alertsUrl) {
+        import(alertsUrl)
+          .then((module) => {
+            const alertsEl = module.createGoogleAlerts(state.googleAlerts, () => {
+              fetchGoogleAlertsState();
+            });
+            if (alertsEl) {
+              alertsSlot.appendChild(alertsEl);
+            }
+          })
+          .catch((err) => console.warn('Could not load google-alerts module:', err));
+      }
     }
   }
 
@@ -1176,8 +1220,10 @@
   }
 
   function loadHeadingsTabContent(pane) {
+    const url = getModuleUrl('headings-analyzer.js');
+    if (!url) return;
     pane.innerHTML = '<div style="color:var(--text-muted); padding:10px;">Analisando hierarquia de cabeçalhos...</div>';
-    import(getModuleUrl('headings-analyzer.js'))
+    import(url)
       .then((module) => {
         state.headingsAnalysis = module.analyzeHeadings();
         pane.innerHTML = module.renderHeadingsHtml(state.headingsAnalysis);
@@ -1188,8 +1234,10 @@
   }
 
   function loadLinksTabContent(pane) {
+    const url = getModuleUrl('links-extractor.js');
+    if (!url) return;
     pane.innerHTML = '<div style="color:var(--text-muted); padding:10px;">Extraindo links e calculando dobras em pixels...</div>';
-    import(getModuleUrl('links-extractor.js'))
+    import(url)
       .then((module) => {
         state.linksAnalysis = module.extractLinks();
         pane.innerHTML = module.renderLinksHtml(state.linksAnalysis);
@@ -1224,7 +1272,9 @@
   }
 
   function loadSitemapTabContent(pane) {
-    import(getModuleUrl('sitemap-checker.js'))
+    const url = getModuleUrl('sitemap-checker.js');
+    if (!url) return;
+    import(url)
       .then((module) => {
         pane.innerHTML = module.renderSitemapHtml(state.sitemapResult);
       })
@@ -1968,9 +2018,11 @@
   // ---------------------------------------------------------------------------
 
   function loadSettings() {
+    if (!isContextValid()) return;
     try {
       const storageArea = chrome.storage.sync || chrome.storage.local;
       storageArea.get(['seo_subtitles_settings'], (result) => {
+        if (!isContextValid()) return;
         if (result && result.seo_subtitles_settings) {
           currentSettings = {
             ...DEFAULT_SETTINGS,
@@ -1990,6 +2042,11 @@
 
   function saveSettings(partial) {
     currentSettings = { ...currentSettings, ...partial };
+    if (!isContextValid()) {
+      updateHudView();
+      if (state.isModalOpen) renderModalContent();
+      return;
+    }
     try {
       const storageArea = chrome.storage.sync || chrome.storage.local;
       storageArea.set({ seo_subtitles_settings: currentSettings });
@@ -2000,6 +2057,7 @@
 
   if (chrome.storage && chrome.storage.onChanged) {
     chrome.storage.onChanged.addListener((changes, area) => {
+      if (!isContextValid()) return;
       if (changes.seo_subtitles_settings) {
         currentSettings = {
           ...DEFAULT_SETTINGS,
