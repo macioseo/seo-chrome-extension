@@ -15,8 +15,11 @@
         <div class="brand-text">
           <h1>Maciota Technical SEO</h1>
           <div class="author-credits">
-            <a href="https://www.linkedin.com/in/joseseoayres/" target="_blank" rel="noopener" class="author-link" title="Ver perfil no LinkedIn">
+            <a href="https://www.linkedin.com/in/joseseoayres/" target="_blank" rel="noopener" class="author-link" title="LinkedIn">
               By José SEO Ayres ↗
+            </a>
+            <a href="https://buymeacoffee.com/joseayres" target="_blank" rel="noopener" class="author-link" style="color:#f59e0b; margin-left:8px;" title="Apoie o criador">
+              ☕ Pague-me um café ↗
             </a>
           </div>
         </div>
@@ -55,10 +58,24 @@
       <div class="field-row">
         <div>
           <strong style="color:#38bdf8; font-size:12px;">Segunda Barra de Apps</strong>
-          <div style="font-size:10px; color:#94a3b8;">GSC, GA4, Ahrefs, Semrush, Botify, SFrog CLI</div>
+          <div style="font-size:10px; color:#94a3b8;">GSC, GA4, INP 4G+CPU, Lighthouse, Semrush, SFrog</div>
         </div>
         <label class="switch" title="Ativar segunda barra de aplicativos">
           <input type="checkbox" id="toggle-apps-bar">
+          <span class="slider"></span>
+        </label>
+      </div>
+    </section>
+
+    <!-- Persistent Mode Global Toggle -->
+    <section class="section-config" style="background:#0f172a; border-color:rgba(250,204,21,0.3);">
+      <div class="field-row">
+        <div>
+          <strong style="color:#facc15; font-size:12px;">☕ Modo Persistente Global</strong>
+          <div style="font-size:10px; color:#94a3b8;">Salvar automaticamente todos os websites por padrão</div>
+        </div>
+        <label class="switch" title="Ativar modo persistente para todos os websites">
+          <input type="checkbox" id="toggle-persist-global">
           <span class="slider"></span>
         </label>
       </div>
@@ -96,6 +113,15 @@
           <option value="large">Grande (15px)</option>
         </select>
       </div>
+
+      <div class="field-row">
+        <label for="select-language">Idioma / Language:</label>
+        <select id="select-language" class="select-input">
+          <option value="auto">Auto (Browser / Navegador)</option>
+          <option value="en">English (Primary / Padrão)</option>
+          <option value="pt-BR">Português (Brasil)</option>
+        </select>
+      </div>
     </section>
 
     <!-- Lista de Exclusão de URLs -->
@@ -117,6 +143,26 @@
         <label class="chip-checkbox">
           <input type="checkbox" id="chip-status" checked>
           <span>Status HTTP (Redirect)</span>
+        </label>
+        <label class="chip-checkbox">
+          <input type="checkbox" id="chip-ssl" checked>
+          <span>Certificado SSL / HTTPS</span>
+        </label>
+        <label class="chip-checkbox">
+          <input type="checkbox" id="chip-doctype" checked>
+          <span>DocType (HTML5 / W3C)</span>
+        </label>
+        <label class="chip-checkbox">
+          <input type="checkbox" id="chip-lang" checked>
+          <span>HTML Lang &amp; Hreflang</span>
+        </label>
+        <label class="chip-checkbox">
+          <input type="checkbox" id="chip-contentType" checked>
+          <span>Content-Type / Charset</span>
+        </label>
+        <label class="chip-checkbox">
+          <input type="checkbox" id="chip-social" checked>
+          <span>Social (OpenGraph &amp; X)</span>
         </label>
         <label class="chip-checkbox">
           <input type="checkbox" id="chip-ttfb" checked>
@@ -170,6 +216,14 @@
           <input type="checkbox" id="chip-variants" checked>
           <span>Variantes de URL</span>
         </label>
+        <label class="chip-checkbox">
+          <input type="checkbox" id="chip-breadcrumbs" checked>
+          <span>Breadcrumbs (Schema/DOM)</span>
+        </label>
+        <label class="chip-checkbox">
+          <input type="checkbox" id="chip-editorial" checked>
+          <span>Editorial &amp; E-E-A-T</span>
+        </label>
       </div>
     </section>
 
@@ -177,8 +231,8 @@
     <footer class="popup-footer">
       <div style="display:flex; flex-direction:column; gap:2px;">
         <span>Atalho: <kbd>Alt + S</kbd></span>
-        <a href="https://www.linkedin.com/in/joseseoayres/" target="_blank" rel="noopener" style="color:#38bdf8; text-decoration:none; font-size:10px; font-weight:600;">
-          By José SEO Ayres ↗
+        <a href="https://buymeacoffee.com/joseayres" target="_blank" rel="noopener" style="color:#f59e0b; text-decoration:none; font-size:14px; font-weight:600;">
+          ☕ Buy me a coffee ↗
         </a>
       </div>
       <button id="btn-refresh-alerts" style="background:transparent; border:none; color:#facc15; font-size:10px; cursor:pointer; text-decoration:underline;">

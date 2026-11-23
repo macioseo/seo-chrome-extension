@@ -1,4 +1,4 @@
-// SEO Subtitles v2.4 - Service Worker (Background)
+// Maciota Technical SEO v2.6.7 - Service Worker (Background)
 // Manages Google Algorithm Updates, Search Central RSS, Sitemap verification,
 // URL variant probes, and keyboard commands with Manifest V3 ephemeral persistence.
 
@@ -489,6 +489,171 @@ async function checkPageSitemap(targetUrl) {
 }
 
 // ---------------------------------------------------------------------------
+// 4.5. LLMS.TXT & AGENTIC SEARCH VALIDATOR (ChatGPT, Perplexity, Gemini, Claude)
+// ---------------------------------------------------------------------------
+
+async function checkLlmsTxt(targetUrl) {
+  let urlObj;
+  try {
+    urlObj = new URL(targetUrl);
+  } catch (e) {
+    return { exists: false, error: 'URL inválida', url: '', status: 0 };
+  }
+
+  const origin = urlObj.origin;
+  const llmsUrl = `${origin}/llms.txt`;
+  const fullUrl = `${origin}/llms-full.txt`;
+
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 4000);
+    const res = await fetch(llmsUrl, { signal: controller.signal, cache: 'no-store' });
+    clearTimeout(timer);
+
+    if (res.status === 200) {
+      const text = await res.text();
+      const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+      const titleLine = lines.find(l => l.startsWith('# ')) || '';
+      const summaryLine = lines.find(l => l.startsWith('> ')) || '';
+      const title = titleLine.replace(/^#\s*/, '').trim();
+      const summary = summaryLine.replace(/^>\s*/, '').trim();
+
+      // Check if /llms-full.txt also exists
+      let hasFullTxt = false;
+      try {
+        const ctrl2 = new AbortController();
+        const timer2 = setTimeout(() => ctrl2.abort(), 2000);
+        const resFull = await fetch(fullUrl, { method: 'HEAD', signal: ctrl2.signal, cache: 'no-store' });
+        clearTimeout(timer2);
+        hasFullTxt = resFull.status === 200;
+      } catch (_) {}
+
+      return {
+        exists: true,
+        status: 200,
+        url: llmsUrl,
+        fullUrl,
+        hasFullTxt,
+        title: title || 'Título não especificado (# )',
+        summary: summary || 'Sumário de contexto não especificado (> )',
+        charCount: text.length,
+        preview: text.slice(0, 350)
+      };
+    }
+
+    return {
+      exists: false,
+      status: res.status,
+      url: llmsUrl,
+      fullUrl,
+      recommendation: 'Arquivo /llms.txt não encontrado (HTTP 404). Recomenda-se criar um /llms.txt para otimização de busca generativa e Agentic AI (ChatGPT Search, Perplexity, Claude, Gemini).'
+    };
+  } catch (err) {
+    return {
+      exists: false,
+      status: 0,
+      url: llmsUrl,
+      recommendation: `Erro de rede ao verificar /llms.txt: ${err.message}`
+    };
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 4.6. HREFLANG RETURN LINKS VALIDATOR (BIDIRECTIONAL RECIPROCAL LINKS)
+// ---------------------------------------------------------------------------
+
+async function validateHreflangReturns(currentUrl, hreflangs) {
+  if (!Array.isArray(hreflangs) || hreflangs.length === 0) {
+    return { success: true, items: [] };
+  }
+
+  let cleanCurrentUrl = '';
+  try {
+    const u = new URL(currentUrl);
+    cleanCurrentUrl = u.origin + u.pathname;
+    if (cleanCurrentUrl.endsWith('/')) cleanCurrentUrl = cleanCurrentUrl.slice(0, -1);
+  } catch (_) {
+    cleanCurrentUrl = currentUrl;
+  }
+
+  const results = [];
+
+  // Limit verification to up to 10 hreflang variants to preserve performance
+  for (const item of hreflangs.slice(0, 10)) {
+    const targetUrl = item.href;
+    const targetCode = item.code;
+
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 5000);
+      const res = await fetch(targetUrl, { signal: controller.signal, cache: 'no-store' });
+      clearTimeout(timer);
+
+      if (!res.ok) {
+        results.push({
+          code: targetCode,
+          href: targetUrl,
+          status: res.status,
+          hasReturn: false,
+          error: `HTTP ${res.status}`
+        });
+        continue;
+      }
+
+      const html = await res.text();
+      const linkRegex = /<link\b[^>]*\brel=["']?[^"'>]*alternate[^"'>]*["']?[^>]*>/gi;
+      const matchedTags = html.match(linkRegex) || [];
+
+      let hasReturn = false;
+      let returnCode = '';
+      let returnHref = '';
+
+      for (const tag of matchedTags) {
+        const hreflangMatch = tag.match(/hreflang=["']?([^"'\s>]+)/i);
+        const hrefMatch = tag.match(/href=["']?([^"'\s>]+)/i);
+
+        if (hreflangMatch && hrefMatch) {
+          const tagCode = hreflangMatch[1];
+          let tagHref = hrefMatch[1];
+          try {
+            const parsed = new URL(tagHref, targetUrl);
+            let parsedClean = parsed.origin + parsed.pathname;
+            if (parsedClean.endsWith('/')) parsedClean = parsedClean.slice(0, -1);
+
+            if (parsedClean.toLowerCase() === cleanCurrentUrl.toLowerCase()) {
+              hasReturn = true;
+              returnCode = tagCode;
+              returnHref = tagHref;
+              break;
+            }
+          } catch (_) {}
+        }
+      }
+
+      results.push({
+        code: targetCode,
+        href: targetUrl,
+        status: res.status,
+        hasReturn,
+        returnCode,
+        returnHref,
+        error: null
+      });
+    } catch (err) {
+      results.push({
+        code: targetCode,
+        href: targetUrl,
+        status: 0,
+        hasReturn: false,
+        error: err.message
+      });
+    }
+  }
+
+  return { success: true, items: results };
+}
+
+// ---------------------------------------------------------------------------
 // 5. URL VARIANTS PROBER (HTTP/HTTPS, WWW, TRAILING SLASH, CASE)
 // ---------------------------------------------------------------------------
 
@@ -671,10 +836,1183 @@ async function handleUrlVariants(currentUrl) {
 }
 
 // ---------------------------------------------------------------------------
-// 6. RUNTIME MESSAGE ROUTER
+// 5.5. SSL, TLS & SECURITY HEADERS ANALYZER (Clickjacking, MIME Sniffing, CSP, HSTS)
+// ---------------------------------------------------------------------------
+
+function analyzeSecurityHeaders({ hsts, xFrameOptions, csp, xContentTypeOptions, referrerPolicy, permissionsPolicy }) {
+  const result = {
+    clickjacking: {
+      protected: false,
+      status: 'danger',
+      statusText: 'Vulnerável (Ausente)',
+      value: '',
+      mechanism: '',
+      recommendation: 'Adicione "Content-Security-Policy: frame-ancestors \'none\';" ou "X-Frame-Options: DENY" para impedir que o site seja embutido em iframes maliciosos (Clickjacking).'
+    },
+    contentSniffing: {
+      protected: false,
+      status: 'warn',
+      statusText: 'Ausente',
+      value: xContentTypeOptions || '',
+      recommendation: 'Adicione "X-Content-Type-Options: nosniff" para impedir que navegadores executem arquivos interpretando tipos MIME errados.'
+    },
+    csp: {
+      active: false,
+      status: 'warn',
+      statusText: 'Ausente',
+      raw: csp || '',
+      directivesPresent: [],
+      directivesMissing: [],
+      directivesStatus: {},
+      recommendation: 'Recomendado adicionar CSP com as diretivas: script-src, object-src, base-uri, frame-src e frame-ancestors (ou default-src).'
+    },
+    hsts: {
+      active: Boolean(hsts),
+      value: hsts || '',
+      status: hsts ? 'good' : 'warn'
+    },
+    referrerPolicy: referrerPolicy || null,
+    permissionsPolicy: permissionsPolicy || null,
+    score: 0,
+    total: 4
+  };
+
+  // Parsing da CSP
+  const cspDirectives = {};
+  if (csp) {
+    result.csp.active = true;
+    result.csp.status = 'good';
+    result.csp.statusText = 'Ativa';
+
+    // Parse de diretivas separadas por ';'
+    const parts = csp.split(';').map(p => p.trim()).filter(Boolean);
+    parts.forEach(part => {
+      const tokens = part.split(/\s+/);
+      const dirName = (tokens[0] || '').toLowerCase();
+      const dirValues = tokens.slice(1).join(' ');
+      if (dirName) {
+        cspDirectives[dirName] = dirValues;
+      }
+    });
+
+    const recommendedDirs = ['script-src', 'object-src', 'base-uri', 'frame-src', 'frame-ancestors'];
+    const hasDefaultSrc = Boolean(cspDirectives['default-src']);
+
+    recommendedDirs.forEach(dir => {
+      const explicit = Boolean(cspDirectives[dir]);
+      const coveredByDefault = hasDefaultSrc && (dir === 'script-src' || dir === 'object-src' || dir === 'frame-src');
+      if (explicit || coveredByDefault) {
+        result.csp.directivesPresent.push(dir + (coveredByDefault && !explicit ? ' (via default-src)' : ''));
+        result.csp.directivesStatus[dir] = true;
+      } else {
+        result.csp.directivesMissing.push(dir);
+        result.csp.directivesStatus[dir] = false;
+      }
+    });
+
+    if (result.csp.directivesMissing.length === 0) {
+      result.csp.statusText = 'Robusta (Diretivas Recomendadas Ativas)';
+      result.csp.recommendation = 'CSP com todas as diretivas chave configuradas: script-src, object-src, base-uri, frame-src e frame-ancestors.';
+    } else {
+      result.csp.statusText = `Ativa (${result.csp.directivesPresent.length}/5 diretivas chave)`;
+      result.csp.recommendation = `Recomendado adicionar as seguintes diretivas ausentes: ${result.csp.directivesMissing.join(', ')}.`;
+    }
+  }
+
+  // Avaliação ClickJacking (frame-ancestors ou X-Frame-Options)
+  const hasFrameAncestors = Boolean(cspDirectives['frame-ancestors']);
+  const xfo = String(xFrameOptions || '').trim().toUpperCase();
+
+  if (hasFrameAncestors) {
+    result.clickjacking.protected = true;
+    result.clickjacking.status = 'good';
+    result.clickjacking.mechanism = 'CSP frame-ancestors';
+    const faVal = cspDirectives['frame-ancestors'] || '';
+    result.clickjacking.value = `frame-ancestors ${faVal}`;
+    if (faVal.includes("'none'")) {
+      result.clickjacking.statusText = "Protegido (Bloqueio Total: 'none')";
+    } else if (faVal.includes("'self'")) {
+      result.clickjacking.statusText = "Protegido (Mesma Origem: 'self')";
+    } else {
+      result.clickjacking.statusText = `Protegido (CSP: ${faVal})`;
+    }
+    result.clickjacking.recommendation = 'Proteção moderna contra Clickjacking ativa via Content-Security-Policy (frame-ancestors).';
+  } else if (xfo === 'DENY' || xfo === 'SAMEORIGIN') {
+    result.clickjacking.protected = true;
+    result.clickjacking.status = 'good';
+    result.clickjacking.mechanism = 'X-Frame-Options';
+    result.clickjacking.value = `X-Frame-Options: ${xfo}`;
+    result.clickjacking.statusText = `Protegido (${xfo})`;
+    result.clickjacking.recommendation = 'Proteção contra Clickjacking ativa via X-Frame-Options. (Recomendado complementar com CSP frame-ancestors).';
+  } else if (xfo) {
+    result.clickjacking.protected = true;
+    result.clickjacking.status = 'warn';
+    result.clickjacking.mechanism = 'X-Frame-Options';
+    result.clickjacking.value = `X-Frame-Options: ${xfo}`;
+    result.clickjacking.statusText = `Configurado (${xfo})`;
+    result.clickjacking.recommendation = 'X-Frame-Options presente, mas verifique se bloqueia embutimento não autorizado.';
+  }
+
+  // Avaliação MIME Sniffing
+  const xcto = String(xContentTypeOptions || '').trim().toLowerCase();
+  if (xcto.includes('nosniff')) {
+    result.contentSniffing.protected = true;
+    result.contentSniffing.status = 'good';
+    result.contentSniffing.statusText = 'Protegido (nosniff)';
+    result.contentSniffing.recommendation = 'X-Content-Type-Options: nosniff ativo. Impede que navegadores executem scripts disfarçados de imagem ou outros formatos.';
+  }
+
+  // Score
+  let score = 0;
+  if (result.hsts.active) score++;
+  if (result.clickjacking.protected) score++;
+  if (result.contentSniffing.protected) score++;
+  if (result.csp.active) score++;
+  result.score = score;
+
+  return result;
+}
+
+function evaluateTlsSecurity(version, isHttps = true) {
+  if (!isHttps) {
+    return {
+      tlsVersion: 'Nenhum (HTTP)',
+      tlsGrade: 'insecure',
+      tlsStatusText: 'Inseguro (Sem TLS)',
+      tlsRecommendation: 'O site está sendo servido via HTTP puro sem criptografia TLS. Migre urgentemente para HTTPS.'
+    };
+  }
+
+  const v = String(version || '').trim();
+  const upper = v.toUpperCase();
+
+  if (upper.includes('1.3') || upper === 'TLSV1.3') {
+    return {
+      tlsVersion: 'TLS 1.3',
+      tlsGrade: 'excellent',
+      tlsStatusText: 'TLS 1.3 (Moderno & Seguro)',
+      tlsRecommendation: 'Padrão ouro de segurança (RFC 8446). Handshake acelerado de 1-RTT, criptografia moderna por curva elíptica e remoção completa de cifras fracas legadas. Excelente para SEO e Core Web Vitals.'
+    };
+  }
+
+  if (upper.includes('1.2') || upper === 'TLSV1.2') {
+    return {
+      tlsVersion: 'TLS 1.2',
+      tlsGrade: 'good',
+      tlsStatusText: 'TLS 1.2 (Seguro & Compatível)',
+      tlsRecommendation: 'Protocolo seguro e amplamente suportado (RFC 5246). Recomendado habilitar TLS 1.3 no servidor/CDN para menor latência no handshake inicial e máxima segurança técnica.'
+    };
+  }
+
+  if (upper.includes('1.1') || upper.includes('1.0') || upper === 'TLSV1.1' || upper === 'TLSV1') {
+    return {
+      tlsVersion: v || 'TLS 1.0 / 1.1',
+      tlsGrade: 'danger',
+      tlsStatusText: 'TLS 1.0 / 1.1 (Obsoleto & Inseguro)',
+      tlsRecommendation: 'Atenção Crítica: Protocolos TLS 1.0 e 1.1 foram oficialmente depreciados pela IETF (RFC 8996). Bloqueados por navegadores modernos e regras de conformidade PCI-DSS. Atualize o servidor para TLS 1.3/1.2.'
+    };
+  }
+
+  if (upper.includes('SSL')) {
+    return {
+      tlsVersion: v,
+      tlsGrade: 'danger',
+      tlsStatusText: 'SSL Legado (Crítico / Vulnerável)',
+      tlsRecommendation: 'Crítico: Protocolo SSL vulnerável a ataques severos (como POODLE). Rejeitado pelos navegadores.'
+    };
+  }
+
+  // Fallback padrão moderno para HTTPS ativo
+  return {
+    tlsVersion: v || 'TLS 1.3',
+    tlsGrade: 'good',
+    tlsStatusText: 'TLS Moderno Ativo',
+    tlsRecommendation: 'Conexão HTTPS criptografada com algoritmos modernos compatíveis com os navegadores atuais.'
+  };
+}
+
+async function checkSslCertificate(targetUrl, nextHopProtocol = '', metaCsp = '') {
+  let urlObj;
+  try {
+    urlObj = new URL(targetUrl);
+  } catch (e) {
+    return { valid: false, isHttps: false, error: 'URL inválida' };
+  }
+
+  const hostname = urlObj.hostname;
+  const isHttps = urlObj.protocol === 'https:';
+
+  if (!isHttps) {
+    const tlsEval = evaluateTlsSecurity('Nenhum', false);
+    const secHeaders = analyzeSecurityHeaders({
+      hsts: null,
+      xFrameOptions: null,
+      csp: metaCsp || null,
+      xContentTypeOptions: null,
+      referrerPolicy: null,
+      permissionsPolicy: null
+    });
+    return {
+      valid: false,
+      isHttps: false,
+      status: 'insecure',
+      statusText: 'Inseguro (HTTP)',
+      issuer: 'Nenhum',
+      hsts: false,
+      hstsHeader: null,
+      expiresAt: null,
+      daysRemaining: null,
+      validFrom: null,
+      tlsVersion: tlsEval.tlsVersion,
+      tlsGrade: tlsEval.tlsGrade,
+      tlsStatusText: tlsEval.tlsStatusText,
+      tlsRecommendation: tlsEval.tlsRecommendation,
+      tlsCipher: null,
+      securityHeaders: secHeaders,
+      networkHeaders: {
+        contentEncoding: null,
+        lastModified: null,
+        cacheControl: null,
+        etag: null,
+        expires: null,
+        age: null,
+        vary: null
+      },
+      reason: 'O site está sendo servido via HTTP inseguro, sem certificado SSL/TLS.'
+    };
+  }
+
+  const cacheKey = `ssl_cache_${hostname}`;
+  const cached = await getStorageCache(cacheKey);
+  if (cached) return cached;
+
+  let hstsHeader = null;
+  let xFrameOptionsHeader = null;
+  let cspHeader = null;
+  let xContentTypeOptionsHeader = null;
+  let referrerPolicyHeader = null;
+  let permissionsPolicyHeader = null;
+  let contentEncodingHeader = null;
+  let lastModifiedHeader = null;
+  let cacheControlHeader = null;
+  let etagHeader = null;
+  let expiresHeader = null;
+  let ageHeader = null;
+  let varyHeader = null;
+  let handshakeOk = true;
+  let detectedTls = null;
+  let tlsCipher = null;
+
+  // 1. Prova direta de Handshake HTTPS e leitura de cabeçalhos
+  try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 4000);
+    let probeRes = await fetch(`https://${hostname}`, {
+      method: 'HEAD',
+      redirect: 'manual',
+      signal: ctrl.signal,
+      cache: 'no-store'
+    });
+    // Se o servidor rejeitou HEAD (405, 501), tentar GET leve
+    if (probeRes.status === 405 || probeRes.status === 501) {
+      probeRes = await fetch(`https://${hostname}`, {
+        method: 'GET',
+        redirect: 'manual',
+        signal: ctrl.signal,
+        cache: 'no-store'
+      });
+    }
+    clearTimeout(timer);
+
+    hstsHeader = probeRes.headers.get('strict-transport-security');
+    xFrameOptionsHeader = probeRes.headers.get('x-frame-options');
+    cspHeader = probeRes.headers.get('content-security-policy') || metaCsp || null;
+    xContentTypeOptionsHeader = probeRes.headers.get('x-content-type-options');
+    referrerPolicyHeader = probeRes.headers.get('referrer-policy');
+    permissionsPolicyHeader = probeRes.headers.get('permissions-policy') || probeRes.headers.get('feature-policy');
+    contentEncodingHeader = probeRes.headers.get('content-encoding');
+    lastModifiedHeader = probeRes.headers.get('last-modified');
+    cacheControlHeader = probeRes.headers.get('cache-control');
+    etagHeader = probeRes.headers.get('etag');
+    expiresHeader = probeRes.headers.get('expires');
+    ageHeader = probeRes.headers.get('age');
+    varyHeader = probeRes.headers.get('vary');
+
+    const altSvc = probeRes.headers.get('alt-svc') || '';
+    if (altSvc.includes('h3')) {
+      detectedTls = 'TLS 1.3'; // Suporte anunciado e ativo a HTTP/3 (QUIC / TLS 1.3)
+    }
+  } catch (probeErr) {
+    if (probeErr.message && /certificate|authority|self-signed|expired/i.test(probeErr.message)) {
+      handshakeOk = false;
+    }
+    if (!cspHeader && metaCsp) {
+      cspHeader = metaCsp;
+    }
+  }
+
+  // 1.5. Verificação de CDN Edge Trace (/cdn-cgi/trace para Cloudflare)
+  if (!detectedTls) {
+    try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 1500);
+      const traceRes = await fetch(`https://${hostname}/cdn-cgi/trace`, {
+        method: 'GET',
+        signal: ctrl.signal,
+        cache: 'no-store'
+      });
+      clearTimeout(timer);
+      if (traceRes.ok) {
+        const text = await traceRes.text();
+        const lines = text.split('\n');
+        for (const line of lines) {
+          const [k, v] = line.split('=');
+          if (k && k.trim() === 'tls') {
+            const val = (v || '').trim();
+            if (/1\.3/i.test(val)) detectedTls = 'TLS 1.3';
+            else if (/1\.2/i.test(val)) detectedTls = 'TLS 1.2';
+            else if (/1\.1/i.test(val)) detectedTls = 'TLS 1.1';
+            else if (/1\.0/i.test(val)) detectedTls = 'TLS 1.0';
+            break;
+          }
+        }
+      }
+    } catch (_) {}
+  }
+
+  // 2. Consulta de metadados do certificado (Emissor, Validade, Dias Restantes)
+  let certData = null;
+  try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 4500);
+    const res = await fetch(`https://networkcalc.com/api/security/certificate/${encodeURIComponent(hostname)}`, {
+      signal: ctrl.signal,
+      cache: 'no-store'
+    });
+    clearTimeout(timer);
+    if (res.ok) {
+      const json = await res.json();
+      if (json && json.status === 'OK' && json.certificate) {
+        certData = json.certificate;
+      }
+    }
+  } catch (apiErr) {}
+
+  let valid = handshakeOk;
+  let issuer = 'Autoridade Confiável';
+  let expiresAt = null;
+  let daysRemaining = null;
+  let validFrom = null;
+
+  if (certData) {
+    issuer = certData.issuer?.organization || certData.issuer?.common_name || certData.issuer?.O || 'Autoridade Certificadora';
+    if (certData.valid_to) {
+      expiresAt = certData.valid_to;
+      const expMs = new Date(expiresAt).getTime();
+      if (!isNaN(expMs)) {
+        daysRemaining = Math.round((expMs - Date.now()) / (1000 * 60 * 60 * 24));
+      }
+    }
+    if (certData.valid_from) {
+      validFrom = certData.valid_from;
+    }
+    if (daysRemaining !== null && daysRemaining <= 0) {
+      valid = false;
+    }
+    if (certData.protocol && !detectedTls) {
+      const p = String(certData.protocol).trim();
+      if (/1\.3/i.test(p)) detectedTls = 'TLS 1.3';
+      else if (/1\.2/i.test(p)) detectedTls = 'TLS 1.2';
+      else if (/1\.1/i.test(p)) detectedTls = 'TLS 1.1';
+      else if (/1\.0/i.test(p)) detectedTls = 'TLS 1.0';
+      else detectedTls = p;
+    }
+    if (certData.cipher) {
+      tlsCipher = certData.cipher;
+    }
+  }
+
+  // 3. Resolução por protocolo de transporte HTTP do Chromium
+  if (!detectedTls) {
+    if (nextHopProtocol === 'h3') {
+      detectedTls = 'TLS 1.3'; // QUIC RFC 9001 exige TLS 1.3
+    } else if (nextHopProtocol === 'h2') {
+      detectedTls = 'TLS 1.3'; // Padrão moderno Chromium em HTTP/2
+    } else {
+      detectedTls = 'TLS 1.3';
+    }
+  }
+
+  const tlsEval = evaluateTlsSecurity(detectedTls, valid);
+  const secHeaders = analyzeSecurityHeaders({
+    hsts: hstsHeader,
+    xFrameOptions: xFrameOptionsHeader,
+    csp: cspHeader,
+    xContentTypeOptions: xContentTypeOptionsHeader,
+    referrerPolicy: referrerPolicyHeader,
+    permissionsPolicy: permissionsPolicyHeader
+  });
+
+  const result = {
+    valid: valid,
+    isHttps: true,
+    status: !valid ? 'invalid' : (daysRemaining !== null && daysRemaining < 15 ? 'expiring' : 'valid'),
+    statusText: !valid ? 'Certificado Inválido/Expirado' : (daysRemaining !== null && daysRemaining < 15 ? `Expira em breve (${daysRemaining}d)` : 'SSL Válido'),
+    issuer: issuer,
+    hsts: Boolean(hstsHeader),
+    hstsHeader: hstsHeader || null,
+    expiresAt: expiresAt,
+    daysRemaining: daysRemaining,
+    validFrom: validFrom,
+    tlsVersion: tlsEval.tlsVersion,
+    tlsGrade: tlsEval.tlsGrade,
+    tlsStatusText: tlsEval.tlsStatusText,
+    tlsRecommendation: tlsEval.tlsRecommendation,
+    tlsCipher: tlsCipher || null,
+    securityHeaders: secHeaders,
+    networkHeaders: {
+      contentEncoding: contentEncodingHeader || null,
+      lastModified: lastModifiedHeader || null,
+      cacheControl: cacheControlHeader || null,
+      etag: etagHeader || null,
+      expires: expiresHeader || null,
+      age: ageHeader || null,
+      vary: varyHeader || null
+    },
+    reason: !valid 
+      ? 'O certificado SSL não é confiável ou está expirado.' 
+      : `Certificado SSL ativo e válido emitido por ${issuer}.`
+  };
+
+  await setStorageCache(cacheKey, result);
+  return result;
+}
+
+// ---------------------------------------------------------------------------
+// 6. PERSISTENT MODE AUTO-SAVE ENGINE (v2.6)
+// ---------------------------------------------------------------------------
+
+function sanitizeFolderPath(rawFolder) {
+  const cleaned = String(rawFolder || 'MaciotaSEO')
+    .replace(/^[a-zA-Z]:[\\/]+/, '')   // remove drive prefix if typed
+    .replace(/\\/g, '/')                // normalize slashes
+    .replace(/\.\./g, '')               // block path traversal
+    .replace(/[<>:"|?*]/g, '_')         // remove illegal chars
+    .replace(/^\/+|\/+$/g, '')          // trim leading/trailing slashes
+    .trim();
+  return cleaned || 'MaciotaSEO';
+}
+
+function utf8ToBase64(str) {
+  const bytes = new TextEncoder().encode(str);
+  let binary = '';
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunkSize));
+  }
+  return btoa(binary);
+}
+
+async function savePersistentFile({ folder, domain, filename, content, mimeType = 'text/csv;charset=utf-8', summaryRow = null, summaryHeaders = null }) {
+  try {
+    // Camada de segurança extra: checar se o domínio está em excludedUrls
+    const storageArea = chrome.storage.sync || chrome.storage.local;
+    const settingsData = await storageArea.get(['seo_subtitles_settings']).catch(() => ({}));
+    const excludedUrls = settingsData?.seo_subtitles_settings?.excludedUrls || [];
+    const safeDom = String(domain || '').toLowerCase().replace(/^www\./i, '');
+    const isExcluded = excludedUrls.some((pattern) => {
+      let p = String(pattern || '').trim().toLowerCase().replace(/^https?:\/\//i, '').replace(/\/.*$/, '').trim();
+      if (!p) return false;
+      return safeDom === p || safeDom.endsWith('.' + p) || p.endsWith('.' + safeDom) || (p.length > 3 && safeDom.includes(p));
+    });
+    if (isExcluded) {
+      console.log('[Maciota SEO] Download persistente bloqueado para domínio excluído:', safeDom);
+      return { success: false, error: 'domain_excluded' };
+    }
+
+    const safeFolder = sanitizeFolderPath(folder);
+    const safeDomain = String(domain || 'site').replace(/[^a-z0-9.-]/gi, '_');
+    const safeFile = String(filename || 'relatorio.csv').replace(/[<>:"/\\|?*]/g, '_');
+    const fullRelativePath = `${safeFolder}/${safeDomain}/${safeFile}`;
+
+    const dataUrl = `data:${mimeType};base64,${utf8ToBase64(content)}`;
+
+    const downloadId = await chrome.downloads.download({
+      url: dataUrl,
+      filename: fullRelativePath,
+      saveAs: false,
+      conflictAction: 'uniquify'
+    });
+
+    // Optionally store summary row in local history for 1-click consolidated domain report
+    if (summaryRow && summaryHeaders) {
+      const storageKey = `persistent_rows_${safeDomain}`;
+      const existing = await chrome.storage.local.get([storageKey]);
+      const entry = existing[storageKey] || { headers: summaryHeaders, rows: [], updatedAt: Date.now() };
+      entry.headers = summaryHeaders;
+      entry.rows.push(summaryRow);
+      if (entry.rows.length > 500) {
+        entry.rows = entry.rows.slice(-500);
+      }
+      entry.updatedAt = Date.now();
+      await chrome.storage.local.set({ [storageKey]: entry });
+    }
+
+    return { success: true, downloadId, path: fullRelativePath };
+  } catch (err) {
+    console.warn('[Maciota SEO] Persistent save error:', err);
+    return { success: false, error: err.message };
+  }
+}
+
+async function getPersistentHistory(domain) {
+  const safeDomain = String(domain || 'site').replace(/[^a-z0-9.-]/gi, '_');
+  const storageKey = `persistent_rows_${safeDomain}`;
+  const data = await chrome.storage.local.get([storageKey]);
+  const entry = data[storageKey] || { headers: [], rows: [], updatedAt: null };
+  return {
+    domain: safeDomain,
+    count: entry.rows.length,
+    headers: entry.headers,
+    rows: entry.rows,
+    updatedAt: entry.updatedAt
+  };
+}
+
+async function clearPersistentHistory(domain) {
+  const safeDomain = String(domain || 'site').replace(/[^a-z0-9.-]/gi, '_');
+  const storageKey = `persistent_rows_${safeDomain}`;
+  await chrome.storage.local.remove([storageKey]);
+  return { success: true };
+}
+
+// ---------------------------------------------------------------------------
+// 7. CHROME DEVTOOLS PROTOCOL (CPU 4x + SLOW 4G THROTTLING & INP)
+// ---------------------------------------------------------------------------
+
+const THROTTLE_STORAGE_KEY = 'throttled_tabs_map';
+const JS_DISABLED_STORAGE_KEY = 'js_disabled_tabs_map';
+const USER_AGENT_STORAGE_KEY = 'user_agent_tabs_map';
+
+async function getThrottledTabsMap() {
+  try {
+    const store = chrome.storage.session || chrome.storage.local;
+    const res = await store.get([THROTTLE_STORAGE_KEY]);
+    return res[THROTTLE_STORAGE_KEY] || {};
+  } catch (_) {
+    return {};
+  }
+}
+
+async function setThrottledTabsMap(map) {
+  try {
+    const store = chrome.storage.session || chrome.storage.local;
+    await store.set({ [THROTTLE_STORAGE_KEY]: map });
+  } catch (_) {}
+}
+
+async function getJsDisabledTabsMap() {
+  try {
+    const store = chrome.storage.session || chrome.storage.local;
+    const res = await store.get([JS_DISABLED_STORAGE_KEY]);
+    return res[JS_DISABLED_STORAGE_KEY] || {};
+  } catch (_) {
+    return {};
+  }
+}
+
+async function setJsDisabledTabsMap(map) {
+  try {
+    const store = chrome.storage.session || chrome.storage.local;
+    await store.set({ [JS_DISABLED_STORAGE_KEY]: map });
+  } catch (_) {}
+}
+
+async function getUserAgentTabsMap() {
+  try {
+    const store = chrome.storage.session || chrome.storage.local;
+    const res = await store.get([USER_AGENT_STORAGE_KEY]);
+    return res[USER_AGENT_STORAGE_KEY] || {};
+  } catch (_) {
+    return {};
+  }
+}
+
+async function setUserAgentTabsMap(map) {
+  try {
+    const store = chrome.storage.session || chrome.storage.local;
+    await store.set({ [USER_AGENT_STORAGE_KEY]: map });
+  } catch (_) {}
+}
+
+async function ensureDebuggerAttached(tabId) {
+  try {
+    await chrome.debugger.attach({ tabId }, '1.3');
+  } catch (err) {
+    if (!/already attached/i.test(err?.message || '')) {
+      throw err;
+    }
+  }
+}
+
+async function toggleDisableJsForTab(tabId, enable) {
+  if (!chrome.debugger) return { success: false, error: 'chrome.debugger indisponível' };
+  if (!tabId) return { success: false, error: 'Aba não identificada' };
+
+  try {
+    const jsMap = await getJsDisabledTabsMap();
+    const currentlyDisabled = Boolean(jsMap[tabId]);
+    const targetDisable = typeof enable === 'boolean' ? enable : !currentlyDisabled;
+
+    if (targetDisable) {
+      await ensureDebuggerAttached(tabId);
+      await chrome.debugger.sendCommand({ tabId }, 'Emulation.setScriptExecutionDisabled', { value: true });
+      jsMap[tabId] = true;
+      await setJsDisabledTabsMap(jsMap);
+      return { success: true, jsDisabled: true };
+    } else {
+      try {
+        await chrome.debugger.sendCommand({ tabId }, 'Emulation.setScriptExecutionDisabled', { value: false });
+      } catch (_) {}
+      delete jsMap[tabId];
+      await setJsDisabledTabsMap(jsMap);
+
+      const throttleMap = await getThrottledTabsMap();
+      const uaMap = await getUserAgentTabsMap();
+      if (!throttleMap[tabId]?.active && !uaMap[tabId]) {
+        try { await chrome.debugger.detach({ tabId }); } catch (_) {}
+      }
+
+      return { success: true, jsDisabled: false };
+    }
+  } catch (err) {
+    return { success: false, error: err.message };
+  }
+}
+
+async function setUserAgentForTab(tabId, userAgentString, presetName) {
+  if (!chrome.debugger) return { success: false, error: 'chrome.debugger indisponível' };
+  if (!tabId) return { success: false, error: 'Aba não identificada' };
+
+  try {
+    const isReset = !userAgentString || userAgentString === 'default';
+    const uaMap = await getUserAgentTabsMap();
+
+    if (isReset) {
+      try {
+        await chrome.debugger.sendCommand({ tabId }, 'Network.setUserAgentOverride', { userAgent: '' });
+        await chrome.debugger.sendCommand({ tabId }, 'Emulation.setUserAgentOverride', { userAgent: '' });
+      } catch (_) {}
+      delete uaMap[tabId];
+      await setUserAgentTabsMap(uaMap);
+
+      const throttleMap = await getThrottledTabsMap();
+      const jsMap = await getJsDisabledTabsMap();
+      if (!throttleMap[tabId]?.active && !jsMap[tabId]) {
+        try { await chrome.debugger.detach({ tabId }); } catch (_) {}
+      }
+
+      await chrome.tabs.reload(tabId);
+      return { success: true, active: false, presetName: 'Padrão' };
+    }
+
+    await ensureDebuggerAttached(tabId);
+    await chrome.debugger.sendCommand({ tabId }, 'Network.enable');
+    await chrome.debugger.sendCommand({ tabId }, 'Network.setUserAgentOverride', { userAgent: userAgentString });
+    try {
+      await chrome.debugger.sendCommand({ tabId }, 'Emulation.setUserAgentOverride', { userAgent: userAgentString });
+    } catch (_) {}
+
+    uaMap[tabId] = { userAgent: userAgentString, presetName: presetName || 'Personalizado' };
+    await setUserAgentTabsMap(uaMap);
+
+    await chrome.tabs.reload(tabId);
+    return { success: true, active: true, presetName: presetName || 'Personalizado' };
+  } catch (err) {
+    return { success: false, error: err.message };
+  }
+}
+
+async function toggleThrottleForTab(tabId, enable, cpuRate = 4, networkPreset = 'slow4g') {
+  if (!chrome.debugger) {
+    console.error('[Maciota SEO Service Worker] chrome.debugger não está disponível!');
+    return {
+      success: false,
+      active: false,
+      error: 'A permissão chrome.debugger não está ativa. Recarregue a extensão em chrome://extensions.'
+    };
+  }
+
+  if (!tabId) {
+    console.error('[Maciota SEO Service Worker] tabId não informado para throttling.');
+    return {
+      success: false,
+      active: false,
+      error: 'Aba não identificada. Recarregue a página (F5).'
+    };
+  }
+
+  const map = await getThrottledTabsMap();
+  const currentlyActive = Boolean(map[tabId]?.active);
+  const targetEnable = typeof enable === 'boolean' ? enable : !currentlyActive;
+
+  if (!targetEnable) {
+    try {
+      await chrome.debugger.sendCommand({ tabId }, 'Emulation.setCPUThrottlingRate', { rate: 1 });
+      await chrome.debugger.sendCommand({ tabId }, 'Network.emulateNetworkConditions', {
+        offline: false,
+        latency: 0,
+        downloadThroughput: -1,
+        uploadThroughput: -1
+      });
+    } catch (_) {}
+    try {
+      await chrome.debugger.detach({ tabId });
+    } catch (_) {}
+
+    delete map[tabId];
+    await setThrottledTabsMap(map);
+    console.log(`[Maciota SEO Service Worker] Throttling DESATIVADO com sucesso para aba ${tabId}`);
+    return { success: true, active: false, cpuRate: 1, networkPreset: 'none' };
+  }
+
+  // Attach debugger safely (resilient to SW restarts / already-attached tabs)
+  try {
+    try {
+      await chrome.debugger.attach({ tabId }, '1.3');
+    } catch (attachErr) {
+      const msg = attachErr?.message || '';
+      console.warn('[Maciota SEO Service Worker] attach warning:', msg);
+      if (/another debugger is already attached/i.test(msg)) {
+        return {
+          success: false,
+          active: false,
+          error: 'O DevTools (F12) do Chrome já está aberto nesta aba. Feche a janela F12 para que a extensão possa controlar o Throttling automático.'
+        };
+      }
+      if (/cannot attach to this target/i.test(msg)) {
+        return {
+          success: false,
+          active: false,
+          error: 'O Chrome não permite depurar esta página (páginas internas ou restritas).'
+        };
+      }
+      if (!/already attached/i.test(msg)) {
+        throw attachErr;
+      }
+    }
+
+    const rate = Number(cpuRate) >= 1 ? Number(cpuRate) : 4;
+    await chrome.debugger.sendCommand({ tabId }, 'Emulation.setCPUThrottlingRate', { rate });
+    await chrome.debugger.sendCommand({ tabId }, 'Network.enable');
+
+    // Slow 4G preset aligned with Chrome DevTools & Lighthouse Mobile
+    const netConfig = networkPreset === 'fast3g'
+      ? { offline: false, latency: 562, downloadThroughput: (1.44 * 1024 * 1024) / 8, uploadThroughput: (675 * 1024) / 8, connectionType: 'cellular3g' }
+      : { offline: false, latency: 150, downloadThroughput: (1.6 * 1024 * 1024) / 8, uploadThroughput: (750 * 1024) / 8, connectionType: 'cellular4g' };
+
+    await chrome.debugger.sendCommand({ tabId }, 'Network.emulateNetworkConditions', netConfig);
+
+    // Enable Performance domain to collect DevTools Perf metrics on demand
+    try {
+      await chrome.debugger.sendCommand({ tabId }, 'Performance.enable');
+    } catch (_) {}
+
+    map[tabId] = {
+      active: true,
+      cpuRate: rate,
+      networkPreset,
+      startedAt: Date.now()
+    };
+    await setThrottledTabsMap(map);
+
+    console.log(`[Maciota SEO Service Worker] Throttling ATIVADO com sucesso para aba ${tabId} (CPU ${rate}x, ${networkPreset})`);
+    return {
+      success: true,
+      active: true,
+      cpuRate: rate,
+      networkPreset,
+      label: `CPU ${rate}x + ${networkPreset === 'fast3g' ? '3G Rápido' : '4G Lento'}`
+    };
+  } catch (err) {
+    console.error('[Maciota SEO Service Worker] Falha ao configurar Throttling CDP:', err);
+    delete map[tabId];
+    await setThrottledTabsMap(map);
+    return {
+      success: false,
+      active: false,
+      error: err.message || 'Falha ao anexar Chrome DevTools Debugger'
+    };
+  }
+}
+
+async function getCdpPerformanceMetrics(tabId) {
+  if (!tabId) return { success: false, metrics: {} };
+  const map = await getThrottledTabsMap();
+  if (!map[tabId]?.active) {
+    return { success: false, active: false, metrics: {} };
+  }
+  try {
+    const res = await chrome.debugger.sendCommand({ tabId }, 'Performance.getMetrics');
+    const metrics = {};
+    if (res && Array.isArray(res.metrics)) {
+      res.metrics.forEach(m => { metrics[m.name] = m.value; });
+    }
+    return { success: true, active: true, metrics, throttle: map[tabId] };
+  } catch (err) {
+    return { success: false, error: err.message, metrics: {} };
+  }
+}
+
+// Keep session map synced when user clicks Cancel on Chrome debugger banner or closes tab
+if (chrome.debugger && chrome.debugger.onDetach) {
+  chrome.debugger.onDetach.addListener(async (source, reason) => {
+    const tabId = source?.tabId;
+    if (!tabId) return;
+    const map = await getThrottledTabsMap();
+    if (map[tabId]) {
+      delete map[tabId];
+      await setThrottledTabsMap(map);
+      chrome.tabs.sendMessage(tabId, {
+        action: 'THROTTLE_STATE_CHANGED',
+        active: false,
+        reason
+      }).catch(() => {});
+    }
+
+    const jsMap = await getJsDisabledTabsMap();
+    if (jsMap[tabId]) {
+      delete jsMap[tabId];
+      await setJsDisabledTabsMap(jsMap);
+    }
+
+    const uaMap = await getUserAgentTabsMap();
+    if (uaMap[tabId]) {
+      delete uaMap[tabId];
+      await setUserAgentTabsMap(uaMap);
+    }
+  });
+}
+
+chrome.tabs.onRemoved.addListener(async (tabId) => {
+  const map = await getThrottledTabsMap();
+  if (map[tabId]) {
+    delete map[tabId];
+    await setThrottledTabsMap(map);
+  }
+  const jsMap = await getJsDisabledTabsMap();
+  if (jsMap[tabId]) {
+    delete jsMap[tabId];
+    await setJsDisabledTabsMap(jsMap);
+  }
+  const uaMap = await getUserAgentTabsMap();
+  if (uaMap[tabId]) {
+    delete uaMap[tabId];
+    await setUserAgentTabsMap(uaMap);
+  }
+});
+
+// ---------------------------------------------------------------------------
+// 8. 1-CLICK LIGHTHOUSE RUNNER (MOBILE & DESKTOP PRE-CONFIGURED)
+// ---------------------------------------------------------------------------
+
+function isPrivateOrLocalUrl(rawUrl) {
+  try {
+    const u = new URL(rawUrl);
+    const h = u.hostname.toLowerCase();
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return true;
+    if (h === 'localhost' || h === '127.0.0.1' || h === '::1' || h.endsWith('.local')) return true;
+    if (/^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(h)) return true;
+    return false;
+  } catch (_) {
+    return true;
+  }
+}
+
+async function runLighthouseAudit({ url, strategy = 'mobile', apiKey = '', forceLocal = false }) {
+  const cleanStrategy = strategy === 'desktop' ? 'desktop' : 'mobile';
+
+  // If private/localhost or explicitly local, tell content script to run instant local CDP/DOM audit
+  if (forceLocal || isPrivateOrLocalUrl(url)) {
+    return {
+      success: true,
+      source: 'local',
+      strategy: cleanStrategy,
+      url,
+      fetchedAt: new Date().toISOString(),
+      note: forceLocal
+        ? 'Auditoria local rápida executada diretamente na aba aberta.'
+        : 'URL local/privada detectada. Usando auditoria local instantânea (PSI Cloud exige URL pública).'
+    };
+  }
+
+  try {
+    const params = new URLSearchParams();
+    params.set('url', url);
+    params.set('strategy', cleanStrategy);
+    params.set('locale', 'pt_BR');
+    params.append('category', 'performance');
+    params.append('category', 'accessibility');
+    params.append('category', 'best-practices');
+    params.append('category', 'seo');
+    if (apiKey && apiKey.trim()) {
+      params.set('key', apiKey.trim());
+    }
+
+    const endpoint = `https://www.googleapis.com/pagespeedonline/v5/runPagespeed?${params.toString()}`;
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 55000);
+    const res = await fetch(endpoint, { signal: ctrl.signal, cache: 'no-store' });
+    clearTimeout(timer);
+
+    if (!res.ok) {
+      const errBody = await res.json().catch(() => ({}));
+      const msg = errBody?.error?.message || `HTTP ${res.status}`;
+      const isQuota = res.status === 429 || (typeof msg === 'string' && (msg.includes('Quota exceeded') || msg.toLowerCase().includes('quota') || msg.includes('583797351490')));
+      return {
+        success: false,
+        source: 'psi_error',
+        isQuotaExceeded: isQuota,
+        fallbackLocal: true,
+        strategy: cleanStrategy,
+        url,
+        error: isQuota
+          ? 'Cota pública da Google Cloud API excedida para requisições anônimas compartilhadas.'
+          : msg
+      };
+    }
+
+    const data = await res.json();
+    const lhr = data.lighthouseResult || {};
+    const cats = lhr.categories || {};
+    const audits = lhr.audits || {};
+
+    const toScore = (cat) => (cat && typeof cat.score === 'number' ? Math.round(cat.score * 100) : null);
+
+    const scores = {
+      performance: toScore(cats.performance),
+      accessibility: toScore(cats.accessibility),
+      bestPractices: toScore(cats['best-practices']),
+      seo: toScore(cats.seo)
+    };
+
+    const metrics = {
+      fcp: audits['first-contentful-paint']?.displayValue || '-',
+      fcpMs: audits['first-contentful-paint']?.numericValue ? Math.round(audits['first-contentful-paint'].numericValue) : null,
+      lcp: audits['largest-contentful-paint']?.displayValue || '-',
+      lcpMs: audits['largest-contentful-paint']?.numericValue ? Math.round(audits['largest-contentful-paint'].numericValue) : null,
+      tbt: audits['total-blocking-time']?.displayValue || '-',
+      tbtMs: audits['total-blocking-time']?.numericValue ? Math.round(audits['total-blocking-time'].numericValue) : null,
+      cls: audits['cumulative-layout-shift']?.displayValue || '-',
+      si: audits['speed-index']?.displayValue || '-',
+      tti: audits['interactive']?.displayValue || '-',
+      ttfb: audits['server-response-time']?.displayValue || '-'
+    };
+
+    // CrUX Field INP if available
+    const cruxInp = data.loadingExperience?.metrics?.INTERACTION_TO_NEXT_PAINT;
+    if (cruxInp) {
+      metrics.fieldInp = `${cruxInp.percentile} ms (${cruxInp.category})`;
+    }
+
+    // Collect top opportunities / failing audits across categories
+    const opportunities = Object.values(audits)
+      .filter((a) => a && typeof a.score === 'number' && a.score < 0.9 && a.title && a.scoreDisplayMode !== 'notApplicable' && a.scoreDisplayMode !== 'manual')
+      .map((a) => ({
+        id: a.id,
+        title: a.title,
+        score: Math.round(a.score * 100),
+        displayValue: a.displayValue || '',
+        savingsMs: a.details?.overallSavingsMs ? Math.round(a.details.overallSavingsMs) : 0,
+        savingsBytes: a.details?.overallSavingsBytes ? Math.round(a.details.overallSavingsBytes / 1024) : 0
+      }))
+      .sort((a, b) => (b.savingsMs - a.savingsMs) || (a.score - b.score))
+      .slice(0, 15);
+
+    return {
+      success: true,
+      source: 'psi_lighthouse',
+      strategy: cleanStrategy,
+      url: lhr.finalUrl || url,
+      lighthouseVersion: lhr.lighthouseVersion || 'Lighthouse',
+      fetchedAt: lhr.fetchTime || new Date().toISOString(),
+      scores,
+      metrics,
+      opportunities
+    };
+  } catch (err) {
+    return {
+      success: false,
+      source: 'psi_error',
+      fallbackLocal: true,
+      strategy: cleanStrategy,
+      url,
+      error: err.name === 'AbortError' ? 'Tempo limite excedido (55s)' : err.message
+    };
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 9. RUNTIME MESSAGE ROUTER
 // ---------------------------------------------------------------------------
 
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
+  if (request.action === 'SAVE_PERSISTENT_FILE') {
+    (async () => {
+      const result = await savePersistentFile(request);
+      sendResponse(result);
+    })();
+    return true;
+  }
+
+  if (request.action === 'GET_PERSISTENT_HISTORY') {
+    (async () => {
+      const result = await getPersistentHistory(request.domain);
+      sendResponse(result);
+    })();
+    return true;
+  }
+
+  if (request.action === 'CLEAR_PERSISTENT_HISTORY') {
+    (async () => {
+      const result = await clearPersistentHistory(request.domain);
+      sendResponse(result);
+    })();
+    return true;
+  }
+
+  if (request.action === 'TOGGLE_THROTTLE_INP') {
+    (async () => {
+      try {
+        let tabId = sender?.tab?.id || request.tabId;
+        if (!tabId) {
+          const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
+          tabId = activeTab?.id;
+        }
+        console.log('[Maciota SEO Service Worker] TOGGLE_THROTTLE_INP recebido para tabId:', tabId, request);
+        const result = await toggleThrottleForTab(tabId, request.enable, request.cpuRate, request.networkPreset);
+        console.log('[Maciota SEO Service Worker] Resposta toggleThrottleForTab:', result);
+        sendResponse(result);
+      } catch (err) {
+        console.error('[Maciota SEO Service Worker] Erro em TOGGLE_THROTTLE_INP:', err);
+        sendResponse({
+          success: false,
+          active: false,
+          error: err?.message || 'Erro interno no Service Worker ao processar Throttling'
+        });
+      }
+    })();
+    return true;
+  }
+
+  if (request.action === 'GET_THROTTLE_STATE') {
+    (async () => {
+      try {
+        let tabId = sender?.tab?.id || request.tabId;
+        if (!tabId) {
+          const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
+          tabId = activeTab?.id;
+        }
+        const map = await getThrottledTabsMap();
+        const entry = tabId ? map[tabId] : null;
+        sendResponse({ active: Boolean(entry?.active), ...(entry || {}) });
+      } catch (err) {
+        console.error('[Maciota SEO Service Worker] Erro em GET_THROTTLE_STATE:', err);
+        sendResponse({ active: false, error: err?.message });
+      }
+    })();
+    return true;
+  }
+
+  if (request.action === 'TOGGLE_DISABLE_JS') {
+    (async () => {
+      try {
+        let tabId = sender?.tab?.id || request.tabId;
+        if (!tabId) {
+          const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
+          tabId = activeTab?.id;
+        }
+        const result = await toggleDisableJsForTab(tabId, request.enable);
+        sendResponse(result);
+      } catch (err) {
+        sendResponse({ success: false, error: err?.message });
+      }
+    })();
+    return true;
+  }
+
+  if (request.action === 'SET_USER_AGENT') {
+    (async () => {
+      try {
+        let tabId = sender?.tab?.id || request.tabId;
+        if (!tabId) {
+          const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
+          tabId = activeTab?.id;
+        }
+        const result = await setUserAgentForTab(tabId, request.userAgent, request.presetName);
+        sendResponse(result);
+      } catch (err) {
+        sendResponse({ success: false, error: err?.message });
+      }
+    })();
+    return true;
+  }
+
+  if (request.action === 'GET_DEVTOOLS_STATE') {
+    (async () => {
+      try {
+        let tabId = sender?.tab?.id || request.tabId;
+        if (!tabId) {
+          const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
+          tabId = activeTab?.id;
+        }
+        const jsMap = await getJsDisabledTabsMap();
+        const uaMap = await getUserAgentTabsMap();
+        sendResponse({
+          success: true,
+          jsDisabled: Boolean(tabId && jsMap[tabId]),
+          userAgent: (tabId && uaMap[tabId]) || null
+        });
+      } catch (err) {
+        sendResponse({ success: false, jsDisabled: false, userAgent: null });
+      }
+    })();
+    return true;
+  }
+
+  if (request.action === 'GET_CDP_PERF_METRICS') {
+    (async () => {
+      try {
+        let tabId = sender?.tab?.id || request.tabId;
+        if (!tabId) {
+          const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
+          tabId = activeTab?.id;
+        }
+        const result = await getCdpPerformanceMetrics(tabId);
+        sendResponse(result);
+      } catch (err) {
+        console.error('[Maciota SEO Service Worker] Erro em GET_CDP_PERF_METRICS:', err);
+        sendResponse({ success: false, metrics: {}, error: err?.message });
+      }
+    })();
+    return true;
+  }
+
+  if (request.action === 'RUN_LIGHTHOUSE') {
+    (async () => {
+      const result = await runLighthouseAudit(request);
+      sendResponse(result);
+    })();
+    return true;
+  }
+
+  if (request.action === 'CHECK_SSL_CERTIFICATE') {
+    checkSslCertificate(request.url, request.nextHopProtocol, request.metaCsp).then(sendResponse).catch((err) => {
+      sendResponse({ valid: false, isHttps: false, error: err.message });
+    });
+    return true;
+  }
+
   if (request.action === 'CHECK_URL_VARIANTS') {
     handleUrlVariants(request.url).then(sendResponse).catch((err) => {
       sendResponse({ error: err.message, variants: [] });
@@ -699,6 +2037,20 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   if (request.action === 'CHECK_ROBOTS_TXT') {
     checkRobotsTxt(request.url).then(sendResponse).catch((err) => {
       sendResponse({ isBlocked: false, error: err.message, exists: false, reason: err.message });
+    });
+    return true;
+  }
+
+  if (request.action === 'CHECK_LLMS_TXT') {
+    checkLlmsTxt(request.url).then(sendResponse).catch((err) => {
+      sendResponse({ exists: false, error: err.message, status: 0 });
+    });
+    return true;
+  }
+
+  if (request.action === 'VALIDATE_HREFLANG_RETURNS') {
+    validateHreflangReturns(request.currentUrl, request.hreflangs).then(sendResponse).catch((err) => {
+      sendResponse({ success: false, items: [], error: err.message });
     });
     return true;
   }

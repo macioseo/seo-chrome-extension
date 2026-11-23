@@ -1,16 +1,24 @@
 {
   "manifest_version": 3,
   "name": "Maciota Technical SEO",
-  "version": "2.4.0",
-  "description": "Legendas de SEO ultra-leves e em tempo real. Metatags, Core Web Vitals, Alertas Google, Apps Rápidos (GSC/GA4/SFrog), Headings, Links Semânticos e Sitemaps. By José SEO Ayres.",
+  "version": "2.6.7",
+  "description": "Auditoria técnica de SEO e Core Web Vitals em tempo real. Metatags, performance, tags LGPD e diagnósticos para especialistas.",
   "permissions": [
     "storage",
     "activeTab",
-    "alarms"
+    "alarms",
+    "downloads",
+    "debugger",
+    "tabs"
   ],
   "host_permissions": [
     "https://*/*",
-    "http://*/*"
+    "http://*/*",
+    "http://localhost/*",
+    "https://localhost/*",
+    "http://127.0.0.1/*",
+    "https://127.0.0.1/*",
+    "file:///*"
   ],
   "action": {
     "default_popup": "popup.html",
@@ -27,8 +35,18 @@
   },
   "content_scripts": [
     {
-      "matches": ["https://*/*", "http://*/*"],
-      "js": ["content.js"],
+      "matches": [
+        "https://*/*",
+        "http://*/*",
+        "http://localhost/*",
+        "https://localhost/*",
+        "http://127.0.0.1/*",
+        "https://127.0.0.1/*",
+        "file:///*"
+      ],
+      "js": [
+        "content.js"
+      ],
       "run_at": "document_idle"
     }
   ],
@@ -37,7 +55,15 @@
       "resources": [
         "modules/*"
       ],
-      "matches": ["https://*/*", "http://*/*"]
+      "matches": [
+        "https://*/*",
+        "http://*/*",
+        "http://localhost/*",
+        "https://localhost/*",
+        "http://127.0.0.1/*",
+        "https://127.0.0.1/*",
+        "file:///*"
+      ]
     }
   ],
   "commands": {

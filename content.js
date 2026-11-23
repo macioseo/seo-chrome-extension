@@ -1,29 +1,46 @@
-// SEO Subtitles v2.4 - Content Script
+
+// Maciota Technical SEO v2.6.7 - Content Script
 // Real-time, ultra-lightweight SEO Subtitle HUD & Full Audit Engine
-// Modularized for minimal permanent memory footprint.
 
 (function () {
   'use strict';
 
-  // Guard: Only run in the top-level window (never in ad iframes or embedded sub-frames)
   if (window.top !== window.self) return;
-  if (!['http:', 'https:'].includes(window.location.protocol)) return;
+  if (!['http:', 'https:', 'file:'].includes(window.location.protocol)) return;
+  if (document.contentType && !document.contentType.includes('html')) return;
+  if (document.documentElement && document.documentElement.nodeName.toLowerCase() !== 'html') return;
 
-  // Prevent multiple injections
   if (window.__SEO_SUBTITLES_INITIALIZED__) return;
   window.__SEO_SUBTITLES_INITIALIZED__ = true;
 
-  // Default User Preferences v2.4
+  try { performance.setResourceTimingBufferSize(1000); } catch (_) {}
+
   const DEFAULT_SETTINGS = {
     visible: true,
+    language: 'auto',
+    measureLiveInp: false,     // Desativado por padrão: mantém a extensão ultra-leve carregando apenas o INP da página
     showAppsBar: false,        // Only loaded/rendered when enabled by user
     isBarUnfolded: false,      // Controlado pela seta de desdobrar (▾ / ▴)
+    csvDelimiter: ',',         // v2.4.9: Delimitador CSV (',' para Excel/Sheets EN/US ou ';' para Excel PT/BR)
+    persistentGlobal: false,   // v2.6.0: Ativa modo persistente para todos os websites por padrão
+    persistentDomains: {},     // v2.6.0: Domínios individuais com modo persistente ativado
+    persistentFolder: 'MaciotaSEO', // v2.6.0: Subpasta em Downloads para auto-save contínuo
+    persistentSamePageFreq: '24h',   // v2.6.4: Regularidade da mesma página ('always', '1h', '6h', '12h', '24h', '7d', 'never')
+    persistentCooldownMin: 2,        // v2.6.4: Intervalo mínimo entre downloads de páginas diferentes em minutos
+    persistentSaveInp: true,   // v2.6.0: Salvar log INP quando houver interações
+    persistentSaveFullAudit: false, // v2.6.0: Salvar auditoria longa linha-a-linha
+    psiApiKey: '',             // v2.6.0: Chave opcional da API PageSpeed Insights / Lighthouse
     position: 'bottom-center', // 'bottom-center', 'bottom-bar', 'top-bar', 'floating-pill'
     fontSize: 'medium',        // 'small', 'medium', 'large'
-    theme: 'cinema',           // 'cinema', 'matrix-dark', 'oled', 'frosted'
-    excludedUrls: ['google.com', 'facebook.com', 'instagram.com', 'linkedin.com', 'twitter.com', 'x.com'],
+    theme: 'system',           // 'cinema', 'matrix-dark', 'oled', 'frosted'
+    excludedUrls: ['google.com', 'facebook.com', 'instagram.com', 'linkedin.com', 'twitter.com', 'x.com', 'youtube.com'],
     chips: {
       status: true,
+      ssl: true,               // v2.4.2: Validação de Certificado SSL / HTTPS
+      doctype: true,           // v2.4.5: Tipo de Documento (HTML5 / W3C Quirks Mode)
+      lang: true,              // v2.4.5: HTML Lang & Hreflang
+      contentType: true,       // v2.4.5: Content-Type / Charset (MIME Type)
+      social: true,            // v2.4.5: OpenGraph & Twitter / X Cards
       ttfb: true,
       vitals: true,
       title: true,
@@ -34,6 +51,9 @@
       headings: true,          // v2.0
       sitemap: true,           // v2.0
       schema: true,
+      breadcrumbs: true,       // v2.6.2: Presença de Breadcrumbs (Schema.org em todas e Frontend em Conteúdo)
+      editorial: true,         // v2.6.2: E-E-A-T em Conteúdo (/blog, /noticias): Autor, Bio, rel=author, Datas
+      tags: true,              // v2.5.0: Tags de Rastreamento & Consentimento LGPD
       htmlSize: true,
       heavyAssets: true,
       variants: true
@@ -42,9 +62,213 @@
 
   let currentSettings = { ...DEFAULT_SETTINGS };
 
-  // SEO State v2.4
-  const state = {
+  let activeThemeSetting = 'system'; // 'system' | 'light' | 'dark'
+
+  function getSystemColorScheme() {
+    return (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light';
+  }
+
+  function getResolvedTheme(setting) {
+    if (setting === 'light' || setting === 'dark') return setting;
+    return getSystemColorScheme();
+  }
+
+  function applyActiveTheme(themeSetting) {
+    activeThemeSetting = themeSetting || 'system';
+    const resolved = getResolvedTheme(activeThemeSetting);
+    if (shadowRoot && shadowRoot.host) {
+      shadowRoot.host.setAttribute('data-theme', resolved);
+    }
+    if (hudContainer) {
+      hudContainer.setAttribute('data-theme', resolved);
+    }
+    if (modalOverlay) {
+      modalOverlay.setAttribute('data-theme', resolved);
+    }
+    const themeSelect = shadowRoot ? shadowRoot.getElementById('maciota-theme-select') : null;
+    if (themeSelect && themeSelect.value !== activeThemeSetting) {
+      themeSelect.value = activeThemeSetting;
+    }
+    const modalThemeSelect = shadowRoot ? shadowRoot.getElementById('select-theme') : null;
+    if (modalThemeSelect && modalThemeSelect.value !== activeThemeSetting) {
+      modalThemeSelect.value = activeThemeSetting;
+    }
+  }
+
+
+  const I18N = {
+    en: {
+      details: 'Details',
+      errors: 'errors',
+      error: 'error',
+      warnings: 'warnings',
+      warning: 'warning',
+      missing: 'Missing',
+      allowed: 'Allowed',
+      blocked: 'Blocked',
+      differs: 'Differs',
+      not_detected: 'Not detected',
+      direct_access: 'Direct (200 OK)',
+      insecure: 'Insecure',
+      valid: 'Valid',
+      invalid: 'Invalid',
+      listed: 'Listed',
+      not_listed: 'Not listed',
+      critical: 'Critical',
+      incomplete: 'Incomplete',
+      nav_findings: 'Findings',
+      nav_group_content: 'Content',
+      nav_meta: 'Metatags',
+      nav_headings: 'Headings & Hierarchy',
+      nav_links: 'Semantic Links',
+      nav_editorial: 'Editorial & E-E-A-T',
+      nav_group_structure: 'Structure',
+      nav_breadcrumbs: 'Breadcrumbs',
+      nav_schemas: 'Schema',
+      nav_sitemap: 'Sitemap XML',
+      nav_variants: 'URL Variants',
+      nav_group_perf: 'Performance',
+      nav_vitals: 'Core Web Vitals',
+      nav_assets: 'Heavy Assets',
+      nav_group_other: 'Other',
+      nav_tags: 'Tags & Privacy/LGPD',
+      nav_tech: 'Technologies (Stack)',
+      nav_diff: 'History & Diff',
+      nav_settings: 'Settings',
+      shortcut_hint: 'Shortcut: <strong>Alt + S</strong>',
+      copy_excel: 'Copy to Excel',
+      export: 'Export',
+      download_csv: 'Download CSV',
+      download_md: 'Download MD',
+      print_pdf: 'Print / PDF',
+      csv_separator: 'CSV Separator',
+      theme_label: 'Theme',
+      theme_system: 'System',
+      theme_dark: 'Dark',
+      theme_light: 'Light',
+      close: 'Close',
+      findings_title: 'Page Findings',
+      zero_findings_title: '0 errors and 0 warnings on this page',
+      zero_findings_desc: 'All audited items comply with technical SEO best practices.',
+      badge_err: '✕ ERROR',
+      badge_warn: '! WARNING',
+      view_card: 'View Card ➔',
+      why_matters: 'Why this matters',
+      buy_coffee: '☕ Buy me a coffee ↗',
+      coffee_title: '☕ Support the creator — Buy me a coffee',
+      lang_label: 'Extension Language',
+      lang_desc: 'Automatically follows your browser language or force preferred language.',
+      lang_auto: 'Auto (Browser: {detected})',
+      lang_en: 'English (Primary)',
+      lang_pt: 'Português (Brasil)'
+    },
+    'pt-BR': {
+      details: 'Detalhes',
+      errors: 'erros',
+      error: 'erro',
+      warnings: 'alertas',
+      warning: 'alerta',
+      missing: 'Ausente',
+      allowed: 'Liberado',
+      blocked: 'Bloqueado',
+      differs: 'Diverge',
+      not_detected: 'Não detectada',
+      direct_access: 'Acesso Direto (200 OK)',
+      insecure: 'Inseguro',
+      valid: 'Válido',
+      invalid: 'Inválido',
+      listed: 'Listada',
+      not_listed: 'Não listada',
+      critical: 'Crítico',
+      incomplete: 'Incompleto',
+      nav_findings: 'Achados',
+      nav_group_content: 'Conteúdo',
+      nav_meta: 'Metatags',
+      nav_headings: 'Headings & Hierarquia',
+      nav_links: 'Links Semânticos',
+      nav_editorial: 'Editorial & E-E-A-T',
+      nav_group_structure: 'Estrutura',
+      nav_breadcrumbs: 'Breadcrumbs',
+      nav_schemas: 'Schema',
+      nav_sitemap: 'Sitemap XML',
+      nav_variants: 'Variantes de URL',
+      nav_group_perf: 'Performance',
+      nav_vitals: 'Core Web Vitals',
+      nav_assets: 'Assets Pesados',
+      nav_group_other: 'Outras',
+      nav_tags: 'Tags & LGPD',
+      nav_tech: 'Tecnologias (Stack)',
+      nav_diff: 'Histórico & Diff',
+      nav_settings: 'Configurações',
+      shortcut_hint: 'Atalho: <strong>Alt + S</strong>',
+      copy_excel: 'Copiar para Excel',
+      export: 'Exportar',
+      download_csv: 'Baixar CSV',
+      download_md: 'Baixar MD',
+      print_pdf: 'Imprimir / PDF',
+      csv_separator: 'Separador CSV',
+      theme_label: 'Tema',
+      theme_system: 'Sistema',
+      theme_dark: 'Escuro',
+      theme_light: 'Claro',
+      close: 'Fechar',
+      findings_title: 'Achados na Página',
+      zero_findings_title: '0 erros e 0 alertas nesta página',
+      zero_findings_desc: 'Todos os pontos auditados estão em conformidade com as boas práticas.',
+      badge_err: '✕ ERRO',
+      badge_warn: '! ALERTA',
+      view_card: 'Ver Card ➔',
+      why_matters: 'Por que isso importa',
+      buy_coffee: '☕ Pague-me um café ↗',
+      coffee_title: '☕ Apoie o criador — Pague-me um café',
+      lang_label: 'Idioma da Extensão',
+      lang_desc: 'Segue automaticamente o navegador ou define o idioma preferido.',
+      lang_auto: 'Auto (Navegador: {detected})',
+      lang_en: 'English (Principal)',
+      lang_pt: 'Português (Brasil)'
+    }
+  };
+
+  function getActiveLanguage() {
+    const pref = currentSettings.language || 'auto';
+    if (pref === 'pt' || pref === 'pt-BR') return 'pt-BR';
+    if (pref === 'en') return 'en';
+    const nav = (navigator.language || navigator.userLanguage || 'en').toLowerCase();
+    return nav.startsWith('pt') ? 'pt-BR' : 'en';
+  }
+
+  function t(key, fallback = '') {
+    const lang = getActiveLanguage();
+    const dict = I18N[lang] || I18N['en'];
+    return (dict && dict[key]) || fallback || key;
+  }
+
+  function saveMaciotaTheme(newTheme) {
+    activeThemeSetting = newTheme;
+    currentSettings.theme = newTheme;
+    applyActiveTheme(newTheme);
+    try {
+      const storageArea = chrome.storage.sync || chrome.storage.local;
+      storageArea.set({ 'maciota.theme': newTheme });
+    } catch (_) {}
+  }
+
+  if (window.matchMedia) {
+    try {
+      window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
+        if (activeThemeSetting === 'system') {
+          applyActiveTheme('system');
+        }
+      });
+    } catch (_) {}
+  }
+
+const state = {
     url: window.location.href,
+    throttleActive: false,
+    throttleCpuRate: 1,
+    throttleNetworkPreset: 'none',
+    lastLoafScript: '',
     status: 200,
     hasRedirect: false,
     redirectCount: 0,
@@ -63,6 +287,43 @@
     robots: '',
     robotsStatus: 'good',
     charset: '',
+    doctype: {
+      declared: true,
+      name: 'html',
+      type: 'HTML5',
+      status: 'good',
+      label: 'HTML5',
+      summary: '<!DOCTYPE html>'
+    },
+    lang: {
+      code: '',
+      hasLang: false,
+      status: 'good',
+      label: '',
+      hreflangs: [],
+      hreflangCount: 0,
+      summary: ''
+    },
+    contentType: {
+      charset: 'UTF-8',
+      mimeType: 'text/html',
+      httpEquivContent: '',
+      isUtf8: true,
+      status: 'good',
+      label: 'UTF-8',
+      summary: 'text/html; charset=UTF-8'
+    },
+    social: {
+      hasOg: false,
+      ogCount: 0,
+      ogTags: {},
+      hasTwitter: false,
+      twitterCount: 0,
+      twitterTags: {},
+      status: 'good',
+      label: '',
+      summary: ''
+    },
     h1List: [],
     h1Status: 'good',
     schemas: [],
@@ -87,7 +348,6 @@
     },
     variants: [],
     variantsLoading: true,
-    // Robots.txt v2.2
     robotsTxt: {
       loading: true,
       isBlocked: false,
@@ -98,28 +358,159 @@
       reason: 'Verificando robots.txt...',
       robotsUrl: ''
     },
-    // v2.0 Features
     googleAlerts: {
       incidentState: null,
       feedState: null
     },
     headingsAnalysis: null,
     linksAnalysis: null,
+    tagsAnalysis: null,
+    tagsQuick: null,
     sitemapResult: null,
     sitemapLoading: true,
     iframesCount: 0,
     iframesList: [],
+    editorial: {
+      isContentPage: false,
+      hasAuthor: false,
+      authorName: '',
+      hasAuthorLink: false,
+      authorHref: '',
+      hasRelAuthor: false,
+      hasDate: false,
+      dateDisplay: '',
+      datePublished: '',
+      dateModified: '',
+      dateType: 'nenhuma',
+      authorElementDesc: '',
+      dateElementDesc: '',
+      status: 'neutral',
+      label: 'N/A',
+      summary: 'Página institucional / Não editorial'
+    },
+    breadcrumbs: {
+      hasSchema: false,
+      schemaItems: [],
+      schemaCount: 0,
+      schemaHierarchy: '',
+      hasFrontend: false,
+      frontendItems: [],
+      frontendCount: 0,
+      frontendHierarchy: '',
+      frontendElementDesc: '',
+      status: 'neutral',
+      label: 'Ausente',
+      summary: '',
+      isContentPage: false
+    },
+    ssl: {
+      loading: true,
+      valid: true,
+      isHttps: window.location.protocol === 'https:',
+      status: 'loading',
+      statusText: 'Validando SSL...',
+      tlsVersion: null,
+      tlsGrade: 'unknown',
+      tlsStatusText: 'Verificando TLS...',
+      tlsRecommendation: '',
+      tlsProtocol: '',
+      tlsCipher: null,
+      issuer: null,
+      expiresAt: null,
+      daysRemaining: null,
+      validFrom: null,
+      hsts: false,
+      hstsHeader: null,
+      mixedContentCount: 0,
+      mixedContentItems: [],
+      reason: 'Validando certificado...',
+      securityHeaders: null
+    },
+    networkPerf: {
+      compression: null,
+      caching: null,
+      lastModified: null
+    },
+    domDiagnostics: {
+      totalElements: 0,
+      maxDepth: 0,
+      deepestSelector: '',
+      maxChildren: 0,
+      maxChildrenTag: '',
+      status: 'good',
+      recommendation: ''
+    },
+    cssDiagnostics: {
+      rulesCount: 0,
+      sheetsCount: 0,
+      inlineStylesCount: 0,
+      importCount: 0,
+      importRules: [],
+      importantCount: 0,
+      importantSelectors: [],
+      status: 'good',
+      recommendation: ''
+    },
+    webfontsDiagnostics: {
+      totalCount: 0,
+      totalBytes: 0,
+      totalFormatted: '0 KB',
+      woff2Count: 0,
+      woffCount: 0,
+      ttfCount: 0,
+      otfCount: 0,
+      otherCount: 0,
+      items: [],
+      status: 'good',
+      recommendation: ''
+    },
+    renderBlockingDiagnostics: {
+      blockingCssCount: 0,
+      blockingCss: [],
+      blockingJsCount: 0,
+      blockingJs: [],
+      cascadeIssuesCount: 0,
+      cascadeIssues: [],
+      totalBlockingFormatted: '0 KB',
+      coverageItems: [],
+      status: 'good',
+      recommendation: ''
+    },
+    lazyloadAboveFold: {
+      aboveFoldImagesCount: 0,
+      lazyAboveFoldCount: 0,
+      aboveFoldImages: [],
+      lazyAboveFoldImages: [],
+      lcpPreloadDetected: false,
+      preloadHref: '',
+      status: 'good',
+      recommendation: ''
+    },
+    imageDimensions: {
+      totalImages: 0,
+      missingDimensionsCount: 0,
+      oversizedCount: 0,
+      issues: [],
+      status: 'good',
+      recommendation: ''
+    },
+    isCssDisabled: false,
+    isJsDisabled: false,
+    isHeadingsHighlighted: false,
+    isLinksHighlighted: false,
+    llmsTxt: null,
+    hreflangValidation: null,
+    diffAnalysis: null,
     isModalOpen: false,
     isMinimized: false
   };
 
-  // Shadow DOM Root
   let hostElement = null;
   let shadowRoot = null;
   let hudContainer = null;
   let modalOverlay = null;
+  let activeModalTabId = 'tab-meta';
 
-  // Safe Extension Context Guard & Memory Leak Terminator
   function isContextValid() {
     try {
       const valid = typeof chrome !== 'undefined' && Boolean(chrome.runtime && chrome.runtime.id);
@@ -135,7 +526,6 @@
     }
   }
 
-  // Deep DOM & Shadow DOM piercing tree walker
   function deepQuerySelectorAll(selector, root = document) {
     const results = [];
     function walk(node) {
@@ -165,7 +555,6 @@
     return results;
   }
 
-  // Module loaders
   const getModuleUrl = (filename) => {
     if (!isContextValid()) return '';
     try {
@@ -176,12 +565,15 @@
   };
 
   function isCurrentUrlExcluded() {
-    const host = window.location.hostname.toLowerCase();
+    const host = window.location.hostname ? window.location.hostname.toLowerCase() : '';
+    if (!host) return false;
     const list = currentSettings.excludedUrls || [];
     return list.some((pattern) => {
-      const p = pattern.trim().toLowerCase();
+      let p = String(pattern || '').trim().toLowerCase();
       if (!p) return false;
-      return host === p || host.endsWith('.' + p) || host.includes(p);
+      p = p.replace(/^https?:\/\//i, '').replace(/\/.*$/, '').trim();
+      if (!p) return false;
+      return host === p || host.endsWith('.' + p) || p.endsWith('.' + host) || (p.length > 3 && host.includes(p));
     });
   }
 
@@ -197,13 +589,100 @@
     }
   }
 
-  // ---------------------------------------------------------------------------
-  // 1. DATA EXTRACTION ENGINES (CORE ULTRA-LEVE)
-  // ---------------------------------------------------------------------------
+  function quickScanTags() {
+    let count = 0;
+    let hasIssue = false;
+    try {
+      const entries = performance.getEntriesByType('resource');
+      const tagsSeen = new Set();
+      let hasMarketing = false;
+
+      entries.forEach((e) => {
+        const url = e.name || '';
+        if (
+          url.includes('google-analytics.com/g/collect') ||
+          url.includes('analytics.google.com/g/collect') ||
+          url.includes('analytics.google.com/g/s/collect') ||
+          url.includes('/g/collect') ||
+          url.includes('/g/s/collect')
+        ) {
+          tagsSeen.add('ga4');
+          if (url.includes('gcs=G111') || !url.includes('gcs=')) {
+            hasIssue = true;
+          }
+        } else if (url.includes('google-analytics.com/j/collect') || (url.includes('google-analytics.com/collect') && url.includes('tid=UA-'))) {
+          tagsSeen.add('ua_legacy');
+        } else if (url.includes('googletagmanager.com/gtm.js') || url.includes('/gtm.js?')) {
+          tagsSeen.add('gtm');
+        } else if (url.includes('facebook.com/tr') || url.includes('fbevents.js')) {
+          tagsSeen.add('meta');
+          hasMarketing = true;
+          hasIssue = true;
+        } else if (url.includes('analytics.tiktok.com')) {
+          tagsSeen.add('tiktok');
+          hasMarketing = true;
+          hasIssue = true;
+        } else if (url.includes('clarity.ms')) {
+          tagsSeen.add('clarity');
+        } else if (url.includes('hotjar.com')) {
+          tagsSeen.add('hotjar');
+        } else if (
+          url.includes('googleadservices.com/pagead') ||
+          url.includes('/pagead/1p-user-list') ||
+          url.includes('/rmkt/collect') ||
+          url.includes('google.com/ccm/collect') ||
+          url.includes('doubleclick.net/ccm/s/collect') ||
+          url.includes('viewthroughconversion')
+        ) {
+          tagsSeen.add('gads');
+          hasMarketing = true;
+          hasIssue = true;
+        } else if (url.includes('px.ads.linkedin.com') || url.includes('snap.licdn.com')) {
+          tagsSeen.add('linkedin');
+          hasMarketing = true;
+          hasIssue = true;
+        } else if (url.includes('merchant-center-analytics.goog/mc/collect')) {
+          tagsSeen.add('gmc');
+        } else if (url.includes('/api/collect') || url.includes('/api/event/collect')) {
+          tagsSeen.add('shopify_collect');
+        } else if (url.includes('collector.vcr.dell.com')) {
+          tagsSeen.add('dell_vcr');
+        }
+      });
+
+      const rawCookies = document.cookie || '';
+      if (
+        rawCookies.includes('_fbp=') ||
+        rawCookies.includes('_gcl_au=') ||
+        rawCookies.includes('_ttp=') ||
+        rawCookies.includes('_tt_enable_cookie=')
+      ) {
+        hasIssue = true;
+      }
+
+      if (hasMarketing) {
+        const hasCmpEl = document.querySelector('adopt-controller, #adopt-banner, .adopt-banner, [id*="adopt"], [class*="adopt"], script[src*="goadopt.io"], script[src*="vcr.dell.com"], #onetrust-banner-sdk, #CybotCookiebotDialog');
+        if (hasCmpEl) {
+          hasIssue = true;
+        } else {
+          const hasAcceptBtn = Array.from(document.querySelectorAll('button, a[role="button"]')).some(b => {
+            const t = (b.textContent || '').trim().toLowerCase();
+            return (t.includes('aceitar') || t.includes('accept') || t.includes('concordar')) && b.offsetHeight > 10;
+          });
+          if (hasAcceptBtn) hasIssue = true;
+        }
+      }
+
+      count = tagsSeen.size;
+      state.tagsQuick = { count, hasIssue };
+      return state.tagsQuick;
+    } catch (_) {
+      return { count: 0, hasIssue: false };
+    }
+  }
 
   function analyzeMetatags() {
     analyzeNavigationRedirects();
-    // Title
     state.title = document.title ? document.title.trim() : '';
     state.titleLength = state.title.length;
     if (state.titleLength === 0) {
@@ -214,9 +693,8 @@
       state.titleStatus = 'good';
     }
 
-    // Description
-    const descMeta = document.querySelector('meta[name="description" i]') || 
-                     document.querySelector('meta[property="og:description" i]');
+    const descMeta = document.querySelector('meta[name="description" i]') ||
+      document.querySelector('meta[property="og:description" i]');
     state.description = descMeta ? (descMeta.getAttribute('content') || '').trim() : '';
     state.descriptionLength = state.description.length;
     if (state.descriptionLength === 0) {
@@ -227,7 +705,6 @@
       state.descriptionStatus = 'good';
     }
 
-    // Canonical
     const canonicalLink = document.querySelector('link[rel="canonical" i]');
     state.canonical = canonicalLink ? (canonicalLink.getAttribute('href') || '').trim() : '';
     if (!state.canonical) {
@@ -249,23 +726,19 @@
       }
     }
 
-    // Viewport
     const vpMeta = document.querySelector('meta[name="viewport" i]');
     state.viewport = vpMeta ? (vpMeta.getAttribute('content') || '').trim() : '';
     state.viewportStatus = state.viewport.includes('width=device-width') ? 'good' : 'warn';
 
-    // Meta Robots
-    const robotsMeta = document.querySelector('meta[name="robots" i]') || 
-                       document.querySelector('meta[name="googlebot" i]');
+    const robotsMeta = document.querySelector('meta[name="robots" i]') ||
+      document.querySelector('meta[name="googlebot" i]');
     state.robots = robotsMeta ? (robotsMeta.getAttribute('content') || '').trim() : 'index, follow (default)';
     const isNoIndex = state.robots.toLowerCase().includes('noindex');
     state.robotsStatus = isNoIndex ? 'danger' : 'good';
 
-    // Charset
-    state.charset = document.characterSet || 
-                    document.querySelector('meta[charset]')?.getAttribute('charset') || 'UTF-8';
+    state.charset = document.characterSet ||
+      document.querySelector('meta[charset]')?.getAttribute('charset') || 'UTF-8';
 
-    // Fast H1 count (pierces Shadow DOM and Web Components)
     const h1Elements = deepQuerySelectorAll('h1');
     state.h1List = h1Elements.map(el => (el.textContent || '').trim().replace(/\s+/g, ' ')).filter(Boolean);
     if (state.h1List.length === 0) {
@@ -275,13 +748,208 @@
     } else {
       state.h1Status = 'good';
     }
+
+    analyzeDoctype();
+    analyzeLangAndHreflang();
+    analyzeContentType();
+    analyzeSocialCards();
+  }
+
+  function analyzeDoctype() {
+    const dt = document.doctype;
+    if (!dt) {
+      state.doctype = {
+        declared: false,
+        name: '',
+        publicId: '',
+        systemId: '',
+        type: 'Quirks Mode / Ausente',
+        status: 'danger',
+        label: 'Ausente',
+        summary: 'Documento em Quirks Mode (sem declaração <!DOCTYPE html>)'
+      };
+      return;
+    }
+    const name = (dt.name || '').toLowerCase();
+    const publicId = dt.publicId || '';
+    const systemId = dt.systemId || '';
+    const isHtml5 = name === 'html' && !publicId && !systemId;
+
+    let type = 'HTML5';
+    let status = 'good';
+    let label = 'HTML5';
+
+    if (isHtml5) {
+      type = 'HTML5 (Standard)';
+      status = 'good';
+      label = 'HTML5';
+    } else if (publicId.includes('XHTML 1.0') || publicId.includes('XHTML 1.1')) {
+      type = 'XHTML';
+      status = 'warn';
+      label = 'XHTML';
+    } else if (publicId.includes('HTML 4.01') || publicId.includes('HTML 4.0')) {
+      type = 'HTML 4.01 (Legado)';
+      status = 'warn';
+      label = 'HTML 4.01';
+    } else {
+      type = dt.name ? dt.name.toUpperCase() : 'Custom / Legado';
+      status = 'warn';
+      label = dt.name ? dt.name.toUpperCase() : 'Legado';
+    }
+
+    state.doctype = {
+      declared: true,
+      name: dt.name || '',
+      publicId,
+      systemId,
+      type,
+      status,
+      label,
+      summary: `<!DOCTYPE ${dt.name || 'html'}${publicId ? ` PUBLIC "${publicId}"` : ''}${systemId ? ` "${systemId}"` : ''}>`
+    };
+  }
+
+  function analyzeLangAndHreflang() {
+    const htmlEl = document.documentElement;
+    const rawLang = htmlEl ? (htmlEl.getAttribute('lang') || htmlEl.lang || '').trim() : '';
+    const hasLang = Boolean(rawLang);
+
+    const hreflangElements = deepQuerySelectorAll('link[rel~="alternate"][hreflang]');
+    const hreflangs = [];
+    const seenHrefs = new Set();
+    hreflangElements.forEach(el => {
+      const code = (el.getAttribute('hreflang') || '').trim();
+      const href = (el.getAttribute('href') || '').trim();
+      if (code) {
+        const key = `${code.toLowerCase()}::${href}`;
+        if (!seenHrefs.has(key)) {
+          seenHrefs.add(key);
+          hreflangs.push({ code, href });
+        }
+      }
+    });
+
+    const hreflangCount = hreflangs.length;
+    let status = 'good';
+    let label = '';
+
+    if (!hasLang) {
+      status = 'danger';
+      label = '✕ Falta';
+    } else if (hreflangCount > 0) {
+      status = 'good';
+      label = `${rawLang} (${hreflangCount}x href)`;
+    } else {
+      status = 'good';
+      label = `${rawLang} (Sem href)`;
+    }
+
+    state.lang = {
+      code: rawLang,
+      hasLang,
+      status,
+      label,
+      hreflangs,
+      hreflangCount,
+      summary: hasLang
+        ? `HTML lang="${rawLang}" | ${hreflangCount > 0 ? `${hreflangCount} tags hreflang declaradas` : 'Sem tags hreflang'}`
+        : 'Atributo lang ausente na tag <html> (Crítico para SEO e acessibilidade)'
+    };
+  }
+
+  function analyzeContentType() {
+    const charset = document.characterSet ||
+      document.querySelector('meta[charset]')?.getAttribute('charset') ||
+      'UTF-8';
+    const httpEquivMeta = document.querySelector('meta[http-equiv="Content-Type" i]');
+    const httpEquivContent = httpEquivMeta ? (httpEquivMeta.getAttribute('content') || '').trim() : '';
+    const mimeType = document.contentType || 'text/html';
+
+    const isUtf8 = (charset || '').toUpperCase().includes('UTF-8');
+    let status = 'good';
+    let label = charset ? charset.toUpperCase() : 'UTF-8';
+
+    if (isUtf8) {
+      status = 'good';
+      label = 'UTF-8';
+    } else if (charset) {
+      status = 'warn';
+      label = charset.toUpperCase();
+    } else {
+      status = 'danger';
+      label = 'Ausente';
+    }
+
+    state.contentType = {
+      charset: charset || 'Ausente',
+      mimeType,
+      httpEquivContent,
+      isUtf8,
+      status,
+      label,
+      summary: `MIME: ${mimeType} | Charset: ${charset || 'Ausente'}${httpEquivContent ? ` (meta: ${httpEquivContent})` : ''}`
+    };
+  }
+
+  function analyzeSocialCards() {
+    const ogElements = deepQuerySelectorAll('meta[property^="og:" i], meta[name^="og:" i]');
+    const ogTags = {};
+    ogElements.forEach(el => {
+      const prop = (el.getAttribute('property') || el.getAttribute('name') || '').toLowerCase();
+      const content = (el.getAttribute('content') || '').trim();
+      if (prop && content && !ogTags[prop]) {
+        ogTags[prop] = content;
+      }
+    });
+    const ogCount = Object.keys(ogTags).length;
+    const hasOg = ogCount > 0 && Boolean(ogTags['og:title'] || ogTags['og:image'] || ogTags['og:description']);
+
+    const twitterElements = deepQuerySelectorAll('meta[name^="twitter:" i], meta[property^="twitter:" i]');
+    const twitterTags = {};
+    twitterElements.forEach(el => {
+      const prop = (el.getAttribute('name') || el.getAttribute('property') || '').toLowerCase();
+      const content = (el.getAttribute('content') || '').trim();
+      if (prop && content && !twitterTags[prop]) {
+        twitterTags[prop] = content;
+      }
+    });
+    const twitterCount = Object.keys(twitterTags).length;
+    const hasTwitter = twitterCount > 0 && Boolean(twitterTags['twitter:card'] || twitterTags['twitter:title']);
+
+    let status = 'good';
+    let label = '';
+
+    if (hasOg && hasTwitter) {
+      status = 'good';
+      label = 'OG ✓ | X ✓';
+    } else if (hasOg && !hasTwitter) {
+      status = 'warn';
+      label = 'OG ✓ | X ✕';
+    } else if (!hasOg && hasTwitter) {
+      status = 'warn';
+      label = 'OG ✕ | X ✓';
+    } else {
+      status = 'danger';
+      label = '✕ Ausentes';
+    }
+
+    state.social = {
+      hasOg,
+      ogCount,
+      ogTags,
+      hasTwitter,
+      twitterCount,
+      twitterTags,
+      status,
+      label,
+      summary: `OpenGraph: ${ogCount} tags (og:title=${ogTags['og:title'] ? '✓' : '✕'}, og:image=${ogTags['og:image'] ? '✓' : '✕'}) | Twitter Card: ${twitterCount} tags (${twitterTags['twitter:card'] || 'sem card'})`
+    };
   }
 
   function analyzeStructuredData() {
     const schemasFound = new Set();
     const rawList = [];
 
-    // JSON-LD (pierces Shadow DOM roots)
     const jsonLdScripts = deepQuerySelectorAll('script[type="application/ld+json"]');
     jsonLdScripts.forEach((script) => {
       try {
@@ -323,7 +991,6 @@
       }
     });
 
-    // Microdata (pierces Shadow DOM)
     const microdataElements = deepQuerySelectorAll('[itemtype]');
     microdataElements.forEach((el) => {
       const typeUrl = el.getAttribute('itemtype') || '';
@@ -333,6 +1000,578 @@
 
     state.schemas = Array.from(schemasFound);
     state.rawSchemas = rawList;
+  }
+
+  function extractSchemaAuthors() {
+    const authors = [];
+
+    function addAuthor(name, url, type = 'Person') {
+      if (!name || typeof name !== 'string') return;
+      const clean = name.trim().replace(/[\t\r\n]+/g, ' ').replace(/\s{2,}/g, ' ');
+      if (clean.length >= 2 && clean.length < 100 && !authors.some(a => a.name.toLowerCase() === clean.toLowerCase())) {
+        authors.push({ name: clean, url: url || '', type: type || 'Person' });
+      }
+    }
+
+    if (Array.isArray(state.rawSchemas)) {
+      const idMap = new Map();
+      const mapEntities = (obj) => {
+        if (!obj || typeof obj !== 'object') return;
+        if (obj['@id']) idMap.set(obj['@id'], obj);
+        if (Array.isArray(obj['@graph'])) obj['@graph'].forEach(mapEntities);
+        for (const k of Object.keys(obj)) {
+          if (obj[k] && typeof obj[k] === 'object' && k !== '@context') {
+            if (Array.isArray(obj[k])) obj[k].forEach(mapEntities);
+            else mapEntities(obj[k]);
+          }
+        }
+      };
+      state.rawSchemas.forEach(mapEntities);
+
+      const scanForAuthors = (item) => {
+        if (!item || typeof item !== 'object') return;
+
+        if (item.author) {
+          const processAuthorRef = (auth) => {
+            if (!auth) return;
+            if (typeof auth === 'string') {
+              if (idMap.has(auth)) {
+                const resolved = idMap.get(auth);
+                if (resolved.name) addAuthor(resolved.name, resolved.url, resolved['@type']);
+              } else if (!auth.startsWith('http://') && !auth.startsWith('https://')) {
+                addAuthor(auth, '');
+              }
+            } else if (typeof auth === 'object') {
+              if (auth['@id'] && idMap.has(auth['@id'])) {
+                const resolved = idMap.get(auth['@id']);
+                if (resolved.name) addAuthor(resolved.name, resolved.url || auth.url, resolved['@type']);
+              }
+              if (auth.name) {
+                const n = typeof auth.name === 'string' ? auth.name : (auth.name.name || '');
+                addAuthor(n, auth.url, auth['@type']);
+              }
+            }
+          };
+
+          if (Array.isArray(item.author)) {
+            item.author.forEach(processAuthorRef);
+          } else {
+            processAuthorRef(item.author);
+          }
+        }
+
+        if (Array.isArray(item['@graph'])) {
+          item['@graph'].forEach(scanForAuthors);
+        }
+        for (const k of Object.keys(item)) {
+          if (item[k] && typeof item[k] === 'object' && k !== '@context' && k !== 'author') {
+            if (Array.isArray(item[k])) item[k].forEach(scanForAuthors);
+            else scanForAuthors(item[k]);
+          }
+        }
+      };
+
+      state.rawSchemas.forEach(scanForAuthors);
+    }
+
+    const microdataAuthors = deepQuerySelectorAll('[itemprop="author"]');
+    microdataAuthors.forEach(el => {
+      const nameEl = el.querySelector('[itemprop="name"]') || el;
+      const name = (nameEl.getAttribute('content') || nameEl.innerText || nameEl.textContent || '').trim();
+      const urlEl = el.querySelector('a[href]') || (el.tagName.toLowerCase() === 'a' ? el : null);
+      const url = urlEl ? (urlEl.getAttribute('href') || urlEl.href) : '';
+      addAuthor(name, url, 'Microdata');
+    });
+
+    return authors;
+  }
+
+  function normalizeAuthorName(str) {
+    if (!str || typeof str !== 'string') return '';
+    return str
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/^(por\s*:?|by\s*:?|escrito\s+por\s*:?|autor\s*:?|autores\s*:?)\s*/i, '')
+      .replace(/[^\w\s]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  function compareAuthorNames(domName, schemaAuthors) {
+    const normDom = normalizeAuthorName(domName);
+    const hasDom = Boolean(normDom && normDom.length >= 2);
+    const hasSchema = Boolean(schemaAuthors && schemaAuthors.length > 0);
+    const schemaNames = hasSchema ? schemaAuthors.map(a => a.name) : [];
+
+    if (!hasDom && !hasSchema) {
+      return {
+        match: 'none',
+        status: 'neutral',
+        label: 'Ausente (Frontend & Schema)',
+        details: 'Nenhum autor identificado nem no frontend visual nem nos dados estruturados Schema.org.',
+        matchedAuthor: '',
+        schemaAuthorNames: []
+      };
+    }
+
+    if (hasDom && !hasSchema) {
+      return {
+        match: 'schema_missing',
+        status: 'warn',
+        label: '⚠️ Ausente no Schema',
+        details: `Autor visível no frontend ("${domName}"), mas NÃO declarado nos dados estruturados Schema.org.`,
+        matchedAuthor: '',
+        schemaAuthorNames: []
+      };
+    }
+
+    if (!hasDom && hasSchema) {
+      return {
+        match: 'frontend_missing',
+        status: 'warn',
+        label: '⚠️ Ausente no Frontend',
+        details: `Autor declarado no Schema.org ("${schemaNames.join(', ')}"), mas NÃO exibido visualmente no frontend.`,
+        matchedAuthor: '',
+        schemaAuthorNames: schemaNames
+      };
+    }
+
+    let matchedAuthor = null;
+    let matchType = 'none';
+
+    for (const sAuth of schemaAuthors) {
+      const normSchema = normalizeAuthorName(sAuth.name);
+      if (!normSchema) continue;
+
+      if (normDom === normSchema) {
+        matchedAuthor = sAuth.name;
+        matchType = 'exact';
+        break;
+      }
+      if ((normDom.includes(normSchema) || normSchema.includes(normDom)) && Math.min(normDom.length, normSchema.length) >= 4) {
+        matchedAuthor = sAuth.name;
+        matchType = 'partial';
+        break;
+      }
+      const domWords = normDom.split(' ').filter(w => w.length >= 2);
+      const schemaWords = normSchema.split(' ').filter(w => w.length >= 2);
+      const commonWords = domWords.filter(w => schemaWords.includes(w));
+      if (commonWords.length >= 2 || (commonWords.length === 1 && domWords.length === 1 && schemaWords.length === 1)) {
+        matchedAuthor = sAuth.name;
+        matchType = 'words';
+        break;
+      }
+    }
+
+    if (matchedAuthor) {
+      return {
+        match: 'match',
+        status: 'good',
+        label: '✓ Coincide c/ Schema',
+        details: `O autor do frontend ("${domName}") coincide com o autor declarado no Schema.org ("${matchedAuthor}").`,
+        matchedAuthor,
+        schemaAuthorNames: schemaNames
+      };
+    }
+
+    return {
+      match: 'divergent',
+      status: 'danger',
+      label: '⚠️ Divergência Frontend ≠ Schema',
+      details: `Divergência detectada: Frontend exibe "${domName}", porém o Schema.org declara "${schemaNames.join(', ')}". Essa inconsistência prejudica a confiabilidade E-E-A-T perante o Google.`,
+      matchedAuthor: '',
+      schemaAuthorNames: schemaNames
+    };
+  }
+
+  let editorialAnalysisScheduled = false;
+  let editorialAnalysisIdleId = null;
+
+  function scheduleEditorialAnalysis(immediate = false) {
+    if (immediate) {
+      runEditorialAnalysis();
+      return;
+    }
+    if (editorialAnalysisScheduled) return;
+    editorialAnalysisScheduled = true;
+
+    const run = () => {
+      editorialAnalysisScheduled = false;
+      try {
+        runEditorialAnalysis();
+      } catch (err) {
+        console.warn('[Maciota SEO] Erro em runEditorialAnalysis:', err);
+      }
+    };
+
+    if (typeof window.requestIdleCallback === 'function') {
+      editorialAnalysisIdleId = window.requestIdleCallback(run, { timeout: 1500 });
+    } else {
+      editorialAnalysisIdleId = setTimeout(run, 60);
+    }
+  }
+
+  function updateEditorialChipInHud() {
+    if (!shadowRoot) return;
+    const chip = shadowRoot.querySelector('.hud-chip[data-tab="tab-editorial"]');
+    if (!chip) return;
+    const ed = state.editorial;
+    if (!ed) return;
+    const edClass = ed.status === 'good' ? 'chip-good' : (ed.status === 'warn' ? 'chip-warn' : (ed.status === 'danger' ? 'chip-danger' : 'chip-muted'));
+    const edLabel = ed.isContentPage ? ed.label : 'N/A';
+    const edTitle = ed.isContentPage ? `Editorial & E-E-A-T: ${ed.summary}` : 'Editorial & E-E-A-T: Página não editorial';
+    chip.title = edTitle;
+    const valEl = chip.querySelector('.chip-val');
+    if (valEl) {
+      valEl.className = `chip-val chip-val-editorial ${edClass}`;
+      valEl.textContent = edLabel;
+    }
+  }
+
+  function updateEditorialModalPane() {
+    if (!shadowRoot) return;
+    const pane = shadowRoot.getElementById('tab-editorial');
+    if (pane && pane.classList.contains('active')) {
+      pane.innerHTML = renderEditorialTabHtml();
+    }
+  }
+
+  function runEditorialAnalysis() {
+    const path = window.location.pathname.toLowerCase();
+
+    const contentPathRegex = /\/(blog|noticias?|news|artigos?|articles?|posts?|materias?|guias?|reportagens?|conteudo|opiniao)(\/|$)/i;
+    const isContentByPath = contentPathRegex.test(path);
+
+    const articleSchemaTypes = ['Article', 'NewsArticle', 'BlogPosting', 'TechArticle', 'ScholarlyArticle', 'Report'];
+    const hasArticleSchema = state.schemas ? state.schemas.some(s => articleSchemaTypes.includes(s)) : false;
+
+    const isContentPage = isContentByPath || hasArticleSchema;
+
+    let authorName = '';
+    let authorHref = '';
+    let hasRelAuthor = false;
+    let hasAuthorLink = false;
+    let authorElementDesc = '';
+
+    const authorCandidates = deepQuerySelectorAll(
+      'a[rel*="author"], [itemprop="author"], a[href*="/author/"], a[href*="/autor/"], a[href*="/autores/"], a[href*="/team/"], a[href*="/equipe/"], a[href*="/perfil/"], ' +
+      '[class*="author-name"], [class*="author_name"], [class*="autor-nome"], [class*="post-author"], [class*="entry-author"], [class*="article-author"], .author, .autor, .byline'
+    );
+
+    let bestAuthorEl = null;
+
+    for (const el of authorCandidates) {
+      if (hostElement && hostElement.contains(el)) continue;
+      const style = window.getComputedStyle(el);
+      if (style.display === 'none' || style.visibility === 'hidden') continue;
+
+      const text = (el.innerText || el.textContent || '').trim();
+      if (text.length >= 2 && text.length < 80 && !/^(home|início|compartilhe|leia mais|comentários|categorias?|tags?)$/i.test(text)) {
+        bestAuthorEl = el;
+        break;
+      }
+    }
+
+    if (!bestAuthorEl) {
+      const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null, false);
+      let node;
+      while ((node = walker.nextNode())) {
+        if (hostElement && hostElement.contains(node.parentElement)) continue;
+        const val = node.nodeValue.trim();
+        if (/^(por|by|escrito por|autor:|autores:)\s+[\w\s\u00C0-\u00FF]{2,40}/i.test(val)) {
+          bestAuthorEl = node.parentElement;
+          break;
+        }
+      }
+    }
+
+    if (bestAuthorEl) {
+      let rawText = (bestAuthorEl.innerText || bestAuthorEl.textContent || '').trim();
+      rawText = rawText.replace(/^(por\s*:?|by\s*:?|escrito\s+por\s*:?|autor\s*:?|autores\s*:?)\s*/i, '').trim();
+      const firstLine = rawText.split('\n')[0].trim();
+      authorName = firstLine.slice(0, 60);
+
+      let linkEl = bestAuthorEl.tagName.toLowerCase() === 'a' ? bestAuthorEl : bestAuthorEl.querySelector('a');
+      if (!linkEl && bestAuthorEl.parentElement && bestAuthorEl.parentElement.tagName.toLowerCase() === 'a') {
+        linkEl = bestAuthorEl.parentElement;
+      }
+
+      if (linkEl) {
+        hasAuthorLink = true;
+        authorHref = linkEl.getAttribute('href') || linkEl.href || '';
+        const rel = (linkEl.getAttribute('rel') || '').toLowerCase();
+        hasRelAuthor = rel.split(/\s+/).includes('author');
+      }
+      authorElementDesc = `<${bestAuthorEl.tagName.toLowerCase()}${bestAuthorEl.id ? '#' + bestAuthorEl.id : ''}${bestAuthorEl.className && typeof bestAuthorEl.className === 'string' ? '.' + bestAuthorEl.className.trim().split(/\s+/)[0] : ''}>`;
+    }
+
+    const schemaAuthors = extractSchemaAuthors();
+    const authorComparison = compareAuthorNames(authorName, schemaAuthors);
+    const schemaAuthorName = authorComparison.schemaAuthorNames.join(', ') || '';
+
+    let datePublished = '';
+    let dateModified = '';
+    let dateDisplay = '';
+    let dateType = 'nenhuma';
+    let dateElementDesc = '';
+
+    const timeElements = deepQuerySelectorAll('time, [itemprop="datePublished"], [itemprop="dateModified"], [class*="date"], [class*="publish"], [class*="atualizad"], [class*="modificad"], [class*="entry-date"]');
+
+    for (const el of timeElements) {
+      if (hostElement && hostElement.contains(el)) continue;
+      const style = window.getComputedStyle(el);
+      if (style.display === 'none' || style.visibility === 'hidden') continue;
+
+      const dtAttr = el.getAttribute('datetime') || el.getAttribute('content') || '';
+      const text = (el.innerText || el.textContent || '').trim();
+      const itemprop = (el.getAttribute('itemprop') || '').toLowerCase();
+
+      const hasDatePattern = dtAttr.length > 5 ||
+        /\b\d{1,2}[\/\.-]\d{1,2}[\/\.-]\d{2,4}\b/.test(text) ||
+        /\b\d{4}-\d{2}-\d{2}\b/.test(text) ||
+        /\b\d{1,2}\s+de\s+[a-zç]+\s+de\s+\d{4}\b/i.test(text);
+
+      if (hasDatePattern) {
+        const isMod = itemprop.includes('modified') || /atualizad|modificad|updated/i.test(el.className || '') || /atualizad|modificad|updated/i.test(text);
+        const isPub = itemprop.includes('published') || /publish|publicad/i.test(el.className || '') || /publicad|published/i.test(text);
+
+        const val = text || dtAttr;
+        if (isMod && !dateModified) {
+          dateModified = val;
+        } else if (isPub && !datePublished) {
+          datePublished = val;
+        } else if (!dateDisplay) {
+          dateDisplay = val;
+        }
+
+        if (!dateElementDesc) {
+          dateElementDesc = `<${el.tagName.toLowerCase()}${dtAttr ? ` datetime="${dtAttr}"` : ''}>`;
+        }
+      }
+    }
+
+    if (datePublished && dateModified) {
+      dateType = 'ambas';
+      dateDisplay = `Pub: ${datePublished} | Mod: ${dateModified}`;
+    } else if (dateModified) {
+      dateType = 'alteracao';
+      dateDisplay = `Modificado: ${dateModified}`;
+    } else if (datePublished) {
+      dateType = 'publicacao';
+      dateDisplay = `Publicado: ${datePublished}`;
+    } else if (dateDisplay) {
+      dateType = 'generica';
+    }
+
+    const hasAuthor = Boolean(authorName && authorName.length >= 2);
+    const hasDate = Boolean(dateDisplay || datePublished || dateModified);
+
+    let status = 'neutral';
+    let label = 'N/A';
+    let summary = 'Página institucional / Não editorial';
+
+    if (isContentPage) {
+      if (authorComparison.match === 'divergent') {
+        status = 'danger';
+        label = '⚠️ Autor Divergente';
+        summary = `Divergência crítica: Autor no frontend ("${authorName}") diverge do declarado no Schema.org ("${schemaAuthorName}").`;
+      } else if (hasAuthor && hasAuthorLink && hasRelAuthor && hasDate) {
+        if (authorComparison.match === 'match') {
+          status = 'good';
+          label = '✓ E-E-A-T OK';
+          summary = `Autor ("${authorName}") validado no DOM e Schema.org, com link de bio, rel="author" e data visível (${dateDisplay}).`;
+        } else {
+          status = 'warn';
+          label = '⚠️ Schema s/ Autor';
+          summary = `Autor ("${authorName}") com link de bio e data no frontend, mas autor ausente no Schema.org.`;
+        }
+      } else if (hasAuthor && hasDate && (!hasAuthorLink || !hasRelAuthor)) {
+        status = 'warn';
+        label = !hasAuthorLink ? '⚠️ Sem Link Bio' : '⚠️ Sem rel="author"';
+        summary = `Autor ("${authorName}") e Data encontrados, mas ${!hasAuthorLink ? 'o autor não possui link para página de bio' : 'o link do autor não possui rel="author"'}.`;
+      } else if (hasAuthor && !hasDate) {
+        status = 'warn';
+        label = '⚠️ Sem Data';
+        summary = `Autor ("${authorName}") identificado, mas nenhuma data de publicação/alteração encontrada no frontend.`;
+      } else if (!hasAuthor && hasDate) {
+        status = 'warn';
+        label = '⚠️ Sem Autor';
+        summary = `Data (${dateDisplay}) identificada, mas nenhum autor encontrado no frontend.`;
+      } else {
+        status = 'danger';
+        label = '✕ Sem Autor & Data';
+        summary = 'Página de conteúdo editorial sem indicação visível de autor e data no frontend (risco E-E-A-T).';
+      }
+    }
+
+    state.editorial = {
+      isContentPage,
+      hasAuthor,
+      authorName: authorName || 'Não detectado',
+      hasAuthorLink,
+      authorHref: authorHref || '-',
+      hasRelAuthor,
+      schemaAuthors,
+      schemaAuthorName: schemaAuthorName || 'Não declarado no Schema',
+      authorComparison,
+      hasDate,
+      dateDisplay: dateDisplay || 'Não detectada',
+      datePublished: datePublished || '-',
+      dateModified: dateModified || '-',
+      dateType,
+      authorElementDesc,
+      dateElementDesc,
+      status,
+      label,
+      summary
+    };
+
+    updateEditorialChipInHud();
+    updateEditorialModalPane();
+  }
+
+  function analyzeEditorial() {
+    scheduleEditorialAnalysis(false);
+  }
+
+  function analyzeBreadcrumbs() {
+    const isContentPage = Boolean(state.editorial?.isContentPage);
+
+    let hasSchema = false;
+    let rawBreadcrumbs = [];
+
+    if (Array.isArray(state.rawSchemas)) {
+      const findBreadcrumbs = (item) => {
+        if (!item || typeof item !== 'object') return;
+        const type = item['@type'];
+        if (type === 'BreadcrumbList' || (Array.isArray(type) && type.includes('BreadcrumbList'))) {
+          hasSchema = true;
+          if (Array.isArray(item.itemListElement)) {
+            rawBreadcrumbs.push(item.itemListElement);
+          }
+        }
+        if (Array.isArray(item['@graph'])) {
+          item['@graph'].forEach(findBreadcrumbs);
+        }
+      };
+      state.rawSchemas.forEach(findBreadcrumbs);
+    }
+
+    const microdataBreadcrumb = deepQuerySelectorAll('[itemtype*="BreadcrumbList"], [itemtype*="breadcrumb"]');
+    if (microdataBreadcrumb.length > 0) {
+      hasSchema = true;
+    }
+
+    let schemaItems = [];
+    if (rawBreadcrumbs.length > 0) {
+      const list = rawBreadcrumbs[0];
+      schemaItems = list.map((item, idx) => {
+        const name = item.name || (item.item && item.item.name) || `Nível ${idx + 1}`;
+        const url = item.item && typeof item.item === 'string' ? item.item : (item.item && item.item['@id'] ? item.item['@id'] : (item.id || ''));
+        const pos = item.position || (idx + 1);
+        return { position: pos, name: String(name).trim(), url };
+      }).sort((a, b) => a.position - b.position);
+    }
+
+    let hasFrontend = false;
+    let frontendItems = [];
+    let frontendElementDesc = '';
+
+    const frontendSelectors = [
+      'nav[aria-label*="breadcrumb" i]',
+      'nav[aria-label*="migalhas" i]',
+      '[class*="breadcrumb" i]',
+      '[id*="breadcrumb" i]',
+      'ol[class*="breadcrumb" i]',
+      'ul[class*="breadcrumb" i]',
+      '.crumbs',
+      '.breadcrumbs',
+      '[itemtype*="BreadcrumbList"]'
+    ];
+
+    const candidateContainers = deepQuerySelectorAll(frontendSelectors.join(', '));
+    let bestContainer = null;
+
+    for (const container of candidateContainers) {
+      if (hostElement && hostElement.contains(container)) continue;
+      const style = window.getComputedStyle(container);
+      if (style.display === 'none' || style.visibility === 'hidden') continue;
+
+      const links = container.querySelectorAll('a');
+      if (links.length >= 1) {
+        bestContainer = container;
+        break;
+      }
+    }
+
+    if (bestContainer) {
+      hasFrontend = true;
+      frontendElementDesc = `<${bestContainer.tagName.toLowerCase()}${bestContainer.id ? '#' + bestContainer.id : ''}${bestContainer.className && typeof bestContainer.className === 'string' ? '.' + bestContainer.className.trim().split(/\s+/)[0] : ''}>`;
+
+      const items = [];
+      const linksOrItems = bestContainer.querySelectorAll('a, li, span[aria-current], span.breadcrumb-item');
+      linksOrItems.forEach(el => {
+        const text = (el.innerText || el.textContent || '').trim();
+        const href = el.getAttribute('href') || '';
+        if (text && text.length > 0 && text.length < 50 && !/^[>/»|·•]$/.test(text)) {
+          if (!items.some(i => i.name === text)) {
+            items.push({ name: text, href });
+          }
+        }
+      });
+      frontendItems = items;
+    }
+
+    let status = 'neutral';
+    let label = 'Ausente';
+    let summary = '';
+
+    if (isContentPage) {
+      if (hasSchema && hasFrontend) {
+        status = 'good';
+        label = '✓ OK (Schema+Visual)';
+        summary = `Página de conteúdo com Breadcrumbs completos: Schema.org (${schemaItems.length || 'Microdata'} itens) e Frontend visual (${frontendItems.length} itens).`;
+      } else if (hasSchema && !hasFrontend) {
+        status = 'warn';
+        label = '⚠️ Falta no Frontend';
+        summary = 'Atenção: BreadcrumbList presente no Schema.org, mas AUSENTE visualmente no frontend (obrigatório para páginas de conteúdo editorial).';
+      } else if (!hasSchema && hasFrontend) {
+        status = 'warn';
+        label = '⚠️ Falta no Schema';
+        summary = 'Atenção: Breadcrumbs visíveis no frontend, mas AUSENTES no dado estruturado Schema.org (BreadcrumbList).';
+      } else {
+        status = 'danger';
+        label = '✕ Sem Breadcrumb';
+        summary = 'Crítico: Página de conteúdo editorial sem Schema.org BreadcrumbList e sem Breadcrumbs visíveis no frontend!';
+      }
+    } else {
+      if (hasSchema) {
+        status = 'good';
+        label = '✓ Schema OK';
+        summary = `Dado estruturado BreadcrumbList presente no Schema.org com ${schemaItems.length || 'Microdata'} níveis.${hasFrontend ? ' Também visível no frontend.' : ''}`;
+      } else {
+        status = 'warn';
+        label = '⚠️ Sem Schema';
+        summary = 'BreadcrumbList não detectado (recomendado para todas as páginas do site).';
+      }
+    }
+
+    state.breadcrumbs = {
+      hasSchema,
+      schemaItems,
+      schemaCount: schemaItems.length,
+      schemaHierarchy: schemaItems.map(i => i.name).join(' > ') || (hasSchema ? 'Detectado no Microdata' : 'Nenhum'),
+      hasFrontend,
+      frontendItems,
+      frontendCount: frontendItems.length,
+      frontendHierarchy: frontendItems.map(i => i.name).join(' > ') || 'Nenhum',
+      frontendElementDesc,
+      status,
+      label,
+      summary,
+      isContentPage
+    };
   }
 
   function formatBytes(bytes) {
@@ -345,7 +1584,6 @@
   }
 
   function analyzeResources() {
-    // HTML Size
     const navEntries = performance.getEntriesByType('navigation');
     const navEntry = navEntries && navEntries[0];
     if (navEntry && navEntry.encodedBodySize > 0) {
@@ -357,7 +1595,6 @@
     }
     state.htmlFormatted = formatBytes(state.htmlBytes);
 
-    // Iframes Audit (SEO Impact: Googlebot treats iframes separately)
     const iframeElements = deepQuerySelectorAll('iframe');
     state.iframesCount = iframeElements.length;
     state.iframesList = iframeElements.map(f => ({
@@ -366,8 +1603,6 @@
       loading: f.getAttribute('loading') || 'eager'
     }));
 
-    // Heavy Resources Audit
-    // Limits: Images > 100 KB, JS > 850 KB, CSS > 250 KB, Fonts > 100 KB
     const LIMITS = {
       image: 100 * 1024,
       js: 850 * 1024,
@@ -413,55 +1648,652 @@
     state.heavyAssets.css = css.sort((a, b) => b.size - a.size);
     state.heavyAssets.fonts = fonts.sort((a, b) => b.size - a.size);
     state.totalHeavyCount = images.length + js.length + css.length + fonts.length;
+
+    if (typeof window.requestIdleCallback === 'function') {
+      window.requestIdleCallback(() => runAdvancedDiagnostics(), { timeout: 1500 });
+    } else {
+      setTimeout(() => runAdvancedDiagnostics(), 300);
+    }
   }
 
-  // ---------------------------------------------------------------------------
-  // ---------------------------------------------------------------------------
-  // ---------------------------------------------------------------------------
-  // 2. CORE WEB VITALS & INP INTERACTION ENGINE (LEAK-FREE, ASYNC)
-  // ---------------------------------------------------------------------------
+  function analyzeNetworkPerf(netHeaders = null) {
+    const navEntry = performance.getEntriesByType('navigation')[0];
+    const encoded = navEntry?.encodedBodySize || 0;
+    const decoded = navEntry?.decodedBodySize || 0;
+
+    let encoding = (netHeaders?.contentEncoding || '').toLowerCase();
+    let isCompressed = false;
+    let ratio = '0%';
+
+    if (encoding) {
+      isCompressed = ['br', 'gzip', 'zstd', 'deflate'].some(e => encoding.includes(e));
+    } else if (encoded > 0 && decoded > encoded) {
+      isCompressed = true;
+      encoding = 'br / gzip (detectado)';
+    } else if (encoded > 0 && decoded === encoded) {
+      encoding = 'identity (sem compressão)';
+      isCompressed = false;
+    } else {
+      encoding = 'Ativo (via servidor)';
+      isCompressed = true;
+    }
+
+    if (decoded > 0 && encoded > 0 && decoded > encoded) {
+      ratio = (((decoded - encoded) / decoded) * 100).toFixed(1) + '%';
+    }
+
+    const cacheControl = netHeaders?.cacheControl || '';
+    const etag = netHeaders?.etag || '';
+    const expires = netHeaders?.expires || '';
+    const age = netHeaders?.age || '';
+    const lastModified = netHeaders?.lastModified || '';
+
+    let cachingStatus = 'warn';
+    let cachingSummary = 'Sem cabeçalho Cache-Control explícito';
+    let cachingRecommendation = 'Configure Cache-Control para permitir cacheamento inteligente em navegadores e CDN.';
+
+    if (cacheControl) {
+      const lowerCc = cacheControl.toLowerCase();
+      if (lowerCc.includes('no-store')) {
+        cachingStatus = 'danger';
+        cachingSummary = 'no-store (Cache desativado)';
+        cachingRecommendation = 'Navegadores e CDNs estão proibidos de armazenar em cache. Adequado para dados autenticados/sensíveis.';
+      } else if (lowerCc.includes('max-age')) {
+        const match = lowerCc.match(/max-age=(\d+)/);
+        const maxAgeSec = match ? parseInt(match[1], 10) : 0;
+        if (maxAgeSec >= 86400) {
+          cachingStatus = 'good';
+          cachingSummary = `Cache Longo (${maxAgeSec}s, ~${Math.round(maxAgeSec / 86400)}d)`;
+          cachingRecommendation = 'conforme tempo de retenção para conteúdo estático.';
+        } else if (maxAgeSec > 0) {
+          cachingStatus = 'good';
+          cachingSummary = `Cache Temporário (${maxAgeSec}s, ~${Math.round(maxAgeSec / 60)}min)`;
+          cachingRecommendation = 'Cache de curta duração adequado para páginas dinâmicas.';
+        } else {
+          cachingStatus = 'warn';
+          cachingSummary = 'max-age=0 (Revalidação contínua)';
+          cachingRecommendation = 'Força revalidação com o servidor a cada requisição.';
+        }
+        if (lowerCc.includes('stale-while-revalidate')) {
+          cachingSummary += ' + stale-while-revalidate';
+        }
+      } else if (lowerCc.includes('no-cache')) {
+        cachingStatus = 'warn';
+        cachingSummary = 'no-cache (Revalidação obrigatória via ETag)';
+        cachingRecommendation = 'Navegador armazena o arquivo mas valida modificações com o servidor antes de usar.';
+      }
+    }
+
+    return {
+      compression: {
+        encoding: encoding || (isCompressed ? 'br / gzip' : 'identity'),
+        isCompressed,
+        ratio,
+        encodedBytes: encoded,
+        decodedBytes: decoded,
+        encodedFormatted: encoded > 0 ? formatBytes(encoded) : '-',
+        decodedFormatted: decoded > 0 ? formatBytes(decoded) : '-',
+        status: isCompressed ? 'good' : (encoding.includes('identity') ? 'danger' : 'warn'),
+        recommendation: isCompressed 
+          ? `Compressão ${encoding.toUpperCase()} ativa (economia de ~${ratio} em tráfego de rede).` 
+          : 'Habilite compressão Brotli (br) ou Gzip no servidor para reduzir arquivos em até 70-80%.'
+      },
+      caching: {
+        cacheControl: cacheControl || 'Ausente',
+        etag: etag || 'Ausente',
+        expires: expires || 'Ausente',
+        age: age || null,
+        status: cachingStatus,
+        summary: cachingSummary,
+        recommendation: cachingRecommendation
+      },
+      lastModified: {
+        header: lastModified || null,
+        date: lastModified ? new Date(lastModified).toLocaleString('pt-BR') : 'Não informado pelo servidor',
+        hasHeader: Boolean(lastModified)
+      }
+    };
+  }
+
+  function analyzeDomStructure() {
+    const allElements = document.getElementsByTagName('*');
+    const totalElements = allElements.length;
+
+    let maxDepth = 0;
+    let deepestElement = null;
+    let maxChildren = 0;
+    let maxChildrenTag = '';
+
+    for (let i = 0; i < totalElements; i++) {
+      const el = allElements[i];
+      const childCount = el.children.length;
+      if (childCount > maxChildren) {
+        maxChildren = childCount;
+        maxChildrenTag = el.tagName.toLowerCase() + (el.id ? '#' + el.id : (el.className && typeof el.className === 'string' ? '.' + el.className.trim().split(/\s+/)[0] : ''));
+      }
+
+      let depth = 0;
+      let cur = el;
+      while (cur && cur !== document.documentElement) {
+        depth++;
+        cur = cur.parentElement;
+      }
+      if (depth > maxDepth) {
+        maxDepth = depth;
+        deepestElement = el;
+      }
+    }
+
+    const path = [];
+    let cur = deepestElement;
+    while (cur && cur !== document.documentElement && path.length < 5) {
+      path.unshift(cur.tagName.toLowerCase() + (cur.id ? '#' + cur.id : (cur.className && typeof cur.className === 'string' ? '.' + cur.className.trim().split(/\s+/)[0] : '')));
+      cur = cur.parentElement;
+    }
+    const deepestSelector = path.length > 0 ? '... > ' + path.join(' > ') : 'html > body';
+
+    const isGood = totalElements < 800 && maxDepth < 32;
+    const isWarn = (totalElements >= 800 && totalElements <= 1400) || (maxDepth >= 32 && maxDepth <= 45);
+    const status = isGood ? 'good' : (isWarn ? 'warn' : 'danger');
+
+    return {
+      totalElements,
+      maxDepth,
+      deepestSelector,
+      maxChildren,
+      maxChildrenTag,
+      status,
+      recommendation: totalElements > 1400 
+        ? 'Árvore DOM excessiva (> 1.400 nós). Isso eleva o consumo de memória, atrasa o cálculo de layout e prejudica o INP.' 
+        : (maxDepth >= 32 ? 'Aninhamento de DOM profundo (≥ 32 níveis). Considere achatar a estrutura HTML para acelerar o cálculo de estilos.' : 'Tamanho e profundidade do DOM perfeitamente equilibrados.')
+    };
+  }
+
+  function analyzeCssDiagnostics() {
+    let rulesCount = 0;
+    let sheetsCount = 0;
+    let inlineStylesCount = document.querySelectorAll('style').length;
+    let importCount = 0;
+    const importRules = [];
+    let importantCount = 0;
+    const importantSelectors = [];
+
+    const sheets = document.styleSheets;
+    sheetsCount = sheets.length;
+
+    for (let i = 0; i < sheets.length; i++) {
+      const sheet = sheets[i];
+      try {
+        const rules = sheet.cssRules || sheet.rules;
+        if (!rules) continue;
+        rulesCount += rules.length;
+
+        for (let j = 0; j < rules.length; j++) {
+          const rule = rules[j];
+          if (rule instanceof CSSImportRule || rule.type === 3) {
+            importCount++;
+            if (importRules.length < 8) importRules.push(rule.href || 'URL externa');
+          } else if (rule.cssText && rule.cssText.includes('!important')) {
+            importantCount++;
+            if (importantSelectors.length < 5 && rule.selectorText) {
+              importantSelectors.push(rule.selectorText);
+            }
+          }
+        }
+      } catch (_) {
+      }
+    }
+
+    const inlineTags = document.querySelectorAll('style');
+    inlineTags.forEach(st => {
+      const text = st.textContent || '';
+      const matches = text.match(/@import\s+[^;]+;/gi);
+      if (matches) {
+        matches.forEach(m => {
+          if (!importRules.includes(m)) {
+            importCount++;
+            if (importRules.length < 8) importRules.push(m.slice(0, 80));
+          }
+        });
+      }
+      const impMatches = text.match(/!important/gi);
+      if (impMatches) {
+        importantCount += impMatches.length;
+      }
+    });
+
+    const status = importCount === 0 && importantCount <= 20 ? 'good' : (importantCount > 50 || importCount > 2 ? 'danger' : 'warn');
+
+    return {
+      rulesCount,
+      sheetsCount,
+      inlineStylesCount,
+      importCount,
+      importRules,
+      importantCount,
+      importantSelectors,
+      status,
+      recommendation: importCount > 0 
+        ? 'Evite regras @import em CSS: elas criam cascatas de download em série que atrasam o FCP e LCP. Prefira <link rel="stylesheet"> ou combine os estilos.' 
+        : (importantCount > 25 ? 'Uso elevado de !important detectado. Isso gera dívida técnica de especificidade e impede sobreposição limpa de temas/responsividade.' : 'Estrutura de regras CSS, especificidade e imports dentro dos padrões de alta performance.')
+    };
+  }
+
+  function analyzeWebfontsDiagnostics() {
+    const resources = performance.getEntriesByType('resource');
+    const fontsList = [];
+    let totalBytes = 0;
+    let woff2Count = 0;
+    let woffCount = 0;
+    let ttfCount = 0;
+    let otfCount = 0;
+    let otherCount = 0;
+
+    resources.forEach(res => {
+      const url = res.name || '';
+      const lower = url.toLowerCase();
+      const isFont = res.initiatorType === 'font' || /\.(woff2?|ttf|otf|eot|svg)(\?.*)?$/i.test(lower);
+
+      if (isFont) {
+        const size = res.transferSize || res.decodedBodySize || res.encodedBodySize || 0;
+        totalBytes += size;
+
+        let format = 'outro';
+        if (lower.includes('.woff2') || lower.includes('format=woff2') || lower.includes('format("woff2")')) {
+          format = 'woff2';
+          woff2Count++;
+        } else if (lower.includes('.woff') || lower.includes('format=woff')) {
+          format = 'woff';
+          woffCount++;
+        } else if (lower.includes('.ttf')) {
+          format = 'ttf';
+          ttfCount++;
+        } else if (lower.includes('.otf')) {
+          format = 'otf';
+          otfCount++;
+        } else {
+          otherCount++;
+        }
+
+        let fileName = 'font';
+        try {
+          const u = new URL(url);
+          fileName = u.pathname.split('/').pop()?.split('?')[0] || u.hostname;
+        } catch (_) {
+          fileName = url.slice(-30);
+        }
+
+        fontsList.push({
+          name: fileName,
+          url,
+          format: format.toUpperCase(),
+          size,
+          formatted: formatBytes(size)
+        });
+      }
+    });
+
+    let declaredFacesCount = 0;
+    try {
+      if (document.fonts && document.fonts.size) {
+        declaredFacesCount = document.fonts.size;
+      }
+    } catch (_) {}
+
+    const totalCount = fontsList.length;
+    const hasLegacyFormats = ttfCount > 0 || otfCount > 0;
+    const status = hasLegacyFormats || totalBytes > 300 * 1024 ? 'warn' : 'good';
+
+    return {
+      totalCount,
+      declaredFacesCount,
+      totalBytes,
+      totalFormatted: formatBytes(totalBytes),
+      woff2Count,
+      woffCount,
+      ttfCount,
+      otfCount,
+      otherCount,
+      items: fontsList.sort((a, b) => b.size - a.size),
+      status,
+      recommendation: hasLegacyFormats 
+        ? 'Formatos legados TTF/OTF detectados na rede. Converta para WOFF2 para economizar até 30% a 50% de banda.' 
+        : (totalBytes > 250 * 1024 ? 'Carga total de webfonts pesada (> 250 KB). Aplique unicode-range subsetting e font-display: swap.' : 'Tipografia web moderna utilizando WOFF2 comprimido.')
+    };
+  }
+
+  function analyzeRenderBlockingDiagnostics() {
+    const blockingCss = [];
+    const blockingJs = [];
+    const cascadeIssues = [];
+
+    const headLinks = document.head ? Array.from(document.head.querySelectorAll('link[rel="stylesheet"]')) : [];
+    headLinks.forEach(link => {
+      const media = link.getAttribute('media') || 'all';
+      const isPrintOnly = media === 'print';
+      const isAsync = link.getAttribute('rel') === 'preload' || link.hasAttribute('onload');
+
+      if (!isPrintOnly && !isAsync) {
+        const href = link.href || link.getAttribute('href') || '';
+        let size = 0;
+        try {
+          const match = performance.getEntriesByName(href)[0];
+          if (match) size = match.transferSize || match.encodedBodySize || 0;
+        } catch (_) {}
+        blockingCss.push({
+          href,
+          fileName: href.split('/').pop()?.split('?')[0] || 'stylesheet.css',
+          size,
+          formatted: size > 0 ? formatBytes(size) : 'No <head>',
+          media
+        });
+      }
+    });
+
+    const headScripts = document.head ? Array.from(document.head.querySelectorAll('script[src]')) : [];
+    headScripts.forEach(script => {
+      const isAsync = script.hasAttribute('async');
+      const isDefer = script.hasAttribute('defer');
+      const isModule = script.getAttribute('type') === 'module';
+
+      if (!isAsync && !isDefer && !isModule) {
+        const src = script.src || script.getAttribute('src') || '';
+        let size = 0;
+        try {
+          const match = performance.getEntriesByName(src)[0];
+          if (match) size = match.transferSize || match.encodedBodySize || 0;
+        } catch (_) {}
+        blockingJs.push({
+          src,
+          fileName: src.split('/').pop()?.split('?')[0] || 'script.js',
+          size,
+          formatted: size > 0 ? formatBytes(size) : 'Síncrono',
+          inHead: true
+        });
+      }
+    });
+
+    if (document.head) {
+      const children = Array.from(document.head.children);
+      let foundBlockingScript = false;
+      children.forEach(child => {
+        if (child.tagName === 'SCRIPT' && child.src && !child.async && !child.defer && child.type !== 'module') {
+          foundBlockingScript = true;
+        } else if (foundBlockingScript && child.tagName === 'LINK' && child.rel === 'stylesheet') {
+          cascadeIssues.push(`CSS declarado após script síncrono: ${child.getAttribute('href')?.split('/').pop()?.split('?')[0] || 'stylesheet'}`);
+        }
+      });
+    }
+
+    let totalBlockingBytes = 0;
+    const coverageItems = [];
+    [...blockingCss, ...blockingJs].forEach(item => {
+      if (item.size > 0) {
+        totalBlockingBytes += item.size;
+        const estimatedUnused = Math.round(item.size * 0.65);
+        coverageItems.push({
+          name: item.fileName,
+          type: item.href ? 'CSS' : 'JS',
+          sizeFormatted: item.formatted,
+          estimatedUsedPercentage: '< 35% Utilizado',
+          unusedEstimatedFormatted: formatBytes(estimatedUnused)
+        });
+      }
+    });
+
+    const status = blockingJs.length > 0 || cascadeIssues.length > 0 ? 'danger' : (blockingCss.length > 3 ? 'warn' : 'good');
+
+    return {
+      blockingCssCount: blockingCss.length,
+      blockingCss,
+      blockingJsCount: blockingJs.length,
+      blockingJs,
+      cascadeIssuesCount: cascadeIssues.length,
+      cascadeIssues,
+      totalBlockingFormatted: formatBytes(totalBlockingBytes),
+      coverageItems,
+      status,
+      recommendation: blockingJs.length > 0 
+        ? 'Scripts síncronos no <head> paralisam a montagem do DOM e atrasam FCP e LCP. Adicione os atributos `defer` ou `async` nesses scripts.' 
+        : (cascadeIssues.length > 0 ? 'Problema crítico de cascata: folhas de estilo declaradas após scripts síncronos forçam o navegador a pausar a renderização.' : 'Carregamento crítico de scripts e CSS sem bloqueios severos.')
+    };
+  }
+
+  function analyzeLazyloadAboveFold() {
+    const vpHeight = window.innerHeight || document.documentElement.clientHeight || 800;
+    const vpWidth = window.innerWidth || document.documentElement.clientWidth || 1200;
+
+    const allImgs = Array.from(document.querySelectorAll('img, picture > img'));
+    const aboveFoldImages = [];
+    const lazyAboveFoldImages = [];
+
+    allImgs.forEach(img => {
+      try {
+        const rect = img.getBoundingClientRect();
+        const isAboveFold = rect.top < vpHeight && rect.bottom > 0 && rect.left < vpWidth && rect.right > 0 && rect.width > 25 && rect.height > 25;
+
+        if (isAboveFold) {
+          const loadingAttr = (img.getAttribute('loading') || '').toLowerCase();
+          const fetchPriority = (img.getAttribute('fetchpriority') || '').toLowerCase();
+          const src = img.currentSrc || img.src || img.getAttribute('src') || '';
+          const isLazy = loadingAttr === 'lazy';
+
+          let selector = img.tagName.toLowerCase();
+          if (img.id) selector += '#' + img.id;
+          else if (img.className && typeof img.className === 'string') selector += '.' + img.className.trim().split(/\s+/)[0];
+
+          const imgData = {
+            src: src.slice(0, 120),
+            selector,
+            width: Math.round(rect.width),
+            height: Math.round(rect.height),
+            loading: loadingAttr || 'eager (padrão)',
+            fetchpriority: fetchPriority || 'auto',
+            isLazy
+          };
+
+          aboveFoldImages.push(imgData);
+          if (isLazy) {
+            lazyAboveFoldImages.push(imgData);
+          }
+        }
+      } catch (_) {}
+    });
+
+    const preloadLink = document.querySelector('link[rel="preload"][as="image"]');
+    const lcpPreloadDetected = Boolean(preloadLink);
+
+    const status = lazyAboveFoldImages.length > 0 ? 'danger' : 'good';
+
+    return {
+      aboveFoldImagesCount: aboveFoldImages.length,
+      lazyAboveFoldCount: lazyAboveFoldImages.length,
+      aboveFoldImages,
+      lazyAboveFoldImages,
+      lcpPreloadDetected,
+      preloadHref: preloadLink ? (preloadLink.getAttribute('href') || '') : '',
+      status,
+      recommendation: lazyAboveFoldImages.length > 0 
+        ? '🚨 ERRO GRAVE DE LCP: Detectado loading="lazy" em imagens no topo da tela (Above the Fold)! O navegador atrasa o download até o cálculo completo de layout, aumentando o LCP em centenas de milissegundos. Remova o atributo loading="lazy" e adicione fetchpriority="high".' 
+        : (aboveFoldImages.length > 0 && !lcpPreloadDetected ? 'Dica de LCP: Se a imagem principal do topo for o elemento LCP, configure fetchpriority="high" ou declare <link rel="preload" as="image"> no <head>.' : 'Imagens no topo da tela sem lazy-loading incorreto.')
+    };
+  }
+
+  function analyzeImageDimensions() {
+    const allImgs = deepQuerySelectorAll('img');
+    const issues = [];
+    let missingDimensionsCount = 0;
+    let oversizedCount = 0;
+
+    allImgs.forEach(img => {
+      try {
+        const rect = img.getBoundingClientRect();
+        const hasWidthAttr = img.hasAttribute('width');
+        const hasHeightAttr = img.hasAttribute('height');
+        const isMissingAttrs = !hasWidthAttr || !hasHeightAttr;
+        const renderedWidth = Math.round(rect.width || img.clientWidth || 0);
+        const renderedHeight = Math.round(rect.height || img.clientHeight || 0);
+        const naturalWidth = img.naturalWidth || 0;
+        const naturalHeight = img.naturalHeight || 0;
+
+        // Imagens invisíveis ou com dimensões irrelevantes ignoradas
+        if (renderedWidth <= 5 && renderedHeight <= 5 && naturalWidth <= 5) return;
+
+        // Oversized: natural width > 2.5x rendered width quando o renderedWidth for significativo (> 50px)
+        const isOversized = naturalWidth > 0 && renderedWidth > 50 && naturalWidth > (renderedWidth * 2.5);
+
+        if (isMissingAttrs || isOversized) {
+          if (isMissingAttrs) missingDimensionsCount++;
+          if (isOversized) oversizedCount++;
+
+          const src = img.currentSrc || img.src || img.getAttribute('src') || '';
+          let selector = img.tagName.toLowerCase();
+          if (img.id) selector += '#' + img.id;
+          else if (img.className && typeof img.className === 'string') {
+            const firstClass = img.className.trim().split(/\s+/)[0];
+            if (firstClass) selector += '.' + firstClass;
+          }
+
+          issues.push({
+            src: src.slice(0, 100),
+            selector,
+            rendered: `${renderedWidth}x${renderedHeight}px`,
+            natural: naturalWidth > 0 ? `${naturalWidth}x${naturalHeight}px` : 'N/A',
+            isMissingAttrs,
+            isOversized
+          });
+        }
+      } catch (_) {}
+    });
+
+    const status = (missingDimensionsCount > 0 || oversizedCount > 0) ? 'warn' : 'good';
+    let recommendation = 'Todas as imagens possuem atributos de dimensão e resolução equilibrada.';
+    if (missingDimensionsCount > 0 && oversizedCount > 0) {
+      recommendation = `${missingDimensionsCount} imagem(ns) sem width/height (risco de CLS) e ${oversizedCount} imagem(ns) com resolução excessiva (desperdício de dados).`;
+    } else if (missingDimensionsCount > 0) {
+      recommendation = `${missingDimensionsCount} imagem(ns) sem atributos HTML width/height explícitos. O navegador não reserva espaço antecipado, causando Layout Shifts (CLS). Adicione width e height ou aspect-ratio.`;
+    } else if (oversizedCount > 0) {
+      recommendation = `${oversizedCount} imagem(ns) com resolução intrínseca mais de 2.5x maior que a renderizada na tela. Sirva imagens responsivas via srcset ou cdn de imagens.`;
+    }
+
+    return {
+      totalImages: allImgs.length,
+      missingDimensionsCount,
+      oversizedCount,
+      issues,
+      status,
+      recommendation
+    };
+  }
+
+  function runAdvancedDiagnostics() {
+    try {
+      state.domDiagnostics = analyzeDomStructure();
+    } catch (e) {
+      console.warn('[Maciota SEO] analyzeDomStructure error:', e);
+    }
+    try {
+      state.cssDiagnostics = analyzeCssDiagnostics();
+    } catch (e) {
+      console.warn('[Maciota SEO] analyzeCssDiagnostics error:', e);
+    }
+    try {
+      state.webfontsDiagnostics = analyzeWebfontsDiagnostics();
+    } catch (e) {
+      console.warn('[Maciota SEO] analyzeWebfontsDiagnostics error:', e);
+    }
+    try {
+      state.renderBlockingDiagnostics = analyzeRenderBlockingDiagnostics();
+    } catch (e) {
+      console.warn('[Maciota SEO] analyzeRenderBlockingDiagnostics error:', e);
+    }
+    try {
+      state.lazyloadAboveFold = analyzeLazyloadAboveFold();
+    } catch (e) {
+      console.warn('[Maciota SEO] analyzeLazyloadAboveFold error:', e);
+    }
+    try {
+      state.imageDimensions = analyzeImageDimensions();
+    } catch (e) {
+      console.warn('[Maciota SEO] analyzeImageDimensions error:', e);
+    }
+    if (!state.networkPerf || !state.networkPerf.compression) {
+      state.networkPerf = analyzeNetworkPerf(null);
+    }
+  }
 
   let activePerfObservers = [];
-  let lastUserTargetInfo = null;
+  let lastPageClickInfo = null;
+  let isInteractingWithHud = false;
+  let lastHudInteractionTime = 0;
+  let recentLoafEntries = []; // Buffer de frames longos (LoAF) para correlacionar invokers com INP
+  let pendingInteractionGroups = new Map(); // Agrupamento por interactionId para máxima precisão oficial W3C/Google
 
-  function recordUserTarget(e) {
+  function isEventInsideHud(e) {
+    if (!e) return false;
     try {
-      const el = e.target;
-      if (!el || !(el instanceof Element)) return;
-      // Desconsidera cliques na propria legenda da extensao
-      if (hostElement && (hostElement === el || hostElement.contains(el))) return;
+      if (isInteractingWithHud) return true;
+      if (performance.now() - lastHudInteractionTime < 800) return true;
+      if (e.composedPath) {
+        const path = e.composedPath();
+        if (path.some(node => node === hostElement || node === hudContainer || node === modalOverlay)) {
+          return true;
+        }
+      }
+      const t = e.target;
+      if (hostElement && (hostElement === t || hostElement.contains(t))) return true;
+      if (hudContainer && (hudContainer === t || hudContainer.contains(t))) return true;
+      if (modalOverlay && (modalOverlay === t || modalOverlay.contains(t))) return true;
+    } catch (err) { }
+    return false;
+  }
 
-      const tag = el.tagName.toLowerCase();
-      const id = el.id ? `#${el.id}` : '';
-      const classes = typeof el.className === 'string' && el.className.trim()
-        ? '.' + el.className.trim().split(/\s+/).slice(0, 3).join('.')
-        : '';
-      const rawText = (el.innerText || el.textContent || el.getAttribute('aria-label') || el.getAttribute('title') || '').trim();
-      const text = rawText.replace(/\s+/g, ' ').slice(0, 60);
+  function handleWindowClick(e) {
+    if (isEventInsideHud(e)) {
+      isInteractingWithHud = true;
+      lastHudInteractionTime = performance.now();
+      setTimeout(() => { isInteractingWithHud = false; }, 800);
+      return;
+    }
+    isInteractingWithHud = false;
 
-      lastUserTargetInfo = {
-        element: el,
-        tag: tag,
-        id: id,
-        classes: classes,
-        text: text,
-        selector: getCssSelectorPath(el),
-        time: performance.now()
-      };
-    } catch (err) {}
+    if (currentSettings.measureLiveInp && e.target instanceof Element) {
+      try {
+        const el = e.target;
+        if (hostElement && (hostElement === el || hostElement.contains(el))) return;
+
+        const tag = el.tagName.toLowerCase();
+        const id = el.id ? `#${el.id}` : '';
+        const classes = typeof el.className === 'string' && el.className.trim()
+          ? '.' + el.className.trim().split(/\s+/).slice(0, 2).join('.')
+          : '';
+        const rawText = (el.innerText || el.textContent || el.getAttribute('aria-label') || el.getAttribute('title') || '').trim();
+        const text = rawText.replace(/\s+/g, ' ').slice(0, 40);
+
+        lastPageClickInfo = {
+          element: el,
+          tag,
+          id,
+          classes,
+          text,
+          selector: getCssSelectorPath(el),
+          time: performance.now()
+        };
+      } catch (err) { }
+    }
   }
 
   try {
-    window.addEventListener('pointerdown', recordUserTarget, { capture: true, passive: true });
-    window.addEventListener('keydown', recordUserTarget, { capture: true, passive: true });
-  } catch (e) {}
+    window.addEventListener('click', handleWindowClick, { capture: true, passive: true });
+    window.addEventListener('pointerdown', handleWindowClick, { capture: true, passive: true });
+  } catch (e) { }
 
   function getCssSelectorPath(el) {
     if (!el || !(el instanceof Element)) return 'desconhecido';
     if (el.id) return `#${el.id}`;
     const parts = [];
     let curr = el;
-    while (curr && curr.nodeType === Node.ELEMENT_NODE && curr !== document.body && curr !== document.documentElement && parts.length < 4) {
+    while (curr && curr.nodeType === Node.ELEMENT_NODE && curr !== document.body && curr !== document.documentElement && parts.length < 3) {
       let part = curr.tagName.toLowerCase();
       if (curr.id) {
         part += `#${curr.id}`;
@@ -478,20 +2310,66 @@
     return parts.length ? parts.join(' > ') : el.tagName.toLowerCase();
   }
 
+  function updateInpChipOnly(val) {
+    if (!shadowRoot) return;
+    const inpValEl = shadowRoot.querySelector('.chip-val-inp');
+    if (inpValEl) {
+      inpValEl.textContent = `${val}ms`;
+      inpValEl.className = `chip-val chip-val-inp ${val <= 200 ? 'chip-good' : (val <= 500 ? 'chip-warn' : 'chip-danger')}`;
+      const worst = state.vitals.worstInp || val;
+      const count = state.vitals.interactions.length;
+      inpValEl.title = currentSettings.measureLiveInp
+        ? `INP: Último ${val}ms | Pior: ${worst}ms (${count} cliques medidos)`
+        : `INP: ${val}ms (Carregamento da página)`;
+    }
+  }
+
+  function updateModalVitalsLive() {
+    if (!shadowRoot || !state.isModalOpen) return;
+    const inpMetricEl = shadowRoot.querySelector('#modal-metric-inp');
+    if (inpMetricEl) {
+      inpMetricEl.textContent = `${state.vitals.inp}ms`;
+      inpMetricEl.className = `vital-metric ${getVitalClass(state.vitals.inp, 200, 500)}`;
+    }
+    const inpWorstEl = shadowRoot.querySelector('#modal-desc-inp-worst');
+    if (inpWorstEl && state.vitals.worstInp) {
+      inpWorstEl.textContent = `Pior da sessão: ${state.vitals.worstInp}ms`;
+    }
+    const tbody = shadowRoot.getElementById('inp-interactions-table-rows');
+    if (tbody) {
+      tbody.innerHTML = renderInteractionsTableRowsHtml();
+    } else {
+      const tableSlot = shadowRoot.getElementById('inp-interactions-table-slot');
+      if (tableSlot) {
+        tableSlot.innerHTML = renderInteractionsTableHtml();
+      }
+    }
+    const counterEl = shadowRoot.getElementById('inp-interactions-count');
+    if (counterEl) {
+      counterEl.textContent = `${state.vitals.interactions.length} registrada(s)`;
+      counterEl.className = `audit-counter ${state.vitals.interactions.length > 0 ? 'counter-good' : 'counter-warn'}`;
+    }
+  }
+
   function setupPerformanceObservers() {
-    // Teardown any existing observers to prevent accumulation & memory leaks
     if (activePerfObservers && activePerfObservers.length > 0) {
       activePerfObservers.forEach((obs) => {
-        try { obs.disconnect(); } catch (e) {}
+        try { obs.disconnect(); } catch (e) { }
       });
       activePerfObservers = [];
+    }
+    if (pendingInteractionGroups && pendingInteractionGroups.size > 0) {
+      pendingInteractionGroups.forEach(g => {
+        if (g.timer) clearTimeout(g.timer);
+      });
+      pendingInteractionGroups.clear();
     }
 
     const navEntries = performance.getEntriesByType('navigation');
     if (navEntries && navEntries[0]) {
       const entry = navEntries[0];
-      const ttfb = entry.responseStart - entry.requestStart > 0 
-        ? entry.responseStart - entry.requestStart 
+      const ttfb = entry.responseStart - entry.requestStart > 0
+        ? entry.responseStart - entry.requestStart
         : entry.responseStart;
       state.vitals.ttfb = Math.round(ttfb);
     }
@@ -514,7 +2392,7 @@
         });
         fcpObs.observe({ type: 'paint', buffered: true });
         activePerfObservers.push(fcpObs);
-      } catch (e) {}
+      } catch (e) { }
     }
 
     try {
@@ -528,7 +2406,7 @@
       });
       lcpObs.observe({ type: 'largest-contentful-paint', buffered: true });
       activePerfObservers.push(lcpObs);
-    } catch (e) {}
+    } catch (e) { }
 
     try {
       let clsValue = 0;
@@ -543,116 +2421,226 @@
       });
       clsObs.observe({ type: 'layout-shift', buffered: true });
       activePerfObservers.push(clsObs);
-    } catch (e) {}
+    } catch (e) { }
 
-    // INP (Interaction to Next Paint) - Captura em tempo real a cada interacao
     try {
+      const VALID_INP_EVENT_TYPES = new Set([
+        'pointerdown', 'pointerup', 'click',
+        'keydown', 'keyup'
+      ]);
+
+      function commitInteractionGroup(groupKey) {
+        const group = pendingInteractionGroups.get(groupKey);
+        if (!group || !group.entries || group.entries.length === 0) return;
+        pendingInteractionGroups.delete(groupKey);
+
+        const longestEntry = group.entries.reduce((max, cur) => ((cur.duration || 0) > (max.duration || 0) ? cur : max), group.entries[0]);
+        const duration = Math.round(longestEntry.duration);
+
+        const inputDelay = longestEntry.processingStart && longestEntry.startTime
+          ? Math.max(0, Math.round(longestEntry.processingStart - longestEntry.startTime))
+          : 0;
+        const processingTime = longestEntry.processingEnd && longestEntry.processingStart
+          ? Math.max(0, Math.round(longestEntry.processingEnd - longestEntry.processingStart))
+          : 0;
+        const presentationDelay = longestEntry.processingEnd
+          ? Math.max(0, Math.round(longestEntry.startTime + longestEntry.duration - longestEntry.processingEnd))
+          : Math.max(0, duration - inputDelay - processingTime);
+
+        const interactionStart = longestEntry.startTime;
+        const interactionEnd = longestEntry.startTime + longestEntry.duration;
+        const matchingScripts = [];
+        const seenScriptKeys = new Set();
+
+        recentLoafEntries.forEach(loaf => {
+          const loafEnd = loaf.startTime + loaf.duration;
+          if (loafEnd >= (interactionStart - 20) && loaf.startTime <= (interactionEnd + 80)) {
+            if (Array.isArray(loaf.scripts)) {
+              loaf.scripts.forEach(sc => {
+                const dedupeKey = `${sc.invoker}_${sc.sourceURL}_${sc.duration}`;
+                if (!seenScriptKeys.has(dedupeKey)) {
+                  seenScriptKeys.add(dedupeKey);
+                  matchingScripts.push(sc);
+                }
+              });
+            }
+          }
+        });
+
+        matchingScripts.sort((a, b) => (b.duration || 0) - (a.duration || 0));
+
+        const topSummary = matchingScripts.length > 0
+          ? matchingScripts.slice(0, 3).map(s => `${s.sourceFileName}${s.invoker && s.invoker !== '-' ? ` [${s.invoker}]` : ''} (${s.duration}ms)`).join(', ')
+          : (state.lastLoafScript || '-');
+
+        const targetEl = longestEntry.target || (lastPageClickInfo ? lastPageClickInfo.element : null);
+        const tag = targetEl ? targetEl.tagName.toLowerCase() : (lastPageClickInfo ? lastPageClickInfo.tag : longestEntry.name || 'interação');
+        const id = targetEl && targetEl.id ? `#${targetEl.id}` : (lastPageClickInfo ? lastPageClickInfo.id : '');
+        const classes = targetEl && typeof targetEl.className === 'string' && targetEl.className.trim()
+          ? '.' + targetEl.className.trim().split(/\s+/).slice(0, 2).join('.')
+          : (lastPageClickInfo ? lastPageClickInfo.classes : '');
+        const textSnippet = lastPageClickInfo ? lastPageClickInfo.text : '';
+        const selector = targetEl ? getCssSelectorPath(targetEl) : (lastPageClickInfo ? lastPageClickInfo.selector : `${tag}${id}${classes}`);
+        const elementDescriptor = `<${tag}${id}${classes}>${textSnippet ? ` "${textSnippet}"` : ''}`;
+
+        const statusDesc = duration <= 200 ? 'Bom (<= 200ms)' : (duration <= 500 ? 'Precisa Melhorar (200-500ms)' : 'Ruim (> 500ms)');
+        const inpColor = duration <= 200 ? '#10b981' : (duration <= 500 ? '#f59e0b' : '#ef4444');
+
+        try {
+          console.groupCollapsed(
+            `%c⚡ [Maciota SEO] Interação INP (${longestEntry.name}): ${duration}ms - ${statusDesc}`,
+            `color: ${inpColor}; font-weight: bold; font-size:14px; padding: 2px 4px; background: rgba(0,0,0,0.06); border-radius: 3px;`
+          );
+          console.log('%c🎯 Elemento:', 'font-weight: bold; color: #0284c7;', elementDescriptor);
+          console.log('%c📍 Seletor CSS:', 'color: #64748b;', selector);
+          if (textSnippet) console.log('%c📝 Texto:', 'color: #64748b;', textSnippet);
+          console.log('%c⏱️ Quebra de Performance (Alinhada ao DevTools):', 'font-weight: bold; color: #8b5cf6;');
+          console.table([
+            { 'Fase': '1. Atraso de Entrada (Input Delay)', 'Duração': `${inputDelay}ms` },
+            { 'Fase': '2. Processamento JS dos Handlers', 'Duração': `${processingTime}ms` },
+            { 'Fase': '3. Atraso de Apresentação (Render Delay)', 'Duração': `${presentationDelay}ms` },
+            { 'Fase': '⚡ Latência Total (INP da Interação)', 'Duração': `${duration}ms` }
+          ]);
+
+          if (matchingScripts.length > 0) {
+            console.log('%c🔍 Invokers & Scripts Bloqueadores (LoAF):', 'font-weight: bold; color: #f59e0b;');
+            console.table(matchingScripts.map((s, idx) => ({
+              '#': idx + 1,
+              'Duração (ms)': `${s.duration}ms`,
+              'Invoker Type': s.invokerType,
+              'Invoker': s.invoker,
+              'Função': s.sourceFunctionName || '(anônima)',
+              'Script': s.sourceFileName,
+              'URL': s.sourceURL
+            })));
+          }
+          console.groupEnd();
+        } catch (logErr) { }
+
+        state.vitals.inp = duration;
+        if (!state.vitals.worstInp || duration > state.vitals.worstInp) {
+          state.vitals.worstInp = duration;
+        }
+
+        const throttleProfile = state.throttleActive
+          ? `CPU ${state.throttleCpuRate || 4}x + ${state.throttleNetworkPreset === 'fast3g' ? '3G Rápido' : '4G Lento'}`
+          : 'Padrão';
+
+        state.vitals.interactions.push({
+          id: state.vitals.interactions.length + 1,
+          time: new Date().toLocaleTimeString('pt-BR', { hour12: false }),
+          eventType: longestEntry.name || 'click',
+          targetSelector: selector || 'click',
+          targetTag: tag || 'click',
+          targetText: textSnippet || '',
+          elementDescriptor: elementDescriptor || '<click>',
+          duration: duration,
+          inputDelay: inputDelay,
+          processingTime: processingTime,
+          presentationDelay: presentationDelay,
+          throttleProfile,
+          culpritScript: topSummary,
+          loafScripts: matchingScripts,
+          status: duration <= 200 ? 'Bom' : (duration <= 500 ? 'Atenção' : 'Ruim'),
+          statusClass: duration <= 200 ? 'chip-good' : (duration <= 500 ? 'chip-warn' : 'chip-danger')
+        });
+
+        if (state.vitals.interactions.length > 100) {
+          state.vitals.interactions.shift();
+        }
+
+        updateInpChipOnly(duration);
+
+        if (state.isModalOpen && activeModalTabId === 'tab-vitals') {
+          updateModalVitalsLive();
+        }
+      }
+
       const inpObs = new PerformanceObserver((entryList) => {
         for (const entry of entryList.getEntries()) {
-          // Desconsidera interacoes disparadas dentro da propria legenda
-          let targetEl = entry.target;
-          if (hostElement && targetEl && (hostElement === targetEl || hostElement.contains(targetEl))) {
+          if (!VALID_INP_EVENT_TYPES.has(entry.name)) {
             continue;
           }
 
-          const duration = Math.round(entry.duration);
-          // Calculo das 3 fases do INP:
-          // 1. Input Delay (Atraso de Entrada)
-          const inputDelay = entry.processingStart && entry.startTime 
-            ? Math.max(0, Math.round(entry.processingStart - entry.startTime)) 
-            : 0;
-          // 2. Processing Time (Tempo de Execucao dos Handlers JS)
-          const processingTime = entry.processingEnd && entry.processingStart 
-            ? Math.max(0, Math.round(entry.processingEnd - entry.processingStart)) 
-            : 0;
-          // 3. Presentation Delay (Atraso ate a renderizacao do proximo frame)
-          const presentationDelay = entry.processingEnd 
-            ? Math.max(0, Math.round(entry.startTime + entry.duration - entry.processingEnd)) 
-            : Math.max(0, duration - inputDelay - processingTime);
-
-          // Fallback para elemento capturado na fase de captura
-          if (!targetEl && lastUserTargetInfo && (performance.now() - lastUserTargetInfo.time < 2500)) {
-            targetEl = lastUserTargetInfo.element;
+          if (isInteractingWithHud || (performance.now() - lastHudInteractionTime < 800)) {
+            continue;
+          }
+          if (entry.target && hostElement && (hostElement === entry.target || hostElement.contains(entry.target))) {
+            continue;
           }
 
-          const tag = targetEl ? targetEl.tagName.toLowerCase() : (lastUserTargetInfo ? lastUserTargetInfo.tag : 'interacao');
-          const id = targetEl && targetEl.id ? `#${targetEl.id}` : (lastUserTargetInfo ? lastUserTargetInfo.id : '');
-          const classes = targetEl && typeof targetEl.className === 'string' && targetEl.className.trim()
-            ? '.' + targetEl.className.trim().split(/\s+/).slice(0, 3).join('.')
-            : (lastUserTargetInfo ? lastUserTargetInfo.classes : '');
-          const rawTxt = targetEl ? (targetEl.innerText || targetEl.textContent || targetEl.getAttribute('aria-label') || targetEl.getAttribute('title') || '') : (lastUserTargetInfo ? lastUserTargetInfo.text : '');
-          const textSnippet = rawTxt.replace(/\s+/g, ' ').trim().slice(0, 50);
-          const selector = targetEl ? getCssSelectorPath(targetEl) : (lastUserTargetInfo ? lastUserTargetInfo.selector : `${tag}${id}${classes}`);
-          const elementDescriptor = `<${tag}${id}${classes}>${textSnippet ? ` "${textSnippet}"` : ''}`;
-
-          const statusDesc = duration <= 200 ? 'Bom (<= 200ms)' : (duration <= 500 ? 'Precisa Melhorar (200-500ms)' : 'Ruim (> 500ms)');
-          const inpColor = duration <= 200 ? '#10b981' : (duration <= 500 ? '#f59e0b' : '#ef4444');
-
-          // LOG COMPLETO NO CONSOLE DA PAGINA (DevTools)
-          try {
-            console.groupCollapsed(
-              `%c⚡ [Maciota SEO] Interação INP: ${entry.name} (${duration}ms) - ${statusDesc}`,
-              `color: ${inpColor}; font-weight: bold; font-size: 11px; padding: 2px 4px; background: rgba(0,0,0,0.06); border-radius: 3px;`
-            );
-            console.log('%c🎯 Elemento Clicado / Alvo:', 'font-weight: bold; color: #0284c7;', targetEl || elementDescriptor);
-            console.log('%c📍 Seletor CSS:', 'color: #64748b;', selector);
-            if (textSnippet) console.log('%c📝 Texto / Conteúdo:', 'color: #64748b;', textSnippet);
-            console.log('%c🏷️ Tipo de Evento:', 'font-weight: bold;', entry.name);
-            console.log('%c⏱️ Detalhamento dos Processos (Performance Timing):', 'font-weight: bold; color: #8b5cf6;');
-            console.table([
-              { 'Fase / Processo': '1. Atraso de Entrada (Input Delay)', 'Duração': `${inputDelay}ms`, 'Descrição': 'Fila até os event listeners iniciarem' },
-              { 'Fase / Processo': '2. Processamento JS (Listener Duration)', 'Duração': `${processingTime}ms`, 'Descrição': 'Execução dos manipuladores JavaScript' },
-              { 'Fase / Processo': '3. Atraso de Apresentação (Render Delay)', 'Duração': `${presentationDelay}ms`, 'Descrição': 'Renderização do próximo frame na tela' },
-              { 'Fase / Processo': '⚡ Latência Total (INP)', 'Duração': `${duration}ms`, 'Descrição': `Classificação: ${statusDesc}` }
-            ]);
-            console.log('%c🔍 Objeto PerformanceEventTiming Bruto:', 'color: #94a3b8;', entry);
-            console.groupEnd();
-          } catch (logErr) {}
-
-          // Atualiza o estado: INP na barra principal atualiza a cada interacao
-          state.vitals.inp = duration;
-          if (!state.vitals.worstInp || duration > state.vitals.worstInp) {
-            state.vitals.worstInp = duration;
+          if (!currentSettings.measureLiveInp) {
+            continue;
           }
 
-          // Registra no historico de interacoes (ate 100 itens)
-          state.vitals.interactions.push({
-            id: state.vitals.interactions.length + 1,
-            time: new Date().toLocaleTimeString('pt-BR', { hour12: false }),
-            eventType: entry.name,
-            targetSelector: selector,
-            targetTag: tag,
-            targetText: textSnippet,
-            elementDescriptor: elementDescriptor,
-            duration: duration,
-            inputDelay: inputDelay,
-            processingTime: processingTime,
-            presentationDelay: presentationDelay,
-            status: duration <= 200 ? 'Bom' : (duration <= 500 ? 'Atenção' : 'Ruim'),
-            statusClass: duration <= 200 ? 'chip-good' : (duration <= 500 ? 'chip-warn' : 'chip-danger')
-          });
-
-          if (state.vitals.interactions.length > 100) {
-            state.vitals.interactions.shift();
+          if (!lastPageClickInfo || (performance.now() - lastPageClickInfo.time > 2000)) {
+            if (!entry.target || (hostElement && hostElement.contains(entry.target))) {
+              continue;
+            }
           }
 
-          // Atualiza a barra do HUD em tempo real
-          updateHudView();
+          const groupKey = (entry.interactionId && entry.interactionId > 0)
+            ? `int_${entry.interactionId}`
+            : `auto_${entry.target ? (entry.target.id || entry.target.tagName) : 'el'}_${Math.floor(entry.startTime / 120)}`;
 
-          // Se o modal estiver aberto na aba de Core Web Vitals, atualiza os dados na tela
-          if (state.isModalOpen && activeModalTabId === 'tab-vitals') {
-            renderModalContent();
+          let group = pendingInteractionGroups.get(groupKey);
+          if (!group) {
+            group = {
+              entries: [entry],
+              timer: setTimeout(() => commitInteractionGroup(groupKey), 100)
+            };
+            pendingInteractionGroups.set(groupKey, group);
+          } else {
+            group.entries.push(entry);
+            clearTimeout(group.timer);
+            group.timer = setTimeout(() => commitInteractionGroup(groupKey), 100);
           }
         }
       });
       inpObs.observe({ type: 'event', buffered: true, durationThreshold: 16 });
       activePerfObservers.push(inpObs);
-    } catch (e) {}
-  }
+    } catch (e) { }
 
-  // ---------------------------------------------------------------------------
-  // 3. BACKGROUND QUERIES (VARIANTS, GOOGLE ALERTS, SITEMAP)
-  // ---------------------------------------------------------------------------
+    try {
+      if (PerformanceObserver.supportedEntryTypes && PerformanceObserver.supportedEntryTypes.includes('long-animation-frame')) {
+        const loafObs = new PerformanceObserver((list) => {
+          if (!currentSettings.measureLiveInp && !state.throttleActive) return;
+          for (const entry of list.getEntries()) {
+            const scripts = Array.isArray(entry.scripts) ? entry.scripts.map(s => {
+              const src = s.sourceURL ? s.sourceURL.split('/').pop().split('?')[0] : (s.invoker || 'inline');
+              return {
+                invoker: s.invoker || '-',
+                invokerType: s.invokerType || 'script',
+                sourceURL: s.sourceURL || '',
+                sourceFileName: src,
+                sourceFunctionName: s.sourceFunctionName || '',
+                duration: Math.round(s.duration || 0),
+                executionStart: s.executionStart || 0
+              };
+            }) : [];
+
+            recentLoafEntries.push({
+              startTime: entry.startTime,
+              duration: entry.duration,
+              scripts
+            });
+
+            if (recentLoafEntries.length > 25) {
+              recentLoafEntries.shift();
+            }
+
+            if (scripts.length > 0) {
+              const worstScript = scripts.reduce((a, b) => ((b.duration || 0) > (a.duration || 0) ? b : a), scripts[0]);
+              const fn = worstScript.sourceFunctionName ? `:${worstScript.sourceFunctionName}()` : '';
+              state.lastLoafScript = `${worstScript.sourceFileName}${fn} (${worstScript.duration}ms)`;
+            }
+          }
+        });
+        loafObs.observe({ type: 'long-animation-frame', buffered: false });
+        activePerfObservers.push(loafObs);
+      }
+    } catch (e) { }
+  }
 
   function requestUrlVariants() {
     if (!isContextValid()) {
@@ -692,7 +2680,7 @@
           renderGoogleAlertsInBar();
         }
       });
-    } catch (e) {}
+    } catch (e) { }
   }
 
   function checkSitemap() {
@@ -721,6 +2709,20 @@
     } catch (e) {
       state.sitemapLoading = false;
     }
+  }
+
+  function checkLlmsTxt() {
+    if (!isContextValid()) return;
+    try {
+      chrome.runtime.sendMessage({ action: 'CHECK_LLMS_TXT', url: window.location.href }, (response) => {
+        if (!isContextValid() || chrome.runtime.lastError) return;
+        state.llmsTxt = response || { exists: false, status: 0 };
+        if (state.isModalOpen) {
+          const pane = shadowRoot.getElementById('tab-sitemap');
+          if (pane) loadSitemapTabContent(pane);
+        }
+      });
+    } catch (e) {}
   }
 
   function checkRobotsTxt() {
@@ -776,9 +2778,129 @@
     }
   }
 
-  // ---------------------------------------------------------------------------
-  // 3.5 SPA & HYDRATION ARCHITECTURE (NEXT.JS, NUXT, REACT, ANGULAR, STREAMING SSR)
-  // ---------------------------------------------------------------------------
+  function analyzeMixedContent() {
+    const mixedItems = [];
+    if (window.location.protocol !== 'https:') {
+      return { count: 0, items: [] };
+    }
+
+    try {
+      document.querySelectorAll('img[src^="http://"]').forEach(el => {
+        mixedItems.push({ type: 'Imagem', tag: 'img', url: el.src });
+      });
+      document.querySelectorAll('script[src^="http://"]').forEach(el => {
+        mixedItems.push({ type: 'Script JS', tag: 'script', url: el.src });
+      });
+      document.querySelectorAll('link[rel="stylesheet"][href^="http://"]').forEach(el => {
+        mixedItems.push({ type: 'Folha de Estilo (CSS)', tag: 'link', url: el.href });
+      });
+      document.querySelectorAll('iframe[src^="http://"]').forEach(el => {
+        mixedItems.push({ type: 'Iframe', tag: 'iframe', url: el.src });
+      });
+      document.querySelectorAll('audio[src^="http://"], video[src^="http://"], source[src^="http://"]').forEach(el => {
+        mixedItems.push({ type: 'Mídia', tag: 'media', url: el.src });
+      });
+    } catch (e) { }
+
+    return {
+      count: mixedItems.length,
+      items: mixedItems
+    };
+  }
+
+  function checkSslCertificate() {
+    const isHttps = window.location.protocol === 'https:';
+    state.ssl.isHttps = isHttps;
+
+    const navEntry = performance.getEntriesByType('navigation')[0];
+    const nextHop = navEntry?.nextHopProtocol || '';
+    state.ssl.tlsProtocol = nextHop;
+
+    const mixed = analyzeMixedContent();
+    state.ssl.mixedContentCount = mixed.count;
+    state.ssl.mixedContentItems = mixed.items;
+
+    const metaCsp = document.querySelector('meta[http-equiv="Content-Security-Policy" i]')?.getAttribute('content') || '';
+
+    if (!isHttps) {
+      state.ssl.loading = false;
+      state.ssl.valid = false;
+      state.ssl.status = 'insecure';
+      state.ssl.statusText = 'Inseguro (HTTP)';
+      state.ssl.tlsVersion = 'Nenhum (HTTP)';
+      state.ssl.tlsGrade = 'insecure';
+      state.ssl.tlsStatusText = 'Inseguro (Sem TLS)';
+      state.ssl.tlsRecommendation = 'O site está sendo servido via HTTP puro sem criptografia TLS. Migre para HTTPS.';
+      state.ssl.issuer = 'Nenhum';
+      state.ssl.reason = 'Página servida via HTTP inseguro sem criptografia SSL/TLS.';
+      state.ssl.securityHeaders = {
+        clickjacking: { protected: false, status: 'danger', statusText: 'Vulnerável (Ausente)', value: '', mechanism: '', recommendation: 'Adicione "Content-Security-Policy: frame-ancestors \'none\';" ou "X-Frame-Options: DENY".' },
+        contentSniffing: { protected: false, status: 'warn', statusText: 'Ausente', value: '', recommendation: 'Adicione "X-Content-Type-Options: nosniff".' },
+        csp: { active: Boolean(metaCsp), status: 'warn', statusText: metaCsp ? 'Meta CSP Detectado' : 'Ausente', raw: metaCsp, directivesPresent: [], directivesMissing: ['script-src', 'object-src', 'base-uri', 'frame-src', 'frame-ancestors'] },
+        hsts: { active: false, value: '', status: 'warn' },
+        score: 0,
+        total: 4
+      };
+      state.networkPerf = analyzeNetworkPerf(null);
+      updateHudView();
+      if (state.isModalOpen) renderModalContent();
+      return;
+    }
+
+    if (!isContextValid()) {
+      state.ssl.loading = false;
+      state.ssl.statusText = 'HTTPS Ativo';
+      state.ssl.tlsVersion = nextHop === 'h3' ? 'TLS 1.3' : 'TLS 1.3 / 1.2';
+      state.ssl.tlsGrade = nextHop === 'h3' ? 'excellent' : 'good';
+      updateHudView();
+      return;
+    }
+
+    try {
+      chrome.runtime.sendMessage(
+        { action: 'CHECK_SSL_CERTIFICATE', url: window.location.href, nextHopProtocol: nextHop, metaCsp },
+        (response) => {
+          if (!isContextValid() || chrome.runtime.lastError || !response) {
+            state.ssl.loading = false;
+            state.ssl.statusText = 'HTTPS Ativo';
+            state.ssl.tlsVersion = nextHop === 'h3' ? 'TLS 1.3' : 'TLS 1.3 / 1.2';
+            state.ssl.tlsGrade = nextHop === 'h3' ? 'excellent' : 'good';
+            updateHudView();
+            return;
+          }
+
+          state.ssl.loading = false;
+          state.ssl.valid = Boolean(response.valid);
+          state.ssl.status = response.status || 'valid';
+          state.ssl.statusText = response.statusText || 'SSL Válido';
+          state.ssl.issuer = response.issuer || 'Autoridade Certificadora';
+          state.ssl.expiresAt = response.expiresAt || null;
+          state.ssl.daysRemaining = response.daysRemaining !== undefined ? response.daysRemaining : null;
+          state.ssl.validFrom = response.validFrom || null;
+          state.ssl.hsts = Boolean(response.hsts);
+          state.ssl.hstsHeader = response.hstsHeader || null;
+          state.ssl.tlsVersion = response.tlsVersion || (nextHop === 'h3' ? 'TLS 1.3' : 'TLS 1.3');
+          state.ssl.tlsGrade = response.tlsGrade || (nextHop === 'h3' ? 'excellent' : 'good');
+          state.ssl.tlsStatusText = response.tlsStatusText || 'TLS 1.3 (Moderno & Seguro)';
+          state.ssl.tlsRecommendation = response.tlsRecommendation || '';
+          state.ssl.tlsCipher = response.tlsCipher || null;
+          state.ssl.reason = response.reason || 'Certificado SSL validado.';
+          state.ssl.securityHeaders = response.securityHeaders || null;
+          if (response.networkHeaders) {
+            state.networkPerf = analyzeNetworkPerf(response.networkHeaders);
+          } else if (!state.networkPerf) {
+            state.networkPerf = analyzeNetworkPerf(null);
+          }
+
+          updateHudView();
+          if (state.isModalOpen) renderModalContent();
+        }
+      );
+    } catch (e) {
+      state.ssl.loading = false;
+      updateHudView();
+    }
+  }
 
   let lastTrackedUrl = window.location.href;
   let hydrationDebounceTimer = null;
@@ -787,14 +2909,20 @@
 
   function cleanupObserversAndTimers() {
     if (domMutationObserver) {
-      try { domMutationObserver.disconnect(); } catch (e) {}
+      try { domMutationObserver.disconnect(); } catch (e) { }
       domMutationObserver = null;
     }
     if (activePerfObservers && activePerfObservers.length > 0) {
       activePerfObservers.forEach((obs) => {
-        try { obs.disconnect(); } catch (e) {}
+        try { obs.disconnect(); } catch (e) { }
       });
       activePerfObservers = [];
+    }
+    if (pendingInteractionGroups && pendingInteractionGroups.size > 0) {
+      pendingInteractionGroups.forEach(g => {
+        if (g.timer) clearTimeout(g.timer);
+      });
+      pendingInteractionGroups.clear();
     }
     if (spaPollerInterval) {
       clearInterval(spaPollerInterval);
@@ -806,7 +2934,6 @@
     }
   }
 
-  // Teardown observers when user navigates away or closes the tab to eliminate memory leaks
   window.addEventListener('pagehide', cleanupObserversAndTimers, { once: true });
   window.addEventListener('beforeunload', cleanupObserversAndTimers, { once: true });
 
@@ -816,7 +2943,6 @@
 
     lastTrackedUrl = newUrl;
 
-    // Reset route-dependent state & caches
     state.variants = [];
     state.variantsLoading = true;
     state.robotsTxt = {
@@ -833,30 +2959,59 @@
     state.sitemapLoading = true;
     state.headingsAnalysis = null;
     state.linksAnalysis = null;
+    state.tagsAnalysis = null;
+    state.tagsQuick = null;
+    state.techAnalysis = null;
+    state.ssl = {
+      loading: true,
+      valid: true,
+      isHttps: window.location.protocol === 'https:',
+      status: 'loading',
+      statusText: 'Validando SSL...',
+      tlsVersion: null,
+      tlsGrade: 'unknown',
+      tlsStatusText: 'Verificando TLS...',
+      tlsRecommendation: '',
+      tlsProtocol: '',
+      tlsCipher: null,
+      issuer: null,
+      expiresAt: null,
+      daysRemaining: null,
+      validFrom: null,
+      hsts: false,
+      hstsHeader: null,
+      mixedContentCount: 0,
+      mixedContentItems: [],
+      reason: 'Validando certificado...'
+    };
 
-    // Re-run DOM extraction on the newly mounted SPA route
     analyzeMetatags();
     analyzeStructuredData();
+    analyzeEditorial();
+    analyzeBreadcrumbs();
     analyzeResources();
     updateHudView();
 
-    // Re-render Apps Bar with new URL if active
     if (currentSettings.showAppsBar) {
       const appsBarSlot = shadowRoot && shadowRoot.getElementById('hud-apps-bar-slot');
       if (appsBarSlot) {
+        appsBarSlot.innerHTML = '';
         const appsUrl = getModuleUrl('apps-bar.js');
         if (appsUrl) {
-          import(appsUrl).then(m => m.renderAppsBar(appsBarSlot, window.location.href, showToast)).catch(() => {});
+          import(appsUrl).then(m => m.renderAppsBar(appsBarSlot, window.location.href, showToast, getAppsToolCallbacks())).catch(() => { });
         }
       }
     }
 
-    // Trigger async background checks for the new URL
     requestUrlVariants();
     checkSitemap();
+    checkLlmsTxt();
     checkRobotsTxt();
+    checkSslCertificate();
+    scheduleTechDetection();
+    scheduleDiffCheck();
+    schedulePersistentAutoSave(3500);
 
-    // Refresh Modal if user has it open
     if (state.isModalOpen && shadowRoot) {
       const urlSubtitle = shadowRoot.getElementById('modal-url-subtitle');
       if (urlSubtitle) urlSubtitle.textContent = window.location.href;
@@ -869,18 +3024,15 @@
   }
 
   function setupSpaRouteListener() {
-    // 1. Popstate and Hashchange
     window.addEventListener('popstate', () => handleSpaRouteTransition(window.location.href));
     window.addEventListener('hashchange', () => handleSpaRouteTransition(window.location.href));
 
-    // 2. Navigation API (Modern Chromium 102+)
     if (typeof window.navigation !== 'undefined' && window.navigation.addEventListener) {
       window.navigation.addEventListener('navigatesuccess', () => {
         handleSpaRouteTransition(window.location.href);
       });
     }
 
-    // 3. Lightweight route poller (checks every 400ms - ultra-lean, <0.001ms CPU)
     if (spaPollerInterval) {
       clearInterval(spaPollerInterval);
       spaPollerInterval = null;
@@ -898,7 +3050,7 @@
 
   function setupDomMutationObserver() {
     if (domMutationObserver) {
-      try { domMutationObserver.disconnect(); } catch (e) {}
+      try { domMutationObserver.disconnect(); } catch (e) { }
       domMutationObserver = null;
     }
 
@@ -909,7 +3061,6 @@
         const mut = mutations[i];
         const target = mut.target;
 
-        // Skip any mutations triggered inside the extension's own host element
         if (target && (target.id === 'seo-subtitles-root' || (target.closest && target.closest('#seo-subtitles-root')))) {
           continue;
         }
@@ -937,13 +3088,11 @@
 
       if (!isRelevant) return;
 
-      // Fast check if URL changed concurrently
       if (window.location.href !== lastTrackedUrl) {
         handleSpaRouteTransition(window.location.href);
         return;
       }
 
-      // Debounce hydration checks (250ms) to allow streaming hydration to settle
       clearTimeout(hydrationDebounceTimer);
       hydrationDebounceTimer = setTimeout(() => {
         const prevTitle = state.title;
@@ -955,6 +3104,8 @@
 
         analyzeMetatags();
         analyzeStructuredData();
+        analyzeEditorial();
+        analyzeBreadcrumbs();
         analyzeResources();
 
         const hasChanged = (
@@ -996,37 +3147,54 @@
     domMutationObserver = observer;
   }
 
-  // ---------------------------------------------------------------------------
-  // 4. SHADOW DOM INJECTION & UI
-  // ---------------------------------------------------------------------------
-
   function initShadowDom() {
     if (document.getElementById('seo-subtitles-root')) return;
 
     hostElement = document.createElement('div');
     hostElement.id = 'seo-subtitles-root';
-    document.documentElement.appendChild(hostElement);
+    if (hostElement.style && typeof hostElement.style.setProperty === 'function') {
+      hostElement.style.setProperty('all', 'initial', 'important');
+      hostElement.style.setProperty('position', 'static', 'important');
+      hostElement.style.setProperty('display', 'block', 'important');
+      hostElement.style.setProperty('z-index', '2147483647', 'important');
+    }
+    const targetParent = document.documentElement || document.body || document.head;
+    if (targetParent && typeof targetParent.appendChild === 'function') targetParent.appendChild(hostElement);
+
+    hostElement.addEventListener('pointerdown', () => {
+      isInteractingWithHud = true;
+      lastHudInteractionTime = performance.now();
+    }, { capture: true, passive: true });
+
+    hostElement.addEventListener('mousedown', () => {
+      isInteractingWithHud = true;
+      lastHudInteractionTime = performance.now();
+    }, { capture: true, passive: true });
+
+    hostElement.addEventListener('click', () => {
+      isInteractingWithHud = true;
+      lastHudInteractionTime = performance.now();
+      setTimeout(() => { isInteractingWithHud = false; }, 800);
+    }, { capture: true, passive: true });
 
     shadowRoot = hostElement.attachShadow({ mode: 'open' });
 
-    // Inject CSS
     const styleTag = document.createElement('style');
     styleTag.textContent = getCssStyles();
     shadowRoot.appendChild(styleTag);
 
-    // Build HUD wrapper (holds apps-bar and subtitle-bar)
     hudContainer = document.createElement('div');
-    hudContainer.className = `seo-subtitle-wrapper pos-${currentSettings.position} theme-${currentSettings.theme} font-${currentSettings.fontSize}`;
+    hudContainer.className = `seo-subtitle-wrapper pos-${currentSettings.position}`;
+    applyActiveTheme(activeThemeSetting);
     hudContainer.style.flexDirection = 'column';
     shadowRoot.appendChild(hudContainer);
 
-    // Build Modal Overlay
     modalOverlay = document.createElement('div');
-    modalOverlay.className = `seo-modal-overlay theme-${currentSettings.theme}`;
+    modalOverlay.className = `seo-modal-overlay`;
+    applyActiveTheme(activeThemeSetting);
     modalOverlay.innerHTML = getModalSkeletonHtml();
     shadowRoot.appendChild(modalOverlay);
 
-    // Build Toast
     const toast = document.createElement('div');
     toast.id = 'seo-toast';
     toast.className = 'seo-toast';
@@ -1051,16 +3219,357 @@
     return hours >= 15 && hours < 17;
   }
 
+  let autoSaveTimer = null;
+  let lastAutoSavedUrl = '';
+  let lastSavedInpCount = 0;
+
+  function getCurrentCleanDomain() {
+    try {
+      return new URL(window.location.href).hostname.replace(/^www\./i, '').toLowerCase();
+    } catch (_) {
+      return (window.location.hostname || 'local').replace(/^www\./i, '').toLowerCase();
+    }
+  }
+
+  function getLocalTimestampInfo() {
+    const now = new Date();
+    const pad = (n) => String(n).padStart(2, '0');
+    const dateStr = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+    const timeFile = `${pad(now.getHours())}-${pad(now.getMinutes())}-${pad(now.getSeconds())}`;
+    const timeDisp = `${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
+    return { dateStr, timeFile, isoLocal: `${dateStr} ${timeDisp}` };
+  }
+
+  function buildStandardExportFilename(suffix = '', ext = 'csv') {
+    const domain = getCurrentCleanDomain().replace(/[^a-z0-9.-]/gi, '_');
+    const { dateStr, timeFile } = getLocalTimestampInfo();
+    const cleanSuffix = suffix
+      ? '_' + String(suffix).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/gi, '_').replace(/^_|_$/g, '')
+      : '';
+    return `${domain}_${dateStr}_${timeFile}${cleanSuffix}.${ext}`;
+  }
+
+  function isPersistentEnabledForCurrentSite() {
+    if (isCurrentUrlExcluded()) return false;
+    if (currentSettings.persistentGlobal) return true;
+    const domain = getCurrentCleanDomain();
+    return Boolean((currentSettings.persistentDomains || {})[domain]);
+  }
+
+  async function ensureFreshTagsAnalysis() {
+    if (!state.tagsAnalysis) {
+      const tagsUrl = getModuleUrl('tags-consent-auditor.js');
+      if (tagsUrl) {
+        try {
+          const tagsMod = await import(tagsUrl);
+          state.tagsAnalysis = tagsMod.analyzeTagsAndConsent();
+        } catch (_) {}
+      }
+    }
+    return state.tagsAnalysis;
+  }
+
+  async function openPersistentHubModal() {
+    const modUrl = getModuleUrl('persistent-manager.js');
+    if (!modUrl || !shadowRoot) return;
+    try {
+      const mod = await import(modUrl);
+      await mod.openPersistentModal(shadowRoot, state, currentSettings, {
+        updateSettings: (partial) => saveSettings(partial),
+        showToast,
+        getExportRows,
+        ensureTagsAnalysis: ensureFreshTagsAnalysis,
+        markInpSaved: () => { lastSavedInpCount = state.vitals?.interactions?.length || 0; },
+        triggerAutoSaveNow: () => { lastAutoSavedUrl = ''; schedulePersistentAutoSave(400); }
+      });
+    } catch (err) {
+      showToast(`Erro ao abrir Modo Persistente: ${err.message}`);
+    }
+  }
+
+  function schedulePersistentAutoSave(delayMs = 3500) {
+    if (autoSaveTimer) {
+      clearTimeout(autoSaveTimer);
+      autoSaveTimer = null;
+    }
+    if (isCurrentUrlExcluded() || !isPersistentEnabledForCurrentSite()) return;
+    const currentHref = window.location.href;
+    if (lastAutoSavedUrl === currentHref) return;
+
+    autoSaveTimer = setTimeout(async () => {
+      if (!isContextValid() || isCurrentUrlExcluded() || !isPersistentEnabledForCurrentSite()) return;
+      if (lastAutoSavedUrl === window.location.href) return;
+
+      const modUrl = getModuleUrl('persistent-manager.js');
+      if (!modUrl) return;
+      try {
+        const mod = await import(modUrl);
+        const eligibility = await mod.checkAutoSaveEligibility(window.location.href, currentSettings);
+        if (!eligibility.allowed) {
+          if (eligibility.reason === 'cooldown_active') {
+            const waitSec = Math.ceil(eligibility.remainingMs / 1000);
+            console.log(`[Maciota SEO] Auto-save ignorado: cooldown entre páginas ativo (${waitSec}s restantes).`);
+          } else if (eligibility.reason === 'same_page_throttled') {
+            const waitMin = Math.ceil(eligibility.remainingMs / 60000);
+            console.log(`[Maciota SEO] Auto-save ignorado: página já salva recentemente (${waitMin}min restantes para regularidade configurada).`);
+          } else if (eligibility.reason === 'same_page_never') {
+            console.log(`[Maciota SEO] Auto-save ignorado: página configurada para salvar apenas 1 vez.`);
+          }
+          return;
+        }
+
+        lastAutoSavedUrl = window.location.href;
+        await ensureFreshTagsAnalysis();
+        const fullRows = currentSettings.persistentSaveFullAudit ? getExportRows() : [];
+        const hasNewInp = currentSettings.persistentSaveInp !== false && (state.vitals?.interactions?.length || 0) > lastSavedInpCount;
+        const resList = await mod.saveSnapshotToDisk(state, currentSettings, {
+          includeInp: hasNewInp,
+          includeFullAudit: Boolean(currentSettings.persistentSaveFullAudit),
+          fullAuditRows: fullRows
+        });
+        if (hasNewInp) lastSavedInpCount = state.vitals?.interactions?.length || 0;
+        if (resList.some((r) => r && r.success)) {
+          await mod.recordAutoSaveTime(window.location.href);
+          showToast(`💾 Auto-salvo em Downloads/${currentSettings.persistentFolder || 'MaciotaSEO'}/${getCurrentCleanDomain()}/`);
+        }
+      } catch (err) {
+        console.warn('[Maciota SEO] Auto-save falhou:', err);
+      }
+    }, delayMs);
+  }
+
+  async function toggleThrottleInpMode(cpuRate = 4, networkPreset = 'slow4g', forceEnable = undefined) {
+    if (!isContextValid()) {
+      showToast('Contexto da extensão atualizado. Recarregue a página (F5) para reconectar.');
+      return;
+    }
+    try {
+      console.log('[Maciota SEO] Solicitando TOGGLE_THROTTLE_INP...', { cpuRate, networkPreset, forceEnable });
+      const res = await chrome.runtime.sendMessage({
+        action: 'TOGGLE_THROTTLE_INP',
+        enable: forceEnable,
+        cpuRate,
+        networkPreset
+      });
+      console.log('[Maciota SEO] Resposta de TOGGLE_THROTTLE_INP recebida:', res);
+
+      if (res && res.success) {
+        state.throttleActive = Boolean(res.active);
+        state.throttleCpuRate = res.cpuRate || 1;
+        state.throttleNetworkPreset = res.networkPreset || 'none';
+        if (state.throttleActive) {
+          if (!currentSettings.measureLiveInp) {
+            currentSettings.measureLiveInp = true;
+            saveSettings({ measureLiveInp: true });
+          }
+          showToast(`🐢 INP Simulado ATIVO (${res.label || 'CPU 4x + 4G Lento'}) — Clique na página para medir!`);
+        } else {
+          showToast('Throttling desativado (CPU e Rede normais).');
+        }
+        const appsBarSlot = shadowRoot && shadowRoot.getElementById('hud-apps-bar-slot');
+        if (appsBarSlot && currentSettings.showAppsBar) {
+          appsBarSlot.innerHTML = '';
+        }
+        updateHudView();
+      } else {
+        const errorDetail = res?.error || (chrome.runtime?.lastError ? chrome.runtime.lastError.message : 'Sem resposta do Service Worker. Recarregue a extensão em chrome://extensions e atualize esta página (F5).');
+        console.error('[Maciota SEO] Falha ao ativar Throttling:', errorDetail, res);
+        showToast(`Não foi possível ativar Throttling: ${errorDetail}`);
+      }
+    } catch (err) {
+      console.error('[Maciota SEO] Exceção ao acionar DevTools Throttling:', err);
+      showToast(`Erro no DevTools Throttling: ${err.message || 'Verifique o console do Service Worker'}`);
+    }
+  }
+
+  async function runLighthouseOneClick(strategy = 'mobile', forceLocal = false) {
+    const modUrl = getModuleUrl('lighthouse-modal.js');
+    if (!modUrl || !shadowRoot) return;
+    try {
+      const mod = await import(modUrl);
+      await mod.launchLighthouseAudit(shadowRoot, state, currentSettings, {
+        strategy,
+        forceLocal,
+        showToast,
+        onSavePsiApiKey: (key) => saveSettings({ psiApiKey: key })
+      });
+    } catch (err) {
+      showToast(`Erro ao executar Lighthouse: ${err.message}`);
+    }
+  }
+
+  function buildInpCsvStringSync() {
+    const { isoLocal } = getLocalTimestampInfo();
+    const domain = getCurrentCleanDomain();
+    const url = window.location.href;
+    const delim = currentSettings.csvDelimiter === ';' ? ';' : ',';
+    const esc = (v) => `"${String(v ?? '').replace(/[\t\r\n]+/g, ' ').replace(/\s{2,}/g, ' ').trim().replace(/"/g, '""')}"`;
+
+    const headers = [
+      'Data_Hora', 'Dominio', 'URL', 'Aba',
+      'Interacao_ID', 'Horario', 'Evento', 'Duracao_INP_ms', 'Classificacao',
+      'Input_Delay_ms', 'Processing_ms', 'Presentation_Delay_ms',
+      'Cenario_Throttling', 'Elemento_Alvo', 'Seletor_CSS', 'Script_Bloqueante_LoAF',
+      'Invokers_Detalhados_LoAF'
+    ];
+    const rows = (state.vitals?.interactions || []).map((item) => {
+      const invokersDetail = (item.loafScripts && item.loafScripts.length > 0)
+        ? item.loafScripts.map(s => `${s.invoker} (${s.sourceFileName}:${s.duration}ms)`).join('; ')
+        : '-';
+      return [
+        isoLocal, domain, url, 'INP_Interacoes',
+        String(item.id), item.time || '', item.eventType || 'click', String(item.duration ?? 0), item.status || '',
+        String(item.inputDelay ?? 0), String(item.processingTime ?? 0), String(item.presentationDelay ?? 0),
+        item.throttleProfile || 'Padrão', item.elementDescriptor || '', item.targetSelector || '', item.culpritScript || '-',
+        invokersDetail
+      ];
+    });
+
+    return '\uFEFF' + [headers.map(esc).join(delim), ...rows.map((r) => r.map(esc).join(delim))].join('\r\n');
+  }
+
+  function exportInpCsv() {
+    if (!state.vitals.interactions || state.vitals.interactions.length === 0) {
+      showToast('Nenhum clique INP registrado ainda. Ative 🐢 INP 4G+CPU ou clique na página!');
+      return;
+    }
+    const csvContent = buildInpCsvStringSync();
+    const filename = buildStandardExportFilename('inp', 'csv');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const blobUrl = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = blobUrl;
+    a.download = filename;
+    a.click();
+    URL.revokeObjectURL(blobUrl);
+    showToast(`Planilha INP baixada: ${filename}`);
+  }
+
+  let highlighterModule = null;
+  async function getHighlighterModule() {
+    if (highlighterModule) return highlighterModule;
+    const url = getModuleUrl('onpage-highlighter.js');
+    if (!url) return null;
+    highlighterModule = await import(url);
+    return highlighterModule;
+  }
+
+  async function toggleHeadingsHighlight(forceState) {
+    const mod = await getHighlighterModule();
+    if (!mod) return false;
+    const active = mod.toggleHeadingsHighlight(forceState);
+    state.isHeadingsHighlighted = active;
+    return active;
+  }
+
+  async function toggleLinksHighlight(forceState) {
+    const mod = await getHighlighterModule();
+    if (!mod) return false;
+    const active = mod.toggleLinksHighlight(forceState);
+    state.isLinksHighlighted = active;
+    return active;
+  }
+
+  async function clearAllHighlights() {
+    const mod = await getHighlighterModule();
+    if (!mod) return;
+    mod.clearAllHighlights();
+    state.isHeadingsHighlighted = false;
+    state.isLinksHighlighted = false;
+  }
+
+  function toggleDisableCss(forceState) {
+    const target = typeof forceState === 'boolean' ? forceState : !state.isCssDisabled;
+    state.isCssDisabled = target;
+
+    const sheets = document.querySelectorAll('link[rel="stylesheet"], style');
+    sheets.forEach(el => {
+      if (el.id === 'maciota-highlighter-styles' || el.hasAttribute('data-maciota-ignore')) return;
+      el.disabled = target;
+    });
+
+    if (target) {
+      showToast('🎨 CSS DESATIVADO na página! Avaliando árvore HTML e hierarquia sem estilos.');
+    } else {
+      showToast('✓ CSS da página reativado.');
+    }
+    return target;
+  }
+
+  async function toggleDisableJs(forceState) {
+    if (!chrome.runtime || !chrome.runtime.sendMessage) {
+      showToast('Extensão desconectada.');
+      return;
+    }
+    chrome.runtime.sendMessage({
+      action: 'TOGGLE_DISABLE_JS',
+      enable: typeof forceState === 'boolean' ? forceState : !state.isJsDisabled
+    }, (res) => {
+      if (chrome.runtime.lastError || !res?.success) {
+        showToast(res?.error || 'Erro ao alternar JavaScript via Chrome DevTools.');
+        return;
+      }
+      state.isJsDisabled = Boolean(res.jsDisabled);
+      if (state.isJsDisabled) {
+        showToast('🚫 JavaScript DESATIVADO nesta aba! Recarregue a página (F5) para auditar o HTML puro do servidor.');
+      } else {
+        showToast('✓ JavaScript REATIVADO. Recarregue a página (F5).');
+      }
+    });
+  }
+
+  async function setUserAgentPreset(uaString, presetName) {
+    if (!chrome.runtime || !chrome.runtime.sendMessage) {
+      showToast('Extensão desconectada.');
+      return;
+    }
+    showToast(`Alterando User-Agent para ${presetName}... A página será recarregada.`);
+    chrome.runtime.sendMessage({
+      action: 'SET_USER_AGENT',
+      userAgent: uaString,
+      presetName
+    }, (res) => {
+      if (chrome.runtime.lastError || !res?.success) {
+        showToast(res?.error || 'Erro ao alterar User-Agent via Chrome DevTools.');
+        return;
+      }
+    });
+  }
+
+  function getAppsToolCallbacks() {
+    return {
+      isThrottleActive: () => Boolean(state.throttleActive),
+      onToggleThrottle: (cpuRate, netPreset, forceEnable) => toggleThrottleInpMode(cpuRate, netPreset, forceEnable),
+      onOpenInpLog: () => openAuditModal('tab-vitals'),
+      onExportInpCsv: () => exportInpCsv(),
+      onRunLighthouse: (strategy, forceLocal) => runLighthouseOneClick(strategy, forceLocal),
+      onConfigurePsiKey: () => {
+        const current = currentSettings.psiApiKey || '';
+        const val = prompt('Chave da API Google PageSpeed Insights (opcional — aumenta cota do Lighthouse Cloud):', current);
+        if (val !== null) {
+          saveSettings({ psiApiKey: val.trim() });
+          showToast(val.trim() ? 'Chave API PSI salva!' : 'Chave API PSI removida (usando modo público).');
+        }
+      },
+      onToggleHeadingsHighlight: () => toggleHeadingsHighlight(),
+      onToggleLinksHighlight: () => toggleLinksHighlight(),
+      onClearAllHighlights: () => clearAllHighlights(),
+      onToggleDisableJs: (forceState) => toggleDisableJs(forceState),
+      onToggleDisableCss: (forceState) => toggleDisableCss(forceState),
+      onSetUserAgent: (uaString, presetName) => setUserAgentPreset(uaString, presetName)
+    };
+  }
+
   function updateHudView() {
     if (!hudContainer) return;
 
-    // Checagem de exclusão de domínios (ex: google.com, facebook.com)
     if (isCurrentUrlExcluded()) {
       hudContainer.style.display = 'none';
       return;
     }
 
-    hudContainer.className = `seo-subtitle-wrapper pos-${currentSettings.position} theme-${currentSettings.theme} font-${currentSettings.fontSize}`;
+    hudContainer.className = `seo-subtitle-wrapper pos-${currentSettings.position}`;
+    applyActiveTheme(activeThemeSetting);
     if (!currentSettings.visible) {
       hudContainer.style.display = 'none';
       return;
@@ -1068,17 +3577,27 @@
 
     if (state.isMinimized) {
       hudContainer.innerHTML = `
-        <div class="seo-minimized-pill" id="btn-maximize-hud" title="Expandir Maciota Technical SEO [Alt+S]">
+        <div class="seo-minimized-pill" id="btn-maximize-hud" role="button" tabindex="0" title="Abrir Maciota Technical SEO [Alt+S]">
           <span class="hud-radar-dot"></span>
           <span>Maciota Technical SEO</span>
-          <span style="font-size:10px; opacity:0.7;">(Alt+S)</span>
+          <span style="font-size:14px; opacity:0.7;">(Alt+S)</span>
         </div>
       `;
       const btnMax = shadowRoot.getElementById('btn-maximize-hud');
       if (btnMax) {
-        btnMax.addEventListener('click', () => {
-          state.isMinimized = false;
-          updateHudView();
+        const handleOpen = (e) => {
+          if (e) {
+            e.preventDefault();
+            e.stopPropagation();
+          }
+          setBarCollapsed(false);
+          openAuditModal();
+        };
+        btnMax.addEventListener('click', handleOpen);
+        btnMax.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            handleOpen(e);
+          }
         });
       }
       return;
@@ -1086,7 +3605,6 @@
 
     hudContainer.style.display = 'flex';
 
-    // 1. Slot Dedicado para Barra de Aplicativos (Nunca duplica)
     let appsBarSlot = shadowRoot.getElementById('hud-apps-bar-slot');
     if (!appsBarSlot) {
       appsBarSlot = document.createElement('div');
@@ -1100,7 +3618,7 @@
         if (appsUrl) {
           import(appsUrl)
             .then((module) => {
-              module.renderAppsBar(appsBarSlot, window.location.href, showToast);
+              module.renderAppsBar(appsBarSlot, window.location.href, showToast, getAppsToolCallbacks());
             })
             .catch((err) => console.warn('Could not load apps-bar module:', err));
         }
@@ -1109,12 +3627,11 @@
       appsBarSlot.innerHTML = '';
     }
 
-    // 2. Barra Principal de Legenda
     let subtitleBar = shadowRoot.getElementById('seo-hud-bar');
     const isUnfolded = Boolean(currentSettings.isBarUnfolded);
+    const isSitePersistOn = isPersistentEnabledForCurrentSite();
 
     if (!subtitleBar) {
-      // Primeira montagem do DOM
       subtitleBar = document.createElement('div');
       subtitleBar.id = 'seo-hud-bar';
       subtitleBar.className = `seo-subtitle-bar ${isUnfolded ? 'is-unfolded' : ''}`;
@@ -1122,7 +3639,6 @@
       const mainRow = document.createElement('div');
       mainRow.className = 'hud-main-row';
 
-      // 2.1 Brand (Maciota SEO)
       const brandWrap = document.createElement('div');
       brandWrap.className = 'hud-brand';
       brandWrap.id = 'hud-brand-wrap';
@@ -1133,17 +3649,15 @@
       `;
       mainRow.appendChild(brandWrap);
 
-      // 2.2 Slot de Notificações Google (Bomba Updates & Ouro Search Central)
       const alertsSlot = document.createElement('div');
       alertsSlot.className = 'hud-alerts-slot';
       alertsSlot.id = 'hud-alerts-slot';
       mainRow.appendChild(alertsSlot);
 
-      // 2.3 Caixa de seleção para ativar segunda barra de aplicativos rápidos
       const appsToggle = document.createElement('label');
       appsToggle.className = `hud-apps-checkbox-label ${currentSettings.showAppsBar ? 'is-active' : ''}`;
       appsToggle.id = 'hud-apps-toggle-wrap';
-      appsToggle.title = 'Ativar/desativar segunda barra de aplicativos (GSC, GA4, Semrush, Botify, Screaming Frog CLI)';
+      appsToggle.title = 'Ativar/desativar segunda barra de aplicativos (GSC, GA4, INP 4G+CPU, Lighthouse, Semrush, SFrog CLI)';
       appsToggle.innerHTML = `
         <input type="checkbox" id="hud-checkbox-apps" ${currentSettings.showAppsBar ? 'checked' : ''}>
         <span class="apps-label-text">⚡ Apps</span>
@@ -1160,25 +3674,68 @@
         });
       }
 
-      // 2.4 Chips Primários
+      const persistToggle = document.createElement('label');
+      persistToggle.className = `hud-apps-checkbox-label hud-persist-checkbox-label ${isSitePersistOn ? 'is-active' : ''}`;
+      persistToggle.id = 'hud-persist-toggle-wrap';
+      persistToggle.title = currentSettings.persistentGlobal
+        ? 'Modo Persistente Global ATIVO (todos os websites). Clique na xícara ☕ para configurar.'
+        : `Modo Persistente: salvar automaticamente dados de ${getCurrentCleanDomain()} na pasta definida`;
+      persistToggle.innerHTML = `
+        <input type="checkbox" id="hud-checkbox-persist" ${isSitePersistOn ? 'checked' : ''}>
+        <span class="apps-label-text">💾</span>
+      `;
+      mainRow.appendChild(persistToggle);
+
+      const persistCheckbox = persistToggle.querySelector('#hud-checkbox-persist');
+      if (persistCheckbox) {
+        persistCheckbox.addEventListener('change', (e) => {
+          e.stopPropagation();
+          const domain = getCurrentCleanDomain();
+          const map = { ...(currentSettings.persistentDomains || {}) };
+          if (currentSettings.persistentGlobal && !persistCheckbox.checked) {
+            delete map[domain];
+            saveSettings({ persistentGlobal: false, persistentDomains: map });
+            showToast('Modo Persistente Global desativado.');
+            return;
+          }
+          if (persistCheckbox.checked) {
+            map[domain] = true;
+            saveSettings({ persistentDomains: map });
+            showToast(`💾 Modo Persistente ATIVO para ${domain}!`);
+            lastAutoSavedUrl = '';
+            schedulePersistentAutoSave(500);
+          } else {
+            delete map[domain];
+            saveSettings({ persistentDomains: map });
+            showToast(`Modo Persistente desativado para ${domain}.`);
+          }
+        });
+      }
+
       const primaryChips = document.createElement('div');
       primaryChips.className = 'hud-chips-primary';
       primaryChips.id = 'hud-chips-primary';
       primaryChips.innerHTML = renderPrimaryChipsHtml();
+      primaryChips.addEventListener('wheel', (e) => {
+        if (e.deltaY) {
+          primaryChips.scrollLeft += e.deltaY;
+          e.preventDefault();
+        }
+      }, { passive: false });
       mainRow.appendChild(primaryChips);
 
-      // 2.5 Ações Rápidas (Café Afiliado, Copiar, Detalhes, Seta para Desdobrar, Minimizar)
       const actionsWrap = document.createElement('div');
       actionsWrap.className = 'hud-actions';
       actionsWrap.id = 'hud-actions';
       actionsWrap.innerHTML = `
-        <a href="https://www.buymeacoffee.com/joseseoayres" target="_blank" rel="noopener noreferrer" class="hud-btn hud-btn-coffee ${isCoffeeTime() ? 'is-coffee-time' : 'is-coffee-mono'}" id="hud-coffee-btn" title="Que tal um cafezinho? Link afiliado" data-tooltip="Que tal um cafezinho? Link afiliado">
+        <button class="hud-btn hud-btn-coffee ${isCoffeeTime() || isSitePersistOn ? 'is-coffee-time' : 'is-coffee-mono'}" id="hud-coffee-btn" title="${t('coffee_title')}" data-tooltip="☕ Buy me a coffee">
           ☕
-        </a>
+        </button>
         <button class="hud-btn hud-btn-copy" id="hud-quick-copy" title="Copiar resumo SEO para Excel / Google Docs (1 clique)">
           📋
         </button>
-        <button class="hud-btn" id="hud-open-details" title="Ver auditoria detalhada">
+        ${renderFindingsCounterHtml()}
+        <button class="hud-btn hud-btn-details" id="hud-open-details" title="Ver auditoria detalhada">
           🔍 Detalhes
         </button>
         <button class="hud-btn hud-btn-unfold ${isUnfolded ? 'active' : ''}" id="hud-toggle-unfold" title="${isUnfolded ? 'Recolher opções adicionais' : 'Desdobrar opções adicionais'}">
@@ -1191,7 +3748,6 @@
       mainRow.appendChild(actionsWrap);
       subtitleBar.appendChild(mainRow);
 
-      // 2.6 Fileira Secundária de Chips (Controlada pela seta)
       const secondaryRow = document.createElement('div');
       secondaryRow.className = `hud-secondary-row ${isUnfolded ? 'is-open' : ''}`;
       secondaryRow.id = 'hud-secondary-row';
@@ -1203,11 +3759,15 @@
 
       hudContainer.appendChild(subtitleBar);
 
-      // Listeners na barra
       subtitleBar.addEventListener('click', (e) => {
+        isInteractingWithHud = true;
+        lastHudInteractionTime = performance.now();
+        setTimeout(() => { isInteractingWithHud = false; }, 800);
+
         if (e.target.closest('#hud-coffee-btn')) {
           e.stopPropagation();
-          return; // Permite abrir o link afiliado sem abrir o modal
+          openPersistentHubModal();
+          return;
         }
         if (e.target.closest('#hud-quick-copy')) {
           e.stopPropagation();
@@ -1220,38 +3780,37 @@
           saveSettings({ isBarUnfolded: currentSettings.isBarUnfolded });
           return;
         }
-        if (e.target.closest('#hud-apps-toggle-wrap')) {
-          return; // Clique gerenciado pelo checkbox de apps
+        if (e.target.closest('#hud-apps-toggle-wrap') || e.target.closest('#hud-persist-toggle-wrap')) {
+          return; // Clique gerenciado pelos checkboxes da barra
         }
         if (e.target.closest('#hud-minimize-btn')) {
           e.stopPropagation();
-          state.isMinimized = true;
-          updateHudView();
+          setBarCollapsed(true);
           return;
         }
         if (e.target.closest('.hud-alert-btn')) {
           return; // Click handled by alert button
         }
 
-        // Navegação direta: Se o usuário clicou em um chip específico, abre a aba correspondente
         const chip = e.target.closest('.hud-chip');
         if (chip && chip.dataset.tab) {
           e.stopPropagation();
-          openAuditModal(chip.dataset.tab);
+          openAuditModal(chip.dataset.tab, chip.dataset.card || null);
+          return;
+        }
+        if (e.target.closest('#hud-findings-counter')) {
+          e.stopPropagation();
+          openAuditModal('tab-findings');
           return;
         }
 
-        // Se clicou em "Detalhes" ou na barra geral
         openAuditModal('tab-meta');
       });
 
       renderGoogleAlertsInBar();
     } else {
-      // ATUALIZAÇÃO IN-PLACE SEM DESTRUIR O DOM:
-      // Impede tremores, reflows violentos e duplicações ao alterar valores de métricas!
       subtitleBar.className = `seo-subtitle-bar ${isUnfolded ? 'is-unfolded' : ''}`;
 
-      // Atualiza o estado da caixa de apps
       const appsCheckbox = shadowRoot.getElementById('hud-checkbox-apps');
       const appsToggle = shadowRoot.getElementById('hud-apps-toggle-wrap');
       if (appsCheckbox && appsToggle) {
@@ -1259,14 +3818,34 @@
         appsToggle.classList.toggle('is-active', currentSettings.showAppsBar);
       }
 
-      // Atualiza o botão de cafezinho
+      const persistCheckbox = shadowRoot.getElementById('hud-checkbox-persist');
+      const persistToggle = shadowRoot.getElementById('hud-persist-toggle-wrap');
+      if (persistCheckbox && persistToggle) {
+        persistCheckbox.checked = isSitePersistOn;
+        persistToggle.classList.toggle('is-active', isSitePersistOn);
+        persistToggle.title = currentSettings.persistentGlobal
+          ? 'Modo Persistente Global ATIVO (todos os websites). Clique na xícara ☕ para configurar.'
+          : `Modo Persistente: salvar automaticamente dados de ${getCurrentCleanDomain()} na pasta definida`;
+      }
+
+      let findingsBtn = shadowRoot.getElementById('hud-findings-counter');
+      if (findingsBtn) {
+        const tempDiv = document.createElement('div');
+        tempDiv.innerHTML = renderFindingsCounterHtml();
+        const newCounter = tempDiv.firstElementChild;
+        if (newCounter) {
+          findingsBtn.className = newCounter.className;
+          findingsBtn.innerHTML = newCounter.innerHTML;
+          findingsBtn.title = newCounter.title;
+          findingsBtn.setAttribute('aria-label', newCounter.getAttribute('aria-label') || '');
+        }
+      }
       const coffeeBtn = shadowRoot.getElementById('hud-coffee-btn');
       if (coffeeBtn) {
-        const isCoffee = isCoffeeTime();
+        const isCoffee = isCoffeeTime() || isSitePersistOn;
         coffeeBtn.className = `hud-btn hud-btn-coffee ${isCoffee ? 'is-coffee-time' : 'is-coffee-mono'}`;
       }
 
-      // Atualiza a seta de desdobrar
       const unfoldBtn = shadowRoot.getElementById('hud-toggle-unfold');
       if (unfoldBtn) {
         unfoldBtn.className = `hud-btn hud-btn-unfold ${isUnfolded ? 'active' : ''}`;
@@ -1274,13 +3853,11 @@
         unfoldBtn.innerHTML = `<span class="hud-unfold-arrow">${isUnfolded ? '▴' : '▾'}</span>`;
       }
 
-      // Atualiza os chips primários no local
       const primaryChips = shadowRoot.getElementById('hud-chips-primary');
       if (primaryChips) {
         primaryChips.innerHTML = renderPrimaryChipsHtml();
       }
 
-      // Atualiza a fileira secundária
       let secondaryRow = shadowRoot.getElementById('hud-secondary-row');
       if (secondaryRow) {
         if (isUnfolded) {
@@ -1298,102 +3875,280 @@
     }
   }
 
+  /* ---------------------------------------------------------------------------
+     SECTION 3 & 4: CHIP STATES, FINDINGS COUNTER & PERSISTENT COLLAPSE
+  --------------------------------------------------------------------------- */
+  function createChipHtml({ name, value, state: chipState, minWidthClass, tab, card, title }) {
+    let stateLabel = '';
+    let icon = '';
+    switch (chipState) {
+      case 'loading':
+        stateLabel = 'Verificando';
+        icon = '';
+        break;
+      case 'ok':
+        stateLabel = 'OK';
+        icon = '';
+        break;
+      case 'warn':
+        stateLabel = 'Alerta';
+        icon = '!';
+        break;
+      case 'err':
+        stateLabel = 'Erro';
+        icon = '✕';
+        break;
+      case 'not_detected':
+        stateLabel = 'Não detectado';
+        icon = '?';
+        break;
+      case 'not_verified':
+        stateLabel = 'Não verificado';
+        icon = '○';
+        break;
+      default:
+        stateLabel = 'OK';
+        icon = '';
+    }
+    const ariaLabel = `${name}: ${value}, ${stateLabel}`;
+    const iconHtml = icon ? `<span class="chip-state-icon" aria-hidden="true">${icon}</span>` : '';
+    const cardAttr = card ? `data-card="${escapeHtml(card)}"` : '';
+
+    return `
+      <button type="button" class="hud-chip" data-state="${chipState}" data-tab="${escapeHtml(tab || 'tab-meta')}" ${cardAttr} title="${escapeHtml(title || name)}" aria-label="${escapeHtml(ariaLabel)}">
+        <span class="chip-label">${escapeHtml(name)}</span>
+        <span class="chip-val ${minWidthClass || ''}">${escapeHtml(value)}${iconHtml}</span>
+      </button>
+    `;
+  }
+
+  function getFindingsCounts() {
+    const list = getAllFindingsList();
+    const errors = list.filter(f => f.severity === 'err').length;
+    const warnings = list.filter(f => f.severity === 'warn').length;
+    return { errors, warnings };
+  }
+
+  function renderFindingsCounterHtml() {
+    const { errors, warnings } = getFindingsCounts();
+    const errWord = errors === 1 ? t('error') : t('errors');
+    const warnWord = warnings === 1 ? t('warning') : t('warnings');
+    if (errors === 0 && warnings === 0) {
+      return `<button type="button" class="hud-findings-counter is-zero" id="hud-findings-counter" title="0 ${errWord} · 0 ${warnWord}" aria-label="0 ${errWord} · 0 ${warnWord}">0 ${errWord} · 0 ${warnWord}</button>`;
+    }
+    return `<button type="button" class="hud-findings-counter has-findings" id="hud-findings-counter" title="${errors} ${errWord} · ${warnings} ${warnWord}" aria-label="${errors} ${errWord} · ${warnings} ${warnWord}">
+      <span class="counter-err">${errors} ${errWord}</span> · <span class="counter-warn">${warnings} ${warnWord}</span>
+    </button>`;
+  }
+
+  function setBarCollapsed(isCollapsed) {
+    state.isMinimized = Boolean(isCollapsed);
+    try {
+      chrome.storage.local.set({ 'maciota.barCollapsed': state.isMinimized });
+    } catch (_) {}
+    updateHudView();
+  }
+
+  function renderVitalsChipHtml() {
+    const ttfbVal = state.vitals.ttfb !== null ? `${state.vitals.ttfb}ms` : '...';
+    const ttfbState = state.vitals.ttfb === null ? 'loading' : (state.vitals.ttfb < 800 ? 'ok' : (state.vitals.ttfb < 1800 ? 'warn' : 'err'));
+
+    const fcpVal = state.vitals.fcp !== null ? `${(state.vitals.fcp / 1000).toFixed(1)}s` : '...';
+    const fcpState = state.vitals.fcp === null ? 'loading' : (state.vitals.fcp < 1800 ? 'ok' : (state.vitals.fcp < 3000 ? 'warn' : 'err'));
+
+    const lcpVal = state.vitals.lcp !== null ? `${(state.vitals.lcp / 1000).toFixed(1)}s` : '...';
+    const lcpState = state.vitals.lcp === null ? 'loading' : (state.vitals.lcp < 2500 ? 'ok' : (state.vitals.lcp < 4000 ? 'warn' : 'err'));
+
+    const clsVal = state.vitals.cls !== undefined ? state.vitals.cls : 0;
+    const clsState = clsVal < 0.1 ? 'ok' : (clsVal < 0.25 ? 'warn' : 'err');
+
+    const inpVal = state.vitals.inp !== null ? `${state.vitals.inp}ms` : '--';
+    const inpState = state.vitals.inp === null ? 'not_verified' : (state.vitals.inp <= 200 ? 'ok' : (state.vitals.inp <= 500 ? 'warn' : 'err'));
+
+    let vitalsOverall = 'ok';
+    if ([ttfbState, fcpState, lcpState, clsState, inpState].includes('err')) vitalsOverall = 'err';
+    else if ([ttfbState, fcpState, lcpState, clsState, inpState].includes('warn')) vitalsOverall = 'warn';
+    else if ([ttfbState, fcpState, lcpState].includes('loading')) vitalsOverall = 'loading';
+
+    const icon = vitalsOverall === 'err' ? '✕' : (vitalsOverall === 'warn' ? '!' : '');
+    const iconHtml = icon ? `<span class="chip-state-icon" aria-hidden="true">${icon}</span>` : '';
+
+    return `
+      <button type="button" class="hud-chip hud-chip-vitals" data-state="${vitalsOverall}" data-tab="tab-vitals" data-card="card-vitals-web-vitals" title="Core Web Vitals & Performance: TTFB, FCP, LCP, CLS, INP" aria-label="Core Web Vitals: TTFB ${ttfbVal}, FCP ${fcpVal}, LCP ${lcpVal}, CLS ${clsVal}, INP ${inpVal}">
+        <span class="chip-label">TTFB</span>
+        <span class="chip-val chip-val-ttfb">${ttfbVal}</span>
+        <span class="chip-label" style="margin-left:4px;">FCP</span>
+        <span class="chip-val chip-val-fcp">${fcpVal}</span>
+        <span class="chip-label" style="margin-left:4px;">LCP</span>
+        <span class="chip-val chip-val-lcp">${lcpVal}</span>
+        <span class="chip-label" style="margin-left:4px;">CLS</span>
+        <span class="chip-val chip-val-cls">${clsVal}</span>
+        <span class="chip-label" style="margin-left:4px;">INP</span>
+        <span class="chip-val chip-val-inp">${inpVal}</span>
+        ${iconHtml}
+      </button>
+    `;
+  }
+
   function renderPrimaryChipsHtml() {
     const chips = [];
     const cfg = currentSettings.chips || {};
 
-    // 1. Status (com indicador de redirect se houver)
     if (cfg.status) {
+      let stState = 'ok';
+      let stVal = '200 OK';
+      let stTitle = 'Status HTTP 200 OK';
       if (state.hasRedirect) {
-        chips.push(`
-          <div class="hud-chip" data-tab="tab-meta" title="Redirecionamento detectado (${state.redirectCount} salto(s) na navegação - ${state.redirectDuration}ms)">
-            <span class="chip-label">HTTP</span>
-            <span class="chip-val chip-val-status chip-warn">30x ➔ 200 (${state.redirectCount}x)</span>
-          </div>
-        `);
+        stState = 'warn';
+        stVal = `30x ➔ 200 (${state.redirectCount}x)`;
+        stTitle = `Redirecionamento detectado (${state.redirectCount} salto(s) - ${state.redirectDuration}ms)`;
+      } else if (state.status >= 400) {
+        stState = 'err';
+        stVal = `HTTP ${state.status}`;
+        stTitle = `Status HTTP de Erro: ${state.status}`;
+      }
+      chips.push(createChipHtml({
+        name: 'HTTP',
+        value: stVal,
+        state: stState,
+        minWidthClass: 'chip-val-status',
+        tab: 'tab-meta',
+        card: 'card-meta-status',
+        title: stTitle
+      }));
+    }
+
+    if (cfg.ssl !== false) {
+      let sslState = 'ok';
+      let sslVal = 'SSL OK';
+      let sslTitle = 'SSL: Válido e Seguro';
+      if (state.ssl.loading) {
+        sslState = 'loading';
+        sslVal = 'Verificando';
+        sslTitle = 'SSL: Validando certificado de segurança...';
+      } else if (!state.ssl.isHttps) {
+        sslState = 'err';
+        sslVal = 'Inseguro (HTTP)';
+        sslTitle = 'SSL: Conexão insegura via HTTP puro sem certificado de segurança.';
+      } else if (!state.ssl.valid) {
+        sslState = 'err';
+        sslVal = 'SSL Inválido';
+        sslTitle = `SSL: Certificado inválido ou expirado! (${state.ssl.reason})`;
+      } else if (state.ssl.mixedContentCount > 0) {
+        sslState = 'warn';
+        sslVal = `SSL Misto (${state.ssl.mixedContentCount})`;
+        sslTitle = `SSL: Válido, mas detectado ${state.ssl.mixedContentCount} recurso(s) HTTP misto(s).`;
+      } else if (state.ssl.daysRemaining !== null && state.ssl.daysRemaining < 15) {
+        sslState = 'warn';
+        sslVal = `Expira ${state.ssl.daysRemaining}d`;
+        sslTitle = `SSL: Válido, mas expira em ${state.ssl.daysRemaining} dias (${state.ssl.expiresAt})`;
       } else {
-        chips.push(`
-          <div class="hud-chip" data-tab="tab-meta" title="Status HTTP 200 OK (Acesso direto sem redirecionamento)">
-            <span class="chip-label">HTTP</span>
-            <span class="chip-val chip-val-status chip-good">200 OK</span>
-          </div>
-        `);
+        const daysStr = state.ssl.daysRemaining !== null ? ` (${state.ssl.daysRemaining}d)` : '';
+        sslVal = `SSL OK${daysStr}`;
+        sslTitle = `SSL: Válido e Seguro!${daysStr} | Emissor: ${state.ssl.issuer}`;
       }
+      chips.push(createChipHtml({
+        name: 'SSL',
+        value: sslVal,
+        state: sslState,
+        minWidthClass: 'chip-val-ssl',
+        tab: 'tab-meta',
+        card: 'card-meta-ssl',
+        title: sslTitle
+      }));
     }
 
-    // 2. Core Web Vitals (TTFB, FCP, LCP, CLS, INP - Todos agrupados lado a lado)
-    if (cfg.vitals || cfg.ttfb) {
-      const ttfbText = state.vitals.ttfb !== null ? `${state.vitals.ttfb}ms` : '...';
-      const ttfbClass = state.vitals.ttfb === null ? '' : (state.vitals.ttfb < 800 ? 'chip-good' : (state.vitals.ttfb < 1800 ? 'chip-warn' : 'chip-danger'));
-
-      const fcpText = state.vitals.fcp !== null ? `${(state.vitals.fcp / 1000).toFixed(1)}s` : '...';
-      const fcpClass = state.vitals.fcp === null ? '' : (state.vitals.fcp < 1800 ? 'chip-good' : (state.vitals.fcp < 3000 ? 'chip-warn' : 'chip-danger'));
-
-      const lcpText = state.vitals.lcp !== null ? `${(state.vitals.lcp / 1000).toFixed(1)}s` : '...';
-      const lcpClass = state.vitals.lcp === null ? '' : (state.vitals.lcp < 2500 ? 'chip-good' : (state.vitals.lcp < 4000 ? 'chip-warn' : 'chip-danger'));
-
-      const clsVal = state.vitals.cls !== undefined ? state.vitals.cls : 0;
-      const clsClass = clsVal < 0.1 ? 'chip-good' : (clsVal < 0.25 ? 'chip-warn' : 'chip-danger');
-
-      const inpText = state.vitals.inp !== null ? `${state.vitals.inp}ms` : '--';
-      const inpClass = state.vitals.inp === null ? '' : (state.vitals.inp <= 200 ? 'chip-good' : (state.vitals.inp <= 500 ? 'chip-warn' : 'chip-danger'));
-      const inpTitle = state.vitals.inp !== null 
-        ? `INP: Último ${state.vitals.inp}ms | Pior: ${state.vitals.worstInp || state.vitals.inp}ms (${state.vitals.interactions.length} interações registradas)`
-        : 'INP: Aguardando primeira interação na página (clique ou teclado)...';
-
-      chips.push(`
-        <div class="hud-chip hud-chip-vitals" data-tab="tab-vitals" title="Core Web Vitals & Performance: TTFB, FCP, LCP, CLS, INP (Clique para ver logs de interações)">
-          <span class="chip-label">TTFB</span>
-          <span class="chip-val chip-val-ttfb ${ttfbClass}">${ttfbText}</span>
-          <span class="chip-label" style="margin-left:4px;">FCP</span>
-          <span class="chip-val chip-val-fcp ${fcpClass}">${fcpText}</span>
-          <span class="chip-label" style="margin-left:4px;">LCP</span>
-          <span class="chip-val chip-val-lcp ${lcpClass}">${lcpText}</span>
-          <span class="chip-label" style="margin-left:4px;">CLS</span>
-          <span class="chip-val chip-val-cls ${clsClass}">${clsVal}</span>
-          <span class="chip-label" style="margin-left:4px;" title="${escapeHtml(inpTitle)}">INP</span>
-          <span class="chip-val chip-val-inp ${inpClass}" title="${escapeHtml(inpTitle)}">${inpText}</span>
-        </div>
-      `);
+    if (cfg.doctype !== false) {
+      let dtState = 'ok';
+      let dtVal = state.doctype?.label || 'HTML5';
+      if (state.doctype?.status === 'danger') dtState = 'err';
+      else if (state.doctype?.status === 'warn') dtState = 'warn';
+      chips.push(createChipHtml({
+        name: 'DocType',
+        value: dtVal,
+        state: dtState,
+        minWidthClass: 'chip-val-doctype',
+        tab: 'tab-meta',
+        card: 'card-meta-doctype',
+        title: `DocType: ${state.doctype?.type || 'HTML5'}`
+      }));
     }
 
-    // 4. Title
+    if (cfg.lang !== false) {
+      let langState = 'ok';
+      let langVal = state.lang?.code || state.lang?.label || 'Não detectado';
+      if (!state.lang?.code) {
+        langState = 'not_detected';
+        langVal = 'Não detectado';
+      } else if (state.lang?.status === 'warn') {
+        langState = 'warn';
+      } else if (state.lang?.status === 'danger') {
+        langState = 'err';
+      }
+      chips.push(createChipHtml({
+        name: 'Lang',
+        value: langVal,
+        state: langState,
+        minWidthClass: 'chip-val-lang',
+        tab: 'tab-meta',
+        card: 'card-meta-lang',
+        title: state.lang?.summary || `HTML lang="${state.lang?.code || 'ausente'}"`
+      }));
+    }
+
+    if (cfg.contentType !== false) {
+      let ctState = 'ok';
+      let ctVal = state.contentType?.label || 'UTF-8';
+      if (state.contentType?.status === 'danger') ctState = 'err';
+      else if (state.contentType?.status === 'warn') ctState = 'warn';
+      chips.push(createChipHtml({
+        name: 'Content',
+        value: ctVal,
+        state: ctState,
+        minWidthClass: 'chip-val-content-type',
+        tab: 'tab-meta',
+        card: 'card-meta-content-type',
+        title: `Content-Type: ${state.contentType?.summary || 'text/html; charset=UTF-8'}`
+      }));
+    }
+
+    if (cfg.social !== false) {
+      let socState = 'ok';
+      let socVal = state.social?.label || 'Não detectado';
+      if (state.social?.status === 'danger' || !state.social?.hasOg && !state.social?.hasTwitter) {
+        socState = 'not_detected';
+        socVal = 'Não detectado';
+      } else if (state.social?.status === 'warn') {
+        socState = 'warn';
+      }
+      chips.push(createChipHtml({
+        name: 'Social',
+        value: socVal,
+        state: socState,
+        minWidthClass: 'chip-val-social',
+        tab: 'tab-meta',
+        card: 'card-meta-social',
+        title: `Social Cards: ${state.social?.summary || 'OpenGraph / Twitter Card'}`
+      }));
+    }
+
+    if ((cfg.vitals || cfg.ttfb) && !Boolean(currentSettings.isBarUnfolded)) {
+      chips.push(renderVitalsChipHtml());
+    }
+
     if (cfg.title) {
-      const tClass = state.titleStatus === 'good' ? 'chip-good' : (state.titleStatus === 'warn' ? 'chip-warn' : 'chip-danger');
-      chips.push(`
-        <div class="hud-chip" data-tab="tab-meta" title="Title: ${escapeHtml(state.title)}">
-          <span class="chip-label">Title</span>
-          <span class="chip-val chip-val-len ${tClass}">${state.titleLength}ch</span>
-        </div>
-      `);
-    }
-
-    // 5. Canonical
-    if (cfg.canonical) {
-      const cClass = state.canonicalStatus === 'good' ? 'chip-good' : (state.canonicalStatus === 'warn' ? 'chip-warn' : 'chip-danger');
-      const cLabel = state.canonicalStatus === 'good' ? '✓ OK' : (state.canonical ? 'Diverge' : 'Falta');
-      chips.push(`
-        <div class="hud-chip" data-tab="tab-meta" title="Canonical: ${escapeHtml(state.canonical || 'Não declarada')}">
-          <span class="chip-label">Canônica</span>
-          <span class="chip-val chip-val-canon ${cClass}">${cLabel}</span>
-        </div>
-      `);
-    }
-
-    // 6. Sitemap (v2.0)
-    if (cfg.sitemap) {
-      let sText = '...';
-      let sClass = 'chip-warn';
-      if (!state.sitemapLoading && state.sitemapResult) {
-        sText = state.sitemapResult.listed ? '✓ Listada' : '✕ Ausente';
-        sClass = state.sitemapResult.listed ? 'chip-good' : 'chip-danger';
-      }
-      chips.push(`
-        <div class="hud-chip" data-tab="tab-sitemap" title="Presença no Sitemap XML">
-          <span class="chip-label">Sitemap</span>
-          <span class="chip-val chip-val-sitemap ${sClass}">${sText}</span>
-        </div>
-      `);
+      let tState = 'ok';
+      if (state.titleStatus === 'danger' || state.titleLength === 0) tState = 'err';
+      else if (state.titleStatus === 'warn') tState = 'warn';
+      chips.push(createChipHtml({
+        name: 'Title',
+        value: `${state.titleLength}ch`,
+        state: tState,
+        minWidthClass: 'chip-val-title',
+        tab: 'tab-meta',
+        card: 'card-meta-title',
+        title: `Title: ${state.title || 'Ausente'}`
+      }));
     }
 
     return chips.join('');
@@ -1403,109 +4158,273 @@
     const chips = [];
     const cfg = currentSettings.chips || {};
 
-    // 7. Description
-    if (cfg.desc) {
-      const dClass = state.descriptionStatus === 'good' ? 'chip-good' : 'chip-warn';
-      chips.push(`
-        <div class="hud-chip" data-tab="tab-meta" title="Description: ${escapeHtml(state.description)}">
-          <span class="chip-label">Desc</span>
-          <span class="chip-val chip-val-len ${dClass}">${state.descriptionLength}ch</span>
-        </div>
-      `);
+    if (cfg.canonical) {
+      let cState = 'ok';
+      let cVal = 'OK';
+      if (!state.canonical) {
+        cState = 'err';
+        cVal = 'Não detectada';
+      } else if (state.canonicalStatus === 'warn' || state.canonical !== window.location.href.split('#')[0]) {
+        cState = 'warn';
+        cVal = 'Diverge';
+      }
+      chips.push(createChipHtml({
+        name: 'Canônica',
+        value: cVal,
+        state: cState,
+        minWidthClass: 'chip-val-canon',
+        tab: 'tab-meta',
+        card: 'card-meta-canonical',
+        title: `Canônica: ${state.canonical || 'Não declarada'}`
+      }));
     }
 
-    // 8. Robots (Meta Robots)
-    if (cfg.robots) {
-      const rClass = state.robotsStatus === 'good' ? 'chip-good' : 'chip-danger';
-      const rShort = state.robots.toLowerCase().includes('noindex') ? 'noindex' : 'index';
-      chips.push(`
-        <div class="hud-chip" data-tab="tab-meta" title="Meta Robots: ${escapeHtml(state.robots)}">
-          <span class="chip-label">Robots</span>
-          <span class="chip-val chip-val-robots ${rClass}">${rShort}</span>
-        </div>
-      `);
-    }
-
-    // 8.1 Robots.txt (Googlebot / RFC 9309)
-    if (cfg.robotsTxt) {
-      let rText = '...';
-      let rClass = 'chip-warn';
-      let rTitle = 'Robots.txt: Verificando diretivas...';
-      if (state.robotsTxt && !state.robotsTxt.loading) {
-        if (state.robotsTxt.isBlocked) {
-          rText = '✕ Bloq';
-          rClass = 'chip-danger';
-          rTitle = `Robots.txt: BLOQUEADO (${state.robotsTxt.matchedRule || state.robotsTxt.reason})`;
+    if (cfg.sitemap) {
+      let sState = 'ok';
+      let sVal = 'Listada';
+      if (state.sitemapLoading) {
+        sState = 'loading';
+        sVal = 'Verificando';
+      } else if (state.sitemapResult) {
+        if (state.sitemapResult.listed) {
+          sState = 'ok';
+          sVal = 'Listada';
         } else {
-          rText = '✓ OK';
-          rClass = 'chip-good';
-          rTitle = `Robots.txt: Liberado para rastreamento (${state.robotsTxt.reason || 'OK'})`;
+          sState = 'not_detected';
+          sVal = 'Não detectada';
         }
       }
-      chips.push(`
-        <div class="hud-chip" data-tab="tab-meta" title="${escapeHtml(rTitle)}">
-          <span class="chip-label">Robots.txt</span>
-          <span class="chip-val chip-val-robots-txt ${rClass}">${rText}</span>
-        </div>
-      `);
+      chips.push(createChipHtml({
+        name: 'Sitemap',
+        value: sVal,
+        state: sState,
+        minWidthClass: 'chip-val-sitemap',
+        tab: 'tab-sitemap',
+        card: 'card-sitemap',
+        title: 'Presença no Sitemap XML'
+      }));
     }
 
-    // 9. Headings (v2.0)
+    if (cfg.desc) {
+      let dState = 'ok';
+      if (state.descriptionLength === 0) dState = 'not_detected';
+      else if (state.descriptionStatus === 'danger') dState = 'err';
+      else if (state.descriptionStatus === 'warn') dState = 'warn';
+      chips.push(createChipHtml({
+        name: 'Desc',
+        value: `${state.descriptionLength}ch`,
+        state: dState,
+        minWidthClass: 'chip-val-desc',
+        tab: 'tab-meta',
+        card: 'card-meta-desc',
+        title: `Description: ${state.description || 'Não detectada'}`
+      }));
+    }
+
+    if (cfg.robots) {
+      let rState = 'ok';
+      const rShort = state.robots.toLowerCase().includes('noindex') ? 'noindex' : 'index';
+      if (rShort === 'noindex') rState = 'warn';
+      chips.push(createChipHtml({
+        name: 'Robots',
+        value: rShort,
+        state: rState,
+        minWidthClass: 'chip-val-robots',
+        tab: 'tab-meta',
+        card: 'card-meta-robots',
+        title: `Meta Robots: ${state.robots}`
+      }));
+    }
+
+    if (cfg.robotsTxt) {
+      let rtState = 'ok';
+      let rtVal = 'Liberado';
+      let rtTitle = 'Robots.txt: Liberado para rastreamento';
+      if (state.robotsTxt && state.robotsTxt.loading) {
+        rtState = 'loading';
+        rtVal = 'Verificando';
+        rtTitle = 'Robots.txt: Verificando diretivas...';
+      } else if (state.robotsTxt && state.robotsTxt.isBlocked) {
+        rtState = 'err';
+        rtVal = 'Bloqueado';
+        rtTitle = `Robots.txt: Bloqueado (${state.robotsTxt.matchedRule || state.robotsTxt.reason})`;
+      } else if (state.robotsTxt && state.robotsTxt.notFound) {
+        rtState = 'not_detected';
+        rtVal = 'Não detectado';
+        rtTitle = 'Robots.txt: Arquivo não encontrado (404)';
+      }
+      chips.push(createChipHtml({
+        name: 'Robots.txt',
+        value: rtVal,
+        state: rtState,
+        minWidthClass: 'chip-val-robots-txt',
+        tab: 'tab-meta',
+        card: 'card-meta-robots-txt',
+        title: rtTitle
+      }));
+    }
+
     if (cfg.headings) {
-      const hClass = state.h1Status === 'good' ? 'chip-good' : (state.h1Status === 'warn' ? 'chip-warn' : 'chip-danger');
-      const hText = state.h1List.length === 1 ? '1 H1 (OK)' : (state.h1List.length === 0 ? '0 H1' : `${state.h1List.length}x H1`);
-      chips.push(`
-        <div class="hud-chip" data-tab="tab-headings" title="Headings H1">
-          <span class="chip-label">Headings</span>
-          <span class="chip-val chip-val-headings ${hClass}">${hText}</span>
-        </div>
-      `);
+      let hState = 'ok';
+      let hVal = '1 H1';
+      if (state.h1List.length === 0) {
+        hState = 'err';
+        hVal = '0 H1';
+      } else if (state.h1List.length > 1) {
+        hState = 'warn';
+        hVal = `${state.h1List.length}x H1`;
+      }
+      chips.push(createChipHtml({
+        name: 'Headings',
+        value: hVal,
+        state: hState,
+        minWidthClass: 'chip-val-headings',
+        tab: 'tab-headings',
+        card: 'card-headings',
+        title: `Headings H1: ${hVal}`
+      }));
     }
 
-    // 10. Schema
     if (cfg.schema) {
-      const sCount = state.schemas.length;
-      const sClass = sCount > 0 ? 'chip-good' : 'chip-warn';
-      const sLabel = sCount > 0 ? `${sCount} tipo${sCount > 1 ? 's' : ''}` : '0';
-      chips.push(`
-        <div class="hud-chip" data-tab="tab-schemas" title="Schemas: ${state.schemas.join(', ') || 'Nenhum encontrado'}">
-          <span class="chip-label">Schema</span>
-          <span class="chip-val chip-val-schema ${sClass}">${sLabel}</span>
-        </div>
-      `);
+      let sState = 'ok';
+      const count = state.schemas.length;
+      let sVal = `${count} tipo${count > 1 ? 's' : ''}`;
+      if (count === 0) {
+        sState = 'not_detected';
+        sVal = '0 tipos';
+      }
+      chips.push(createChipHtml({
+        name: 'Schema',
+        value: sVal,
+        state: sState,
+        minWidthClass: 'chip-val-schema',
+        tab: 'tab-schemas',
+        card: 'card-schemas',
+        title: `Schemas: ${state.schemas.join(', ') || 'Nenhum detectado'}`
+      }));
     }
 
-    // 11. HTML Size
+    if (cfg.breadcrumbs !== false) {
+      let bcState = 'ok';
+      let bcVal = state.breadcrumbs?.label || 'Não detectado';
+      if (state.breadcrumbs?.status === 'good') {
+        bcState = 'ok';
+        bcVal = 'Presente';
+      } else if (state.breadcrumbs?.status === 'warn') {
+        bcState = 'warn';
+        bcVal = 'Ausente';
+      } else if (state.breadcrumbs?.status === 'danger') {
+        bcState = 'err';
+        bcVal = 'Não detectado';
+      } else {
+        bcState = 'not_detected';
+        bcVal = 'Não detectado';
+      }
+      chips.push(createChipHtml({
+        name: 'Breadcrumb',
+        value: bcVal,
+        state: bcState,
+        minWidthClass: 'chip-val-breadcrumb',
+        tab: 'tab-breadcrumbs',
+        card: 'card-breadcrumbs',
+        title: `Breadcrumbs: ${state.breadcrumbs?.summary || bcVal}`
+      }));
+    }
+
+    if (cfg.editorial !== false) {
+      let edState = 'ok';
+      let edVal = state.editorial?.label || 'N/A';
+      if (!state.editorial?.isContentPage) {
+        edState = 'not_verified';
+        edVal = 'N/A';
+      } else if (state.editorial?.status === 'good') {
+        edState = 'ok';
+        edVal = 'Presente';
+      } else if (state.editorial?.status === 'warn') {
+        edState = 'warn';
+        edVal = 'Incompleto';
+      } else if (state.editorial?.status === 'danger') {
+        edState = 'err';
+        edVal = 'Ausente';
+      }
+      chips.push(createChipHtml({
+        name: 'E-E-A-T',
+        value: edVal,
+        state: edState,
+        minWidthClass: 'chip-val-editorial',
+        tab: 'tab-editorial',
+        card: 'card-editorial',
+        title: state.editorial?.isContentPage ? `Editorial & E-E-A-T: ${state.editorial?.summary}` : 'Editorial & E-E-A-T: Página não-editorial'
+      }));
+    }
+
+    if (cfg.tags !== false) {
+      const q = state.tagsQuick || quickScanTags();
+      let tState = 'ok';
+      let tVal = `${q.count} tag${q.count > 1 ? 's' : ''}`;
+      if (q.hasIssue) {
+        tState = 'err';
+        tVal = `${q.count} (LGPD)`;
+      } else if (q.count === 0) {
+        tState = 'not_detected';
+        tVal = '0 tags';
+      }
+      chips.push(createChipHtml({
+        name: 'Tags/LGPD',
+        value: tVal,
+        state: tState,
+        minWidthClass: 'chip-val-tags',
+        tab: 'tab-tags',
+        card: 'card-tags',
+        title: `Tags & Consentimento: ${q.count} tag(s) detectada(s). ${q.hasIssue ? 'Atenção: disparos antes do consentimento detectados!' : 'Nenhuma infração detectada.'}`
+      }));
+    }
+
     if (cfg.htmlSize) {
-      const htmlClass = state.htmlBytes < 100 * 1024 ? 'chip-good' : (state.htmlBytes < 250 * 1024 ? 'chip-warn' : 'chip-danger');
-      chips.push(`
-        <div class="hud-chip" data-tab="tab-assets" title="Tamanho do HTML da página">
-          <span class="chip-label">HTML</span>
-          <span class="chip-val chip-val-html ${htmlClass}">${state.htmlFormatted}</span>
-        </div>
-      `);
+      let hState = 'ok';
+      if (state.htmlBytes >= 250 * 1024) hState = 'err';
+      else if (state.htmlBytes >= 100 * 1024) hState = 'warn';
+      chips.push(createChipHtml({
+        name: 'HTML',
+        value: state.htmlFormatted || '0 KB',
+        state: hState,
+        minWidthClass: 'chip-val-html',
+        tab: 'tab-assets',
+        card: 'card-assets-html',
+        title: `Tamanho do HTML: ${state.htmlFormatted}`
+      }));
     }
 
-    // 12. Heavy Assets
     if (cfg.heavyAssets) {
-      const heavyClass = state.totalHeavyCount === 0 ? 'chip-good' : 'chip-warn';
-      chips.push(`
-        <div class="hud-chip" data-tab="tab-assets" title="Assets pesados (>100k img/font, >250k css, >850k js)">
-          <span class="chip-label">Assets >L</span>
-          <span class="chip-val chip-val-heavy ${heavyClass}">${state.totalHeavyCount}</span>
-        </div>
-      `);
+      let hvState = state.totalHeavyCount === 0 ? 'ok' : 'warn';
+      chips.push(createChipHtml({
+        name: 'Assets >L',
+        value: String(state.totalHeavyCount),
+        state: hvState,
+        minWidthClass: 'chip-val-heavy',
+        tab: 'tab-assets',
+        card: 'card-assets-heavy',
+        title: `Assets pesados (>100k img/font, >250k css, >850k js): ${state.totalHeavyCount}`
+      }));
     }
 
-    // 13. URL Variants
     if (cfg.variants) {
-      const vText = state.variantsLoading ? '...' : `${state.variants.length} checked`;
-      chips.push(`
-        <div class="hud-chip" data-tab="tab-variants" title="Variantes de URL (www, https, barra, case)">
-          <span class="chip-label">Variantes</span>
-          <span class="chip-val chip-val-variants chip-good">${vText}</span>
-        </div>
-      `);
+      let vState = 'ok';
+      let vVal = state.variantsLoading ? 'Verificando' : `${state.variants.length} checked`;
+      if (state.variantsLoading) vState = 'loading';
+      chips.push(createChipHtml({
+        name: 'Variantes',
+        value: vVal,
+        state: vState,
+        minWidthClass: 'chip-val-variants',
+        tab: 'tab-variants',
+        card: 'card-variants',
+        title: 'Variantes de URL (www, https, barra, case)'
+      }));
+    }
+
+    if (cfg.vitals || cfg.ttfb) {
+      chips.push(renderVitalsChipHtml());
     }
 
     return chips.join('');
@@ -1524,108 +4443,1019 @@
     const hasIncident = state.googleAlerts.incidentState?.hasUpdate;
     const hasFeed = state.googleAlerts.feedState?.hasArticle;
 
-    // Only loads module if there's an actual alert to display
     if (hasIncident || hasFeed) {
       const alertsUrl = getModuleUrl('google-alerts.js');
       if (alertsUrl) {
-        import(alertsUrl)
-          .then((module) => {
-            const alertsEl = module.createGoogleAlerts(state.googleAlerts, () => {
-              fetchGoogleAlertsState();
-            });
-            if (alertsEl) {
-              alertsSlot.appendChild(alertsEl);
-            }
-          })
-          .catch((err) => console.warn('Could not load google-alerts module:', err));
+        try {
+          import(alertsUrl)
+            .then((module) => {
+              const alertsEl = module.createGoogleAlerts(state.googleAlerts, () => {
+                fetchGoogleAlertsState();
+              });
+              if (alertsEl) {
+                alertsSlot.appendChild(alertsEl);
+              }
+            })
+            .catch(() => {});
+        } catch (_) {}
       }
     }
   }
 
-  // ---------------------------------------------------------------------------
-  // 5. AUDIT MODAL DRAWER v2.0
-  // ---------------------------------------------------------------------------
+  const cardHelpOpenMap = {};
 
-  function getModalSkeletonHtml() {
+  function initCardHelpStates() {
+    try {
+      chrome.storage.local.get(null, (allKeys) => {
+        if (allKeys) {
+          Object.keys(allKeys).forEach(k => {
+            if (k.startsWith('maciota.help.')) {
+              const cardId = k.replace('maciota.help.', '');
+              cardHelpOpenMap[cardId] = Boolean(allKeys[k]);
+            }
+          });
+        }
+      });
+    } catch (_) {}
+  }
+
+  function toggleCardHelp(cardId, buttonEl) {
+    const current = Boolean(cardHelpOpenMap[cardId]);
+    const next = !current;
+    cardHelpOpenMap[cardId] = next;
+    try {
+      chrome.storage.local.set({ [`maciota.help.${cardId}`]: next });
+    } catch (_) {}
+
+    const helpContent = shadowRoot ? shadowRoot.getElementById(`help-${cardId}`) : null;
+    if (helpContent) {
+      helpContent.style.display = next ? 'block' : 'none';
+    }
+    if (buttonEl) {
+      buttonEl.setAttribute('aria-expanded', next ? 'true' : 'false');
+      const icon = buttonEl.querySelector('.why-matters-icon');
+      if (icon) icon.textContent = next ? '▾' : '▸';
+    }
+  }
+
+  function saveCsvSeparator(delim) {
+    currentSettings.csvDelimiter = delim;
+    try {
+      const storageArea = chrome.storage.sync || chrome.storage.local;
+      storageArea.set({ 'maciota.csvSeparator': delim });
+    } catch (_) {}
+    if (shadowRoot) {
+      shadowRoot.querySelectorAll('.delim-pill').forEach(pill => {
+        const isActive = pill.dataset.delim === delim;
+        pill.classList.toggle('is-active', isActive);
+        pill.setAttribute('aria-checked', isActive ? 'true' : 'false');
+      });
+    }
+  }
+
+  function getAllFindingsList() {
+    const list = [];
+    if (!state) return list;
+    const isEn = getActiveLanguage() === 'en';
+
+    if (state.status >= 400) {
+      list.push({
+        id: 'card-meta-status',
+        tabId: 'tab-meta',
+        name: 'Status HTTP',
+        category: 'Status HTTP',
+        severity: 'err',
+        value: `${state.status} ${state.statusText || 'Erro'}`,
+        verdictText: 'Servidor respondeu com código de erro HTTP.'
+      });
+    }
+    if (state.hasRedirect) {
+      list.push({
+        id: 'card-meta-status',
+        tabId: 'tab-meta',
+        name: 'Redirecionamento HTTP',
+        category: 'Status HTTP',
+        severity: 'warn',
+        value: `${state.redirectCount || 1} redirect(s)`,
+        verdictText: `Redirecionamento detectado (${state.redirectDuration || 0}ms acumulados).`
+      });
+    }
+
+    if (state.ssl && !state.ssl.loading) {
+      if (!state.ssl.isHttps) {
+        list.push({
+          id: 'card-meta-ssl',
+          tabId: 'tab-meta',
+          name: 'Segurança HTTPS',
+          category: 'Segurança',
+          severity: 'err',
+          value: 'Inseguro (HTTP)',
+          verdictText: 'Página sem criptografia HTTPS ativa.'
+        });
+      } else if (!state.ssl.valid) {
+        list.push({
+          id: 'card-meta-ssl',
+          tabId: 'tab-meta',
+          name: 'Certificado SSL',
+          category: 'Segurança',
+          severity: 'err',
+          value: 'Certificado Inválido',
+          verdictText: 'Certificado SSL expirado ou inválido.'
+        });
+      } else if (state.ssl.mixedContentCount > 0) {
+        list.push({
+          id: 'card-meta-ssl',
+          tabId: 'tab-meta',
+          name: 'Conteúdo Misto SSL',
+          category: 'Segurança',
+          severity: 'warn',
+          value: `${state.ssl.mixedContentCount} item(ns)`,
+          verdictText: 'Recursos inseguros carregados via HTTP em página HTTPS.'
+        });
+      } else if (state.ssl.daysRemaining !== null && state.ssl.daysRemaining !== undefined && state.ssl.daysRemaining < 15) {
+        list.push({
+          id: 'card-meta-ssl',
+          tabId: 'tab-meta',
+          name: 'Expiração SSL',
+          category: 'Segurança',
+          severity: 'warn',
+          value: `${state.ssl.daysRemaining} dias restantes`,
+          verdictText: 'Certificado SSL expira em menos de 15 dias.'
+        });
+      }
+    }
+
+    if (state.doctype?.status === 'danger') {
+      list.push({
+        id: 'card-meta-doctype',
+        tabId: 'tab-meta',
+        name: 'DOCTYPE',
+        category: 'Documento',
+        severity: 'err',
+        value: state.doctype?.label || 'Ausente',
+        verdictText: 'DOCTYPE ausente ou inválido (documento em Quirks Mode).'
+      });
+    } else if (state.doctype?.status === 'warn') {
+      list.push({
+        id: 'card-meta-doctype',
+        tabId: 'tab-meta',
+        name: 'DOCTYPE',
+        category: 'Documento',
+        severity: 'warn',
+        value: state.doctype?.label || 'Legado',
+        verdictText: 'DOCTYPE legado detectado.'
+      });
+    }
+
+    if (state.lang?.status === 'danger') {
+      list.push({
+        id: 'card-meta-lang',
+        tabId: 'tab-meta',
+        name: 'Atributo Lang',
+        category: 'Documento',
+        severity: 'err',
+        value: 'Ausente',
+        verdictText: 'Atributo lang ausente na tag <html>.'
+      });
+    } else if (state.lang?.status === 'warn') {
+      list.push({
+        id: 'card-meta-lang',
+        tabId: 'tab-meta',
+        name: 'Atributo Lang',
+        category: 'Documento',
+        severity: 'warn',
+        value: state.lang?.label || 'Inválido',
+        verdictText: 'Atributo lang com formato incompatível.'
+      });
+    }
+
+    if (state.contentType?.status === 'danger') {
+      list.push({
+        id: 'card-meta-charset',
+        tabId: 'tab-meta',
+        name: 'Charset / Content-Type',
+        category: 'Documento',
+        severity: 'err',
+        value: 'Ausente',
+        verdictText: 'Declaração de charset UTF-8 ausente no cabeçalho.'
+      });
+    } else if (state.contentType?.status === 'warn') {
+      list.push({
+        id: 'card-meta-charset',
+        tabId: 'tab-meta',
+        name: 'Charset / Content-Type',
+        category: 'Documento',
+        severity: 'warn',
+        value: state.contentType?.label || 'Não-UTF-8',
+        verdictText: 'Charset diferente de UTF-8.'
+      });
+    }
+
+    if (state.social?.status === 'danger') {
+      list.push({
+        id: 'card-meta-social',
+        tabId: 'tab-meta',
+        name: 'Social Cards (OG / Twitter)',
+        category: 'Metatags',
+        severity: 'err',
+        value: 'Ausente',
+        verdictText: 'Tags Open Graph e Twitter Cards totalmente ausentes.'
+      });
+    } else if (state.social?.status === 'warn') {
+      list.push({
+        id: 'card-meta-social',
+        tabId: 'tab-meta',
+        name: 'Social Cards (OG / Twitter)',
+        category: 'Metatags',
+        severity: 'warn',
+        value: 'Incompleto',
+        verdictText: 'Metatags sociais incompletas (falta imagem ou título).'
+      });
+    }
+
+    if (state.vitals) {
+      if (state.vitals.ttfb !== null && state.vitals.ttfb !== undefined) {
+        if (state.vitals.ttfb >= 1800) {
+          list.push({
+            id: 'card-vitals-ttfb',
+            tabId: 'tab-vitals',
+            name: 'TTFB (Time to First Byte)',
+            category: 'Performance',
+            severity: 'err',
+            value: `${Math.round(state.vitals.ttfb)}ms`,
+            verdictText: 'TTFB crítico (tempo de resposta do servidor acima de 1,8s).'
+          });
+        } else if (state.vitals.ttfb >= 800) {
+          list.push({
+            id: 'card-vitals-ttfb',
+            tabId: 'tab-vitals',
+            name: 'TTFB (Time to First Byte)',
+            category: 'Performance',
+            severity: 'warn',
+            value: `${Math.round(state.vitals.ttfb)}ms`,
+            verdictText: 'TTFB precisa de melhoria (acima de 800ms).'
+          });
+        }
+      }
+      if (state.vitals.fcp !== null && state.vitals.fcp !== undefined) {
+        if (state.vitals.fcp >= 3000) {
+          list.push({
+            id: 'card-vitals-fcp',
+            tabId: 'tab-vitals',
+            name: 'FCP (First Contentful Paint)',
+            category: 'Performance',
+            severity: 'err',
+            value: `${(state.vitals.fcp / 1000).toFixed(2)}s`,
+            verdictText: 'FCP crítico (renderização inicial acima de 3,0s).'
+          });
+        } else if (state.vitals.fcp >= 1800) {
+          list.push({
+            id: 'card-vitals-fcp',
+            tabId: 'tab-vitals',
+            name: 'FCP (First Contentful Paint)',
+            category: 'Performance',
+            severity: 'warn',
+            value: `${(state.vitals.fcp / 1000).toFixed(2)}s`,
+            verdictText: 'FCP precisa de melhoria (entre 1,8s e 3,0s).'
+          });
+        }
+      }
+      if (state.vitals.lcp !== null && state.vitals.lcp !== undefined) {
+        if (state.vitals.lcp >= 4000) {
+          list.push({
+            id: 'card-vitals-lcp',
+            tabId: 'tab-vitals',
+            name: 'LCP (Largest Contentful Paint)',
+            category: 'Performance',
+            severity: 'err',
+            value: `${(state.vitals.lcp / 1000).toFixed(2)}s`,
+            verdictText: 'LCP crítico acima de 4,0s.'
+          });
+        } else if (state.vitals.lcp >= 2500) {
+          list.push({
+            id: 'card-vitals-lcp',
+            tabId: 'tab-vitals',
+            name: 'LCP (Largest Contentful Paint)',
+            category: 'Performance',
+            severity: 'warn',
+            value: `${(state.vitals.lcp / 1000).toFixed(2)}s`,
+            verdictText: 'LCP precisa de melhoria (entre 2,5s e 4,0s).'
+          });
+        }
+      }
+      if (state.vitals.cls !== undefined && state.vitals.cls !== null) {
+        if (state.vitals.cls >= 0.25) {
+          list.push({
+            id: 'card-vitals-cls',
+            tabId: 'tab-vitals',
+            name: 'CLS (Cumulative Layout Shift)',
+            category: 'Performance',
+            severity: 'err',
+            value: state.vitals.cls.toFixed(3),
+            verdictText: 'Instabilidade de layout severa (CLS > 0.25).'
+          });
+        } else if (state.vitals.cls >= 0.1) {
+          list.push({
+            id: 'card-vitals-cls',
+            tabId: 'tab-vitals',
+            name: 'CLS (Cumulative Layout Shift)',
+            category: 'Performance',
+            severity: 'warn',
+            value: state.vitals.cls.toFixed(3),
+            verdictText: 'Mudanças de layout detectadas (CLS > 0.1).'
+          });
+        }
+      }
+      if (state.vitals.inp !== null && state.vitals.inp !== undefined) {
+        if (state.vitals.inp > 500) {
+          list.push({
+            id: 'card-vitals-inp',
+            tabId: 'tab-vitals',
+            name: 'INP (Interaction to Next Paint)',
+            category: 'Performance',
+            severity: 'err',
+            value: `${Math.round(state.vitals.inp)}ms`,
+            verdictText: 'Interatividade lenta (INP acima de 500ms).'
+          });
+        } else if (state.vitals.inp > 200) {
+          list.push({
+            id: 'card-vitals-inp',
+            tabId: 'tab-vitals',
+            name: 'INP (Interaction to Next Paint)',
+            category: 'Performance',
+            severity: 'warn',
+            value: `${Math.round(state.vitals.inp)}ms`,
+            verdictText: 'INP precisa de melhoria (entre 200ms e 500ms).'
+          });
+        }
+      }
+    }
+
+    if (state.titleStatus === 'danger') {
+      list.push({
+        id: 'card-meta-title',
+        tabId: 'tab-meta',
+        name: 'Meta Title',
+        category: 'Metatags',
+        severity: 'err',
+        value: `${state.titleLength || state.titleLen || 0} chars`,
+        verdictText: (state.titleLength || state.titleLen || 0) === 0 ? 'Tag <title> ausente ou vazia no documento.' : 'Tag <title> com comprimento inadequado.'
+      });
+    } else if (state.titleStatus === 'warn') {
+      list.push({
+        id: 'card-meta-title',
+        tabId: 'tab-meta',
+        name: 'Meta Title',
+        category: 'Metatags',
+        severity: 'warn',
+        value: `${state.titleLength || state.titleLen || 0} chars`,
+        verdictText: (state.titleLength || state.titleLen || 0) < 30 ? 'Título muito curto (abaixo de 30 caracteres).' : 'Título longo (acima de 65 caracteres, pode truncar na SERP).'
+      });
+    }
+
+    if (state.canonicalStatus === 'danger') {
+      list.push({
+        id: 'card-meta-canon',
+        tabId: 'tab-meta',
+        name: 'URL Canônica',
+        category: 'Indexação',
+        severity: 'err',
+        value: 'Ausente',
+        verdictText: 'Link canonical ausente no documento.'
+      });
+    } else if (state.canonicalStatus === 'warn') {
+      list.push({
+        id: 'card-meta-canon',
+        tabId: 'tab-meta',
+        name: 'URL Canônica',
+        category: 'Indexação',
+        severity: 'warn',
+        value: 'Diverge',
+        verdictText: 'URL canônica declarada diverge da URL atual da página.'
+      });
+    }
+
+    if (!state.sitemapLoading && state.sitemapResult) {
+      if (!state.sitemapResult.listed) {
+        list.push({
+          id: 'card-sitemap',
+          tabId: 'tab-sitemap',
+          name: 'Sitemap XML',
+          category: 'Sitemap XML',
+          severity: 'err',
+          value: 'Não listada',
+          verdictText: 'URL atual não foi encontrada nos sitemaps detectados.'
+        });
+      }
+    }
+
+    if (state.descriptionStatus === 'danger') {
+      list.push({
+        id: 'card-meta-desc',
+        tabId: 'tab-meta',
+        name: 'Meta Description',
+        category: 'Metatags',
+        severity: 'err',
+        value: `${state.descriptionLength || state.descLen || 0} chars`,
+        verdictText: 'Meta description ausente ou vazia.'
+      });
+    } else if (state.descriptionStatus === 'warn') {
+      list.push({
+        id: 'card-meta-desc',
+        tabId: 'tab-meta',
+        name: 'Meta Description',
+        category: 'Metatags',
+        severity: 'warn',
+        value: `${state.descriptionLength || state.descLen || 0} chars`,
+        verdictText: (state.descriptionLength || state.descLen || 0) < 70 ? 'Descrição muito curta (abaixo de 70 caracteres).' : 'Descrição muito longa (acima de 160 caracteres).'
+      });
+    }
+
+    if (state.robotsStatus === 'danger') {
+      list.push({
+        id: 'card-meta-robots',
+        tabId: 'tab-meta',
+        name: 'Meta Robots',
+        category: 'Indexação',
+        severity: 'err',
+        value: 'noindex',
+        verdictText: 'Diretiva noindex ativa bloqueando indexação.'
+      });
+    } else if (state.robotsStatus === 'warn') {
+      list.push({
+        id: 'card-meta-robots',
+        tabId: 'tab-meta',
+        name: 'Meta Robots',
+        category: 'Indexação',
+        severity: 'warn',
+        value: 'Restrito',
+        verdictText: 'Diretiva nofollow ou restritiva detectada.'
+      });
+    }
+
+    if (state.robotsTxt && !state.robotsTxt.loading && state.robotsTxt.isBlocked) {
+      list.push({
+        id: 'card-meta-robots',
+        tabId: 'tab-meta',
+        name: 'Robots.txt',
+        category: 'Rastreamento',
+        severity: 'err',
+        value: 'Bloqueado',
+        verdictText: 'URL bloqueada para robôs de busca no arquivo robots.txt.'
+      });
+    }
+
+    if (state.h1Status === 'danger') {
+      list.push({
+        id: 'card-headings-h1',
+        tabId: 'tab-headings',
+        name: 'Hierarquia H1',
+        category: 'Hierarquia',
+        severity: 'err',
+        value: `${state.h1Count || 0} H1`,
+        verdictText: 'Página sem nenhum cabeçalho H1 principal.'
+      });
+    } else if (state.h1Status === 'warn') {
+      list.push({
+        id: 'card-headings-h1',
+        tabId: 'tab-headings',
+        name: 'Hierarquia H1',
+        category: 'Hierarquia',
+        severity: 'warn',
+        value: `${state.h1Count || 0} tags H1`,
+        verdictText: 'Múltiplas tags H1 detectadas no documento.'
+      });
+    }
+
+    if (state.breadcrumbs?.status === 'danger') {
+      list.push({
+        id: 'card-breadcrumbs',
+        tabId: 'tab-breadcrumbs',
+        name: 'Breadcrumbs',
+        category: 'Breadcrumbs',
+        severity: 'err',
+        value: 'Ausente',
+        verdictText: 'Nenhum breadcrumb visual ou Schema.org detectado na página.'
+      });
+    } else if (state.breadcrumbs?.status === 'warn') {
+      list.push({
+        id: 'card-breadcrumbs',
+        tabId: 'tab-breadcrumbs',
+        name: 'Breadcrumbs',
+        category: 'Breadcrumbs',
+        severity: 'warn',
+        value: 'Ausente / Incompleto',
+        verdictText: 'Breadcrumb visual detectado mas sem marcação BreadcrumbList no Schema.org.'
+      });
+    }
+
+    if (state.editorial?.isContentPage) {
+      if (state.editorial?.status === 'danger') {
+        list.push({
+          id: 'card-editorial',
+          tabId: 'tab-editorial',
+          name: 'Editorial & E-E-A-T',
+          category: 'E-E-A-T',
+          severity: 'err',
+          value: 'Crítico',
+          verdictText: 'Página de conteúdo sem autoria e sem data de publicação detectadas.'
+        });
+      } else if (state.editorial?.status === 'warn') {
+        list.push({
+          id: 'card-editorial',
+          tabId: 'tab-editorial',
+          name: 'Editorial & E-E-A-T',
+          category: 'E-E-A-T',
+          severity: 'warn',
+          value: 'Incompleto',
+          verdictText: 'Faltam sinais de autor, biografia ou datas de atualização editorial.'
+        });
+      }
+    }
+
+    if (state.tagsQuick?.hasIssue) {
+      list.push({
+        id: 'card-tags',
+        tabId: 'tab-tags',
+        name: 'Tags & LGPD',
+        category: 'Privacidade',
+        severity: 'err',
+        value: `${state.tagsQuick?.count || 1} tag(s) não autorizada(s)`,
+        verdictText: 'Disparo de tags de rastreamento antes do consentimento do usuário (LGPD).'
+      });
+    }
+
+    if (state.htmlBytes >= 250 * 1024) {
+      list.push({
+        id: 'card-assets',
+        tabId: 'tab-assets',
+        name: 'Tamanho do HTML',
+        category: 'Assets',
+        severity: 'err',
+        value: `${(state.htmlBytes / 1024).toFixed(1)} KB`,
+        verdictText: 'Documento HTML excessivamente pesado (acima de 250 KB).'
+      });
+    } else if (state.htmlBytes >= 100 * 1024) {
+      list.push({
+        id: 'card-assets',
+        tabId: 'tab-assets',
+        name: 'Tamanho do HTML',
+        category: 'Assets',
+        severity: 'warn',
+        value: `${(state.htmlBytes / 1024).toFixed(1)} KB`,
+        verdictText: 'Documento HTML pesado (acima de 100 KB, considere otimizar o DOM).'
+      });
+    }
+
+    if (state.totalHeavyCount > 0) {
+      list.push({
+        id: 'card-assets',
+        tabId: 'tab-assets',
+        name: 'Assets Pesados',
+        category: 'Assets',
+        severity: 'warn',
+        value: `${state.totalHeavyCount} recurso(s)`,
+        verdictText: 'Recursos acima do limite de tamanho detectados.'
+      });
+    }
+
+    if (state.diffAnalysis?.hasChanges) {
+      list.push({
+        id: 'tab-diff',
+        tabId: 'tab-diff',
+        name: 'Mudanças On-Page',
+        category: 'Histórico & Diff',
+        severity: 'warn',
+        value: `${state.diffAnalysis.totalChanges} alteração(ões)`,
+        verdictText: `Detectadas alterações nos elementos on-page desde a visita em ${state.diffAnalysis.lastVisit}.`
+      });
+    }
+
+    return list;
+  }
+  function renderFindingsTabHtml() {
+    const findings = getAllFindingsList();
+    if (!findings || findings.length === 0) {
+      return `
+        <div class="audit-card" style="text-align:center; padding:var(--sp-5);">
+          <div style="font-size:32px; margin-bottom:var(--sp-2);">✓</div>
+          <h3 class="card-title" style="margin-bottom:var(--sp-2);">${t('zero_findings_title')}</h3>
+          <p class="card-verdict-text" style="color:var(--text-2);">${t('zero_findings_desc')}</p>
+        </div>
+      `;
+    }
+
+    const errs = findings.filter(f => f.severity === 'err');
+    const warns = findings.filter(f => f.severity === 'warn');
+    const sorted = [...errs, ...warns];
+    const errWord = errs.length === 1 ? t('error') : t('errors');
+    const warnWord = warns.length === 1 ? t('warning') : t('warnings');
+
+    return `
+      <div style="margin-bottom:var(--sp-3); display:flex; justify-content:space-between; align-items:center;">
+        <h2 style="font-size:var(--fs-h1); font-weight:var(--fw-strong); color:var(--text);">${t('findings_title')}</h2>
+        <span style="font-size:var(--fs-small); color:var(--text-2);">
+          ${errs.length} ${errWord} · ${warns.length} ${warnWord}
+        </span>
+      </div>
+      <div class="findings-list" style="display:flex; flex-direction:column; gap:var(--sp-2);">
+        ${sorted.map(f => `
+          <div class="audit-card" style="border-left: 4px solid ${f.severity === 'err' ? 'var(--err)' : 'var(--warn)'};">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:var(--sp-2);">
+              <div style="display:flex; align-items:center; gap:var(--sp-2);">
+                <span class="finding-badge ${f.severity === 'err' ? 'badge-err' : 'badge-warn'}">
+                  ${f.severity === 'err' ? t('badge_err') : t('badge_warn')}
+                </span>
+                <strong style="font-size:var(--fs-body); color:var(--text);">${escapeHtml(f.name)}</strong>
+                <span style="font-size:var(--fs-small); color:var(--text-2);">(${escapeHtml(f.value)})</span>
+              </div>
+              <button type="button" class="action-btn action-btn-primary finding-jump-btn" data-target-tab="${escapeHtml(f.tabId)}" data-target-card="${escapeHtml(f.id)}" style="font-size:var(--fs-small); min-height:var(--target-secondary); padding:var(--sp-1) var(--sp-2);">
+                ${t('view_card')}
+              </button>
+            </div>
+            <div class="card-verdict-text" style="margin-top:var(--sp-1); color:var(--text-2);">
+              ${escapeHtml(f.verdictText)}
+            </div>
+          </div>
+        `).join('')}
+      </div>
+    `;
+  }
+
+  function getSectionCounterHtml(sectionKey) {
+    const findings = getAllFindingsList();
+    let secFindings = [];
+    switch (sectionKey) {
+      case 'findings':
+        secFindings = findings;
+        break;
+      case 'meta':
+        secFindings = findings.filter(f => ['Status HTTP', 'Segurança', 'Documento', 'Metatags', 'Indexação', 'Rastreamento'].includes(f.category));
+        break;
+      case 'headings':
+        secFindings = findings.filter(f => f.category === 'Hierarquia');
+        break;
+      case 'links':
+        secFindings = findings.filter(f => f.category === 'Links Semânticos');
+        break;
+      case 'editorial':
+        secFindings = findings.filter(f => f.category === 'E-E-A-T');
+        break;
+      case 'breadcrumbs':
+        secFindings = findings.filter(f => f.category === 'Breadcrumbs');
+        break;
+      case 'schemas':
+        secFindings = findings.filter(f => f.category === 'Schema');
+        break;
+      case 'sitemap':
+        secFindings = findings.filter(f => f.category === 'Sitemap XML');
+        break;
+      case 'variants':
+        secFindings = findings.filter(f => f.category === 'Variantes de URL');
+        break;
+      case 'vitals':
+        secFindings = findings.filter(f => f.category === 'Performance');
+        break;
+      case 'assets':
+        secFindings = findings.filter(f => f.category === 'Assets');
+        break;
+      case 'tags':
+        secFindings = findings.filter(f => f.category === 'Privacidade');
+        break;
+      case 'tech':
+        secFindings = findings.filter(f => f.category === 'Tecnologias');
+        break;
+      case 'diff':
+        secFindings = findings.filter(f => f.category === 'Histórico & Diff');
+        break;
+    }
+
+    const errs = secFindings.filter(f => f.severity === 'err').length;
+    const warns = secFindings.filter(f => f.severity === 'warn').length;
+
+    if (errs === 0 && warns === 0) return '';
+    const parts = [];
+    const errWord = errs === 1 ? t('error') : t('errors');
+    const warnWord = warns === 1 ? t('warning') : t('warnings');
+    if (errs > 0) parts.push(`<span class="nav-count-err">${errs} ${errWord}</span>`);
+    if (warns > 0) parts.push(`<span class="nav-count-warn">${warns} ${warnWord}</span>`);
+    return parts.join(' · ');
+  }
+
+  function buildCardHtml({ id, title, verdictLabel, verdictClass, verdictText, evidenceHtml, explanationHtml }) {
+    const isOpen = Boolean(cardHelpOpenMap[id]);
+    let badgeColor = 'var(--text-2)';
+    let badgeBorder = 'var(--border)';
+    let badgeIcon = '';
+    if (verdictClass === 'err' || verdictClass === 'danger') {
+      badgeColor = 'var(--err)';
+      badgeBorder = 'var(--err)';
+      badgeIcon = '✕ ';
+    } else if (verdictClass === 'warn') {
+      badgeColor = 'var(--warn)';
+      badgeBorder = 'var(--warn)';
+      badgeIcon = '! ';
+    } else if (verdictClass === 'not_detected' || verdictClass === 'not_verified') {
+      badgeColor = 'var(--neutral)';
+      badgeBorder = 'var(--neutral)';
+      badgeIcon = verdictClass === 'not_detected' ? '? ' : '○ ';
+    }
+
+    return `
+      <div class="audit-card" id="${escapeHtml(id)}">
+        <!-- 1. Título (caixa de frase, --fs-h2) -->
+        <h3 class="card-title">${escapeHtml(title)}</h3>
+
+        <!-- 2. Veredito -->
+        <div class="card-verdict">
+          <span class="card-verdict-badge" style="color:${badgeColor}; border-color:${badgeBorder};">${badgeIcon}${escapeHtml(verdictLabel)}</span>
+          <span class="card-verdict-text">${escapeHtml(verdictText)}</span>
+        </div>
+
+        <!-- 3. Evidência -->
+        <div class="card-evidence">
+          ${evidenceHtml}
+        </div>
+
+        <!-- 4. Explicação (recolhida por padrão) -->
+        ${explanationHtml ? `
+          <div class="card-explanation-wrap">
+            <button type="button" class="why-matters-btn" data-card-id="${escapeHtml(id)}" aria-expanded="${isOpen ? 'true' : 'false'}" aria-controls="help-${escapeHtml(id)}">
+              <span class="why-matters-icon">${isOpen ? '▾' : '▸'}</span>
+              <span>${t('why_matters')}</span>
+            </button>
+            <div class="card-explanation-content" id="help-${escapeHtml(id)}" style="display:${isOpen ? 'block' : 'none'};">
+              ${explanationHtml}
+            </div>
+          </div>
+        ` : ''}
+      </div>
+    `;
+  }
+
+function getModalSkeletonHtml() {
+    const csvDelim = currentSettings.csvDelimiter || ',';
+    const findingsBadge = getSectionCounterHtml('findings');
+
     return `
       <div class="seo-modal" id="seo-audit-modal">
+        <!-- Cabeçalho -->
         <div class="modal-header">
           <div class="modal-title-wrap">
             <span class="hud-radar-dot"></span>
             <div>
               <div class="modal-title">
                 <span>Maciota Technical SEO</span>
-                <a href="https://www.linkedin.com/in/joseseoayres/" target="_blank" rel="noopener" style="color:var(--accent); text-decoration:none; font-size:11px; margin-left:8px; font-weight:600;" title="Ver perfil no LinkedIn">By José SEO Ayres ↗</a>
+                <a href="https://www.linkedin.com/in/joseseoayres/" target="_blank" rel="noopener" style="color:var(--accent); text-decoration:none; font-size:14px; margin-left:8px; font-weight:600;" title="LinkedIn">By José SEO Ayres ↗</a>
+                <a href="https://buymeacoffee.com/joseayres" target="_blank" rel="noopener noreferrer" style="color:#f59e0b; text-decoration:none; font-size:14px; margin-left:12px; font-weight:700;" title="${t('coffee_title')}">${t('buy_coffee')}</a>
               </div>
               <div class="modal-subtitle" id="modal-url-subtitle">${escapeHtml(window.location.href)}</div>
             </div>
           </div>
-          <button class="modal-close-btn" id="modal-close-btn" title="Fechar (Esc)">✕</button>
+          <div class="modal-header-actions" style="display:flex; align-items:center; gap:8px;">
+            <div class="theme-switch-wrap" title="Tema da extensão (salvo em maciota.theme)">
+              <label for="maciota-theme-select" style="font-size:14px; color:var(--text-2); margin-right:4px;">${t('theme_label')}:</label>
+              <select id="maciota-theme-select" class="theme-select" aria-label="Selecione o tema visual">
+                <option value="system" ${activeThemeSetting === 'system' ? 'selected' : ''}>${t('theme_system')}</option>
+                <option value="light" ${activeThemeSetting === 'light' ? 'selected' : ''}>${t('theme_light')}</option>
+                <option value="dark" ${activeThemeSetting === 'dark' ? 'selected' : ''}>${t('theme_dark')}</option>
+              </select>
+            </div>
+            <div class="theme-switch-wrap" title="Idioma / Language">
+              <label for="maciota-modal-lang-select" style="font-size:14px; color:var(--text-2); margin-left:6px; margin-right:4px;">🌐</label>
+              <select id="maciota-modal-lang-select" class="theme-select" aria-label="Idioma / Language">
+                <option value="auto" ${currentSettings.language === 'auto' || !currentSettings.language ? 'selected' : ''}>Auto (${getActiveLanguage() === 'pt-BR' ? 'PT' : 'EN'})</option>
+                <option value="en" ${currentSettings.language === 'en' ? 'selected' : ''}>EN</option>
+                <option value="pt-BR" ${currentSettings.language === 'pt-BR' ? 'selected' : ''}>PT-BR</option>
+              </select>
+            </div>
+            <button class="modal-close-btn" id="modal-close-btn" title="Fechar (Esc)" aria-label="Fechar painel de detalhes">✕</button>
+          </div>
         </div>
 
+        <!-- Barra de Ações de Exportação -->
         <div class="modal-action-bar">
-          <div class="action-buttons-group">
-            <button class="action-btn action-btn-primary" id="btn-export-excel" title="Copia no formato de tabela para colar direto no Excel ou Sheets">
-              📋 Copiar p/ Excel / Docs
+          <div class="action-buttons-group" style="display:flex; align-items:center; gap:8px;">
+            <!-- Copiar para Excel (Ação Primária >= 44x44px) -->
+            <button class="action-btn action-btn-primary" id="btn-export-excel" title="Copiar dados da aba ativa formatados para Excel ou Google Sheets (Ctrl+V)">
+              📋 ${t('copy_excel')}
             </button>
-            <button class="action-btn" id="btn-export-csv" title="Download do relatório em CSV (compatível com Excel)">
-              📊 Baixar CSV
-            </button>
-            <button class="action-btn" id="btn-export-md" title="Download do relatório em Markdown">
-              📝 Baixar Markdown
-            </button>
-            <button class="action-btn" id="btn-export-pdf" title="Imprimir ou Salvar como PDF">
-              🖨️ Imprimir / PDF
-            </button>
+
+            <!-- Menu Exportar (Ação Secundária >= 32x32px) -->
+            <div class="export-dropdown-wrap" id="export-dropdown-wrap">
+              <button type="button" class="action-btn action-btn-secondary" id="btn-export-menu" aria-haspopup="true" aria-expanded="false" title="Opções de download e exportação">
+                📤 ${t('export')} ▾
+              </button>
+              <div class="export-dropdown-menu" id="menu-export-dropdown" role="menu">
+                <button type="button" class="export-menu-item" id="btn-export-csv" role="menuitem">
+                  📊 ${t('download_csv')}
+                </button>
+                <button type="button" class="export-menu-item" id="btn-export-md" role="menuitem">
+                  📝 ${t('download_md')}
+                </button>
+                <button type="button" class="export-menu-item" id="btn-export-pdf" role="menuitem">
+                  🖨️ ${t('print_pdf')}
+                </button>
+                <div class="export-menu-divider"></div>
+                <div class="export-delim-group">
+                  <label style="font-size:14px; color:var(--text-2); margin-bottom:4px; display:block;">${t('csv_separator')}:</label>
+                  <div class="delim-pills-group" role="radiogroup" aria-label="Separador CSV">
+                    <button type="button" class="delim-pill ${csvDelim !== ';' ? 'is-active' : ''}" data-delim="," role="radio" aria-checked="${csvDelim !== ';'}">Vírgula (,)</button>
+                    <button type="button" class="delim-pill ${csvDelim === ';' ? 'is-active' : ''}" data-delim=";" role="radio" aria-checked="${csvDelim === ';'}">Ponto e vírgula (;)</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Atalho Wayback Machine (Archive.org) -->
+            <a class="action-btn action-btn-secondary" style="text-decoration:none; display:inline-flex; align-items:center; gap:6px;" href="https://web.archive.org/web/*/${encodeURIComponent(window.location.href)}" target="_blank" rel="noopener" title="Consultar histórico desta URL no Wayback Machine (Archive.org)">
+              ⏳ Wayback Machine ↗
+            </a>
           </div>
-          <div>
-            <span style="font-size:11px; color:var(--text-muted);">Atalho: <strong>Alt + S</strong></span>
+
+          <div class="modal-shortcut-hint">
+            <span style="font-size:14px; color:var(--text-2);">Atalho: <strong>Alt + S</strong></span>
           </div>
         </div>
 
-        <div class="modal-tabs">
-          <button class="modal-tab active" data-tab="tab-meta">Metatags</button>
-          <button class="modal-tab" data-tab="tab-headings">Headings & Hierarquia</button>
-          <button class="modal-tab" data-tab="tab-links">Links Semânticos & Dobras</button>
-          <button class="modal-tab" data-tab="tab-sitemap">Sitemap XML</button>
-          <button class="modal-tab" data-tab="tab-variants">Variantes de URL</button>
-          <button class="modal-tab" data-tab="tab-assets">Assets Pesados (${state.totalHeavyCount})</button>
-          <button class="modal-tab" data-tab="tab-vitals">Core Web Vitals</button>
-          <button class="modal-tab" data-tab="tab-schemas">Schemas (${state.schemas.length})</button>
-          <button class="modal-tab" data-tab="tab-settings">Configurações v2</button>
-        </div>
+        <!-- Layout do Corpo: Navegação Vertical + Conteúdo -->
+        <div class="modal-body-layout">
+          <nav class="modal-nav-sidebar" role="tablist" aria-orientation="vertical" aria-label="Navegação do painel">
+            <!-- Achados / Findings -->
+            <button type="button" class="modal-nav-item ${activeModalTabId === 'tab-findings' ? 'active' : ''}" data-tab="tab-findings" role="tab" aria-selected="${activeModalTabId === 'tab-findings'}">
+              <span class="nav-item-title">${t('nav_findings')}</span>
+              <span class="nav-item-counter" id="nav-count-findings">${findingsBadge}</span>
+            </button>
 
-        <div class="modal-body" id="modal-content-body">
-          <!-- Dynamically populated -->
+            <!-- Divisor Conteúdo / Content -->
+            <div class="modal-nav-divider">${t('nav_group_content')}</div>
+            <button type="button" class="modal-nav-item ${activeModalTabId === 'tab-meta' ? 'active' : ''}" data-tab="tab-meta" role="tab" aria-selected="${activeModalTabId === 'tab-meta'}">
+              <span class="nav-item-title">${t('nav_meta')}</span>
+              <span class="nav-item-counter" id="nav-count-meta">${getSectionCounterHtml('meta')}</span>
+            </button>
+            <button type="button" class="modal-nav-item ${activeModalTabId === 'tab-headings' ? 'active' : ''}" data-tab="tab-headings" role="tab" aria-selected="${activeModalTabId === 'tab-headings'}">
+              <span class="nav-item-title">${t('nav_headings')}</span>
+              <span class="nav-item-counter" id="nav-count-headings">${getSectionCounterHtml('headings')}</span>
+            </button>
+            <button type="button" class="modal-nav-item ${activeModalTabId === 'tab-links' ? 'active' : ''}" data-tab="tab-links" role="tab" aria-selected="${activeModalTabId === 'tab-links'}">
+              <span class="nav-item-title">${t('nav_links')}</span>
+              <span class="nav-item-counter" id="nav-count-links">${getSectionCounterHtml('links')}</span>
+            </button>
+            <button type="button" class="modal-nav-item ${activeModalTabId === 'tab-editorial' ? 'active' : ''}" data-tab="tab-editorial" role="tab" aria-selected="${activeModalTabId === 'tab-editorial'}">
+              <span class="nav-item-title">${t('nav_editorial')}</span>
+              <span class="nav-item-counter" id="nav-count-editorial">${getSectionCounterHtml('editorial')}</span>
+            </button>
+
+            <!-- Divisor Estrutura / Structure -->
+            <div class="modal-nav-divider">${t('nav_group_structure')}</div>
+            <button type="button" class="modal-nav-item ${activeModalTabId === 'tab-breadcrumbs' ? 'active' : ''}" data-tab="tab-breadcrumbs" role="tab" aria-selected="${activeModalTabId === 'tab-breadcrumbs'}">
+              <span class="nav-item-title">${t('nav_breadcrumbs')}</span>
+              <span class="nav-item-counter" id="nav-count-breadcrumbs">${getSectionCounterHtml('breadcrumbs')}</span>
+            </button>
+            <button type="button" class="modal-nav-item ${activeModalTabId === 'tab-schemas' ? 'active' : ''}" data-tab="tab-schemas" role="tab" aria-selected="${activeModalTabId === 'tab-schemas'}">
+              <span class="nav-item-title">${t('nav_schemas')}</span>
+              <span class="nav-item-counter" id="nav-count-schemas">${getSectionCounterHtml('schemas')}</span>
+            </button>
+            <button type="button" class="modal-nav-item ${activeModalTabId === 'tab-sitemap' ? 'active' : ''}" data-tab="tab-sitemap" role="tab" aria-selected="${activeModalTabId === 'tab-sitemap'}">
+              <span class="nav-item-title">${t('nav_sitemap')}</span>
+              <span class="nav-item-counter" id="nav-count-sitemap">${getSectionCounterHtml('sitemap')}</span>
+            </button>
+            <button type="button" class="modal-nav-item ${activeModalTabId === 'tab-variants' ? 'active' : ''}" data-tab="tab-variants" role="tab" aria-selected="${activeModalTabId === 'tab-variants'}">
+              <span class="nav-item-title">${t('nav_variants')}</span>
+              <span class="nav-item-counter" id="nav-count-variants">${getSectionCounterHtml('variants')}</span>
+            </button>
+
+            <!-- Divisor Performance -->
+            <div class="modal-nav-divider">${t('nav_group_perf')}</div>
+            <button type="button" class="modal-nav-item ${activeModalTabId === 'tab-vitals' ? 'active' : ''}" data-tab="tab-vitals" role="tab" aria-selected="${activeModalTabId === 'tab-vitals'}">
+              <span class="nav-item-title">${t('nav_vitals')}</span>
+              <span class="nav-item-counter" id="nav-count-vitals">${getSectionCounterHtml('vitals')}</span>
+            </button>
+            <button type="button" class="modal-nav-item ${activeModalTabId === 'tab-assets' ? 'active' : ''}" data-tab="tab-assets" role="tab" aria-selected="${activeModalTabId === 'tab-assets'}">
+              <span class="nav-item-title">${t('nav_assets')}</span>
+              <span class="nav-item-counter" id="nav-count-assets">${getSectionCounterHtml('assets')}</span>
+            </button>
+
+            <!-- Divisor Outras / Other -->
+            <div class="modal-nav-divider">${t('nav_group_other')}</div>
+            <button type="button" class="modal-nav-item ${activeModalTabId === 'tab-tags' ? 'active' : ''}" data-tab="tab-tags" role="tab" aria-selected="${activeModalTabId === 'tab-tags'}">
+              <span class="nav-item-title">${t('nav_tags')}</span>
+              <span class="nav-item-counter" id="nav-count-tags">${getSectionCounterHtml('tags')}</span>
+            </button>
+            <button type="button" class="modal-nav-item ${activeModalTabId === 'tab-tech' ? 'active' : ''}" data-tab="tab-tech" role="tab" aria-selected="${activeModalTabId === 'tab-tech'}">
+              <span class="nav-item-title">${t('nav_tech')}</span>
+              <span class="nav-item-counter" id="nav-count-tech">${getSectionCounterHtml('tech')}</span>
+            </button>
+            <button type="button" class="modal-nav-item ${activeModalTabId === 'tab-diff' ? 'active' : ''}" data-tab="tab-diff" role="tab" aria-selected="${activeModalTabId === 'tab-diff'}">
+              <span class="nav-item-title">${t('nav_diff')}</span>
+              <span class="nav-item-counter" id="nav-count-diff">${getSectionCounterHtml('diff')}</span>
+            </button>
+            <button type="button" class="modal-nav-item ${activeModalTabId === 'tab-settings' ? 'active' : ''}" data-tab="tab-settings" role="tab" aria-selected="${activeModalTabId === 'tab-settings'}">
+              <span class="nav-item-title">${t('nav_settings')}</span>
+              <span class="nav-item-counter" id="nav-count-settings"></span>
+            </button>
+          </nav>
+
+          <!-- Área de Conteúdo da Aba Ativa -->
+          <main class="modal-content-area" id="modal-content-area"></main>
         </div>
       </div>
     `;
   }
 
-  let activeModalTabId = 'tab-meta';
+  let lastFocusedElementBeforeModal = null;
+  const renderedTabsSet = new Set();
+
+  function updateExportButtons(tabId) {
+  }
 
   function switchModalTab(tabId) {
     if (!shadowRoot) return;
     activeModalTabId = tabId || 'tab-meta';
-    const tabs = shadowRoot.querySelectorAll('.modal-tab');
-    const panes = shadowRoot.querySelectorAll('.tab-pane');
 
-    tabs.forEach((t) => {
-      if (t.getAttribute('data-tab') === activeModalTabId) {
-        t.classList.add('active');
-      } else {
-        t.classList.remove('active');
+    shadowRoot.querySelectorAll('.modal-nav-item').forEach((b) => {
+      const isActive = b.getAttribute('data-tab') === activeModalTabId;
+      b.classList.toggle('active', isActive);
+      b.setAttribute('aria-selected', isActive ? 'true' : 'false');
+    });
+
+    shadowRoot.querySelectorAll('.modal-tab').forEach((b) => {
+      b.classList.toggle('active', b.getAttribute('data-tab') === activeModalTabId);
+    });
+
+    shadowRoot.querySelectorAll('.tab-pane').forEach((p) => {
+      const isActive = p.id === activeModalTabId;
+      p.classList.toggle('active', isActive);
+      if (isActive) {
+        if (!renderedTabsSet.has(activeModalTabId)) {
+          renderedTabsSet.add(activeModalTabId);
+          handleTabSwitch(activeModalTabId, p);
+        } else if (activeModalTabId === 'tab-findings') {
+          handleTabSwitch('tab-findings', p);
+        }
       }
     });
 
-    panes.forEach((p) => {
-      if (p.id === activeModalTabId) {
-        p.classList.add('active');
-        handleTabSwitch(activeModalTabId, p);
-      } else {
-        p.classList.remove('active');
-      }
+    updateExportButtons(activeModalTabId);
+  }
+
+  function setupKeyboardAndFocusListeners() {
+    const navSidebar = shadowRoot ? shadowRoot.querySelector('.modal-nav-sidebar') : null;
+    if (navSidebar) {
+      navSidebar.addEventListener('keydown', (e) => {
+        const navItems = Array.from(navSidebar.querySelectorAll('.modal-nav-item'));
+        const currentIndex = navItems.indexOf(shadowRoot.activeElement);
+        if (currentIndex === -1) return;
+
+        if (e.key === 'ArrowDown') {
+          e.preventDefault();
+          const nextIndex = (currentIndex + 1) % navItems.length;
+          navItems[nextIndex].focus();
+        } else if (e.key === 'ArrowUp') {
+          e.preventDefault();
+          const prevIndex = (currentIndex - 1 + navItems.length) % navItems.length;
+          navItems[prevIndex].focus();
+        } else if (e.key === 'Home') {
+          e.preventDefault();
+          navItems[0].focus();
+        } else if (e.key === 'End') {
+          e.preventDefault();
+          navItems[navItems.length - 1].focus();
+        }
+      });
+    }
+  }
+
+  function initCardHelpStates() {
+    if (!shadowRoot) return;
+    shadowRoot.querySelectorAll('.why-matters-btn').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const cardId = btn.dataset.cardId;
+        if (cardId) toggleCardHelp(cardId, btn);
+      });
     });
+    const findingsPane = shadowRoot.getElementById('tab-findings');
+    if (findingsPane) {
+      findingsPane.addEventListener('click', (e) => {
+        const jumpBtn = e.target.closest('.finding-jump-btn');
+        if (jumpBtn) {
+          const targetTab = jumpBtn.getAttribute('data-target-tab');
+          const targetCard = jumpBtn.getAttribute('data-target-card');
+          if (targetTab) {
+            switchModalTab(targetTab);
+            setTimeout(() => {
+              const targetEl = shadowRoot.getElementById(targetCard) || shadowRoot.querySelector('.' + targetCard);
+              if (targetEl) {
+                targetEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                if (typeof targetEl.focus === 'function') targetEl.focus();
+              }
+            }, 60);
+          }
+        }
+      });
+    }
   }
 
   function setupModalEvents() {
@@ -1633,14 +5463,45 @@
       if (e.target === modalOverlay) closeAuditModal();
     });
 
+    const themeSelect = shadowRoot.getElementById('maciota-theme-select');
+    if (themeSelect) {
+      themeSelect.addEventListener('change', (e) => {
+        saveMaciotaTheme(e.target.value);
+      });
+    }
+    function handleLanguageChange(newLang) {
+      currentSettings.language = newLang;
+      try {
+        const storageArea = chrome.storage.sync || chrome.storage.local;
+        storageArea.set({ 'maciota.language': newLang, 'seo_subtitles_settings': currentSettings });
+      } catch (_) {}
+      updateHudView();
+      renderModalContent();
+      switchModalTab(activeModalTabId);
+      showToast(newLang === 'en' ? 'Language set to English' : (newLang === 'pt-BR' ? 'Idioma alterado para Português' : 'Idioma: Automático (Navegador)'));
+    }
+    const modalLangSelect = shadowRoot.getElementById('maciota-modal-lang-select');
+    if (modalLangSelect) {
+      modalLangSelect.addEventListener('change', (e) => handleLanguageChange(e.target.value));
+    }
+    const settingsLangSelect = shadowRoot.getElementById('maciota-settings-lang-select');
+    if (settingsLangSelect) {
+      settingsLangSelect.addEventListener('change', (e) => handleLanguageChange(e.target.value));
+    }
     const closeBtn = shadowRoot.getElementById('modal-close-btn');
     if (closeBtn) closeBtn.addEventListener('click', closeAuditModal);
 
-    const tabs = shadowRoot.querySelectorAll('.modal-tab');
-    tabs.forEach((tab) => {
+    shadowRoot.querySelectorAll('.modal-nav-item').forEach((tab) => {
       tab.addEventListener('click', () => {
         const targetTab = tab.getAttribute('data-tab');
-        switchModalTab(targetTab);
+        if (targetTab) switchModalTab(targetTab);
+      });
+    });
+
+    shadowRoot.querySelectorAll('.modal-tab').forEach((tab) => {
+      tab.addEventListener('click', () => {
+        const targetTab = tab.getAttribute('data-tab');
+        if (targetTab) switchModalTab(targetTab);
       });
     });
 
@@ -1656,34 +5517,148 @@
     const btnPdf = shadowRoot.getElementById('btn-export-pdf');
     if (btnPdf) btnPdf.addEventListener('click', exportPdf);
 
+    const delimPills = shadowRoot.querySelectorAll('.delim-pill');
+    delimPills.forEach(pill => {
+      pill.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const newDelim = pill.getAttribute('data-delim') || ',';
+        currentSettings.csvDelimiter = newDelim;
+        saveSettings({ csvDelimiter: newDelim });
+        delimPills.forEach(p => p.classList.toggle('is-active', p.getAttribute('data-delim') === newDelim));
+        updateExportButtons(activeModalTabId);
+        showToast(`Delimitador CSV: "${newDelim}" (${newDelim === ',' ? 'Vírgula - EN/US' : 'Ponto e Vírgula - PT/BR'})`);
+      });
+    });
+
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape' && state.isModalOpen) {
         closeAuditModal();
       }
     });
+
+    setupKeyboardAndFocusListeners();
+    initCardHelpStates();
+    updateExportButtons(activeModalTabId);
   }
 
-  function openAuditModal(targetTabId = 'tab-meta') {
-    state.isModalOpen = true;
-    activeModalTabId = targetTabId;
-    renderModalContent();
-    switchModalTab(activeModalTabId);
-    modalOverlay.classList.add('open');
+  function openAuditModal(targetTabId = 'tab-meta', targetCardId = null) {
+    try {
+      lastFocusedElementBeforeModal = shadowRoot ? shadowRoot.activeElement : null;
+      if (!lastFocusedElementBeforeModal) lastFocusedElementBeforeModal = document.activeElement;
+    } catch (_) {}
+    isInteractingWithHud = true;
+    lastHudInteractionTime = performance.now();
+    try {
+      state.isModalOpen = true;
+      activeModalTabId = targetTabId || 'tab-meta';
+      renderModalContent();
+      switchModalTab(activeModalTabId);
+      if (modalOverlay) {
+        modalOverlay.classList.add('open');
+      }
+      if (targetCardId) {
+        setTimeout(() => {
+          const targetEl = shadowRoot.getElementById(targetCardId) || shadowRoot.querySelector('.' + targetCardId);
+          if (targetEl) {
+            targetEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+            if (typeof targetEl.focus === 'function') targetEl.focus();
+          }
+        }, 120);
+      }
+    } catch (err) {
+      console.warn('[Maciota SEO] Falha ao renderizar modal:', err);
+      const body = shadowRoot && (shadowRoot.getElementById('modal-content-area') || shadowRoot.getElementById('modal-content-body'));
+      if (body && !body.innerHTML.trim()) {
+        try {
+          body.innerHTML = `<div class="tab-pane active" id="tab-findings">${renderFindingsTabHtml()}</div>`;
+        } catch (_) {}
+      }
+      if (modalOverlay) {
+        modalOverlay.classList.add('open');
+      }
+    }
   }
 
   function closeAuditModal() {
+    setTimeout(() => {
+      if (lastFocusedElementBeforeModal && typeof lastFocusedElementBeforeModal.focus === 'function') {
+        try { lastFocusedElementBeforeModal.focus(); } catch (_) {}
+      }
+    }, 40);
+    isInteractingWithHud = true;
+    lastHudInteractionTime = performance.now();
+    setTimeout(() => { isInteractingWithHud = false; }, 800);
     state.isModalOpen = false;
-    modalOverlay.classList.remove('open');
+    if (modalOverlay) {
+      modalOverlay.classList.remove('open');
+    }
   }
 
   function handleTabSwitch(tabId, paneElement) {
-    if (tabId === 'tab-headings') {
+    if (tabId === 'tab-findings') {
+      if (paneElement) paneElement.innerHTML = renderFindingsTabHtml();
+    } else if (tabId === 'tab-headings') {
       loadHeadingsTabContent(paneElement);
     } else if (tabId === 'tab-links') {
       loadLinksTabContent(paneElement);
+    } else if (tabId === 'tab-breadcrumbs') {
+      if (paneElement) paneElement.innerHTML = renderBreadcrumbsTabHtml();
+    } else if (tabId === 'tab-editorial') {
+      runEditorialAnalysis();
+      if (paneElement) paneElement.innerHTML = renderEditorialTabHtml();
     } else if (tabId === 'tab-sitemap') {
       loadSitemapTabContent(paneElement);
+    } else if (tabId === 'tab-tags') {
+      loadTagsTabContent(paneElement);
+    } else if (tabId === 'tab-tech') {
+      loadTechTabContent(paneElement);
+    } else if (tabId === 'tab-diff') {
+      loadDiffTabContent(paneElement);
     }
+  }
+
+  function loadDiffTabContent(pane) {
+    const url = getModuleUrl('history-diff.js');
+    if (!url) return;
+    pane.innerHTML = '<div style="color:var(--text-muted); padding:10px;">Carregando comparador histórico...</div>';
+    import(url)
+      .then(async (module) => {
+        if (!state.diffAnalysis) {
+          state.diffAnalysis = await module.recordSnapshotAndGetDiff(state, window.location.href);
+        }
+        pane.innerHTML = module.renderDiffTabHtml(state.diffAnalysis);
+
+        const btnReset = pane.querySelector('#btn-reset-diff-baseline');
+        if (btnReset) {
+          btnReset.addEventListener('click', async () => {
+            btnReset.disabled = true;
+            btnReset.textContent = 'Gravando novo snapshot...';
+            state.diffAnalysis = await module.resetReferenceBaseline(state, window.location.href);
+            pane.innerHTML = module.renderDiffTabHtml(state.diffAnalysis);
+            showToast('✓ Novo ponto de referência gravado para esta URL!');
+            const badge = shadowRoot && shadowRoot.getElementById('nav-count-diff');
+            if (badge) badge.innerHTML = '';
+          });
+        }
+      })
+      .catch((err) => {
+        pane.innerHTML = `<div style="color:var(--danger)">Erro ao carregar comparador histórico: ${err.message}</div>`;
+      });
+  }
+
+  function scheduleDiffCheck() {
+    if (!isContextValid() || isCurrentUrlExcluded()) return;
+    setTimeout(() => {
+      const url = getModuleUrl('history-diff.js');
+      if (!url) return;
+      import(url).then(async (module) => {
+        state.diffAnalysis = await module.recordSnapshotAndGetDiff(state, window.location.href);
+        const badge = shadowRoot && shadowRoot.getElementById('nav-count-diff');
+        if (badge && state.diffAnalysis?.hasChanges) {
+          badge.innerHTML = `<span class="badge-status badge-400" style="font-size:10px; padding:1px 5px;">${state.diffAnalysis.totalChanges} Diff</span>`;
+        }
+      }).catch(() => {});
+    }, 2000);
   }
 
   function loadHeadingsTabContent(pane) {
@@ -1694,6 +5669,20 @@
       .then((module) => {
         state.headingsAnalysis = module.analyzeHeadings();
         pane.innerHTML = module.renderHeadingsHtml(state.headingsAnalysis);
+
+        const btnHl = pane.querySelector('#btn-toggle-headings-hl');
+        if (btnHl) {
+          if (state.isHeadingsHighlighted) {
+            btnHl.textContent = '✓ Headings Destacados';
+            btnHl.className = 'action-btn action-btn-primary';
+          }
+          btnHl.addEventListener('click', async () => {
+            const active = await toggleHeadingsHighlight();
+            btnHl.textContent = active ? '✓ Headings Destacados' : '🎨 Destacar Headings na Página';
+            btnHl.className = active ? 'action-btn action-btn-primary' : 'action-btn action-btn-secondary';
+            showToast(active ? '🏷️ Headings (H1–H6) destacados na página!' : 'Destaques de Headings removidos.');
+          });
+        }
       })
       .catch((err) => {
         pane.innerHTML = `<div style="color:var(--danger)">Erro ao carregar análise de headings: ${err.message}</div>`;
@@ -1717,25 +5706,47 @@
 
   function setupLinksFilterListeners(pane, linksModule) {
     const searchInput = pane.querySelector('#links-search-input');
+    const typeFilter = pane.querySelector('#links-type-filter');
     const zoneFilter = pane.querySelector('#links-zone-filter');
     const tbody = pane.querySelector('#table-extracted-links tbody');
 
     function applyFilter() {
       if (!state.linksAnalysis || !tbody) return;
       const term = (searchInput?.value || '').toLowerCase().trim();
+      const type = typeFilter?.value || 'ALL';
       const zone = zoneFilter?.value || 'ALL';
 
       const filtered = state.linksAnalysis.links.filter(l => {
         const matchZone = zone === 'ALL' || l.zone === zone;
+        let matchType = true;
+        if (type === 'internal') matchType = l.linkType === 'internal';
+        else if (type === 'subdomain') matchType = l.linkType === 'subdomain';
+        else if (type === 'external') matchType = l.linkType === 'external';
+        else if (type === 'nofollow') matchType = Boolean(l.isNofollow);
         const matchTerm = !term || l.text.toLowerCase().includes(term) || l.url.toLowerCase().includes(term);
-        return matchZone && matchTerm;
+        return matchZone && matchType && matchTerm;
       });
 
       tbody.innerHTML = linksModule.renderLinkRows(filtered);
     }
 
     if (searchInput) searchInput.addEventListener('input', applyFilter);
+    if (typeFilter) typeFilter.addEventListener('change', applyFilter);
     if (zoneFilter) zoneFilter.addEventListener('change', applyFilter);
+
+    const btnLinksHl = pane.querySelector('#btn-toggle-links-hl');
+    if (btnLinksHl) {
+      if (state.isLinksHighlighted) {
+        btnLinksHl.textContent = '✓ Links Destacados';
+        btnLinksHl.className = 'action-btn action-btn-primary';
+      }
+      btnLinksHl.addEventListener('click', async () => {
+        const active = await toggleLinksHighlight();
+        btnLinksHl.textContent = active ? '✓ Links Destacados' : '🎨 Destacar na Página';
+        btnLinksHl.className = active ? 'action-btn action-btn-primary' : 'action-btn action-btn-secondary';
+        showToast(active ? '🔗 Links destacados na página (Internos, Subdomínios, Externos, Nofollow)!' : 'Destaques de Links removidos.');
+      });
+    }
   }
 
   function loadSitemapTabContent(pane) {
@@ -1743,22 +5754,327 @@
     if (!url) return;
     import(url)
       .then((module) => {
-        pane.innerHTML = module.renderSitemapHtml(state.sitemapResult);
+        pane.innerHTML = module.renderSitemapHtml(state.sitemapResult, state.llmsTxt);
       })
       .catch((err) => {
         pane.innerHTML = `<div style="color:var(--danger)">Erro ao verificar sitemaps: ${err.message}</div>`;
       });
   }
 
+  function loadTagsTabContent(pane) {
+    const url = getModuleUrl('tags-consent-auditor.js');
+    if (!url) return;
+    pane.innerHTML = '<div style="color:var(--text-muted); padding:10px;">Auditando tags, eventos de rede e consentimento LGPD...</div>';
+    import(url)
+      .then((module) => {
+        state.tagsAnalysis = module.analyzeTagsAndConsent();
+        pane.innerHTML = module.renderTagsHtml(state.tagsAnalysis);
+        setupTagsTabListeners(pane, module);
+      })
+      .catch((err) => {
+        pane.innerHTML = `<div style="color:var(--danger); padding:10px;">Erro ao auditar tags: ${err.message}</div>`;
+      });
+  }
+
+  function setupTagsTabListeners(pane, module) {
+    const refreshBtn = pane.querySelector('#btn-refresh-tags');
+    if (refreshBtn) {
+      refreshBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        refreshBtn.innerHTML = '⏳ Atualizando...';
+        setTimeout(() => {
+          state.tagsAnalysis = module.analyzeTagsAndConsent();
+          pane.innerHTML = module.renderTagsHtml(state.tagsAnalysis);
+          setupTagsTabListeners(pane, module);
+          updateExportButtons('tab-tags');
+          showToast('Auditoria de tags e LGPD atualizada!');
+        }, 150);
+      });
+    }
+  }
+
+  function loadTechTabContent(pane) {
+    const url = getModuleUrl('tech-detector.js');
+    if (!url) return;
+    pane.innerHTML = '<div style="color:var(--text-muted); padding:10px;">Detectando tecnologias embarcadas na página (estilo Wappalyzer)...</div>';
+    import(url)
+      .then((module) => {
+        state.techAnalysis = module.detectTechnologies();
+        pane.innerHTML = module.renderTechHtml(state.techAnalysis);
+      })
+      .catch((err) => {
+        pane.innerHTML = `<div style="color:var(--danger); padding:10px;">Erro ao detectar tecnologias: ${err.message}</div>`;
+      });
+  }
+
+  let techDetectionScheduled = false;
+  function scheduleTechDetection() {
+    if (techDetectionScheduled) return;
+    techDetectionScheduled = true;
+    const run = () => {
+      techDetectionScheduled = false;
+      const url = getModuleUrl('tech-detector.js');
+      if (!url) return;
+      import(url).then(module => {
+        state.techAnalysis = module.detectTechnologies();
+      }).catch(() => {});
+    };
+    if (typeof window.requestIdleCallback === 'function') {
+      window.requestIdleCallback(run, { timeout: 3000 });
+    } else {
+      setTimeout(run, 300);
+    }
+  }
+
+  function renderBreadcrumbsTabHtml() {
+    const bc = state.breadcrumbs || {};
+    const isContent = Boolean(state.editorial?.isContentPage);
+    const schemaItems = bc.schemaItems || [];
+    const frontendItems = bc.frontendItems || [];
+
+    const badgeClass = bc.status === 'good' ? 'counter-good' : (bc.status === 'warn' ? 'counter-warn' : 'counter-danger');
+    const badgeText = bc.status === 'good' ? '✓ Conforme' : (bc.status === 'warn' ? '⚠️ Alerta de Conformidade' : '✕ Não Conforme');
+
+    let schemaRows = '';
+    if (schemaItems.length > 0) {
+      schemaRows = schemaItems.map((item, idx) => `
+        <tr>
+          <td style="width:50px; text-align:center;"><strong>#${item.position || (idx + 1)}</strong></td>
+          <td style="font-weight:600; color:var(--text-main);">${escapeHtml(item.name || '-')}</td>
+          <td>
+            ${item.url ? `<a href="${escapeHtml(item.url)}" target="_blank" rel="noopener" class="url-truncate" style="color:var(--accent); text-decoration:none;">${escapeHtml(item.url)} ↗</a>` : '<span style="color:var(--text-muted);">(Último nível / sem URL)</span>'}
+          </td>
+        </tr>
+      `).join('');
+    } else {
+      schemaRows = `
+        <tr>
+          <td colspan="3" style="text-align:center; padding:14px; color:${bc.hasSchema ? 'var(--good)' : 'var(--warn)'};">
+            ${bc.hasSchema ? '✓ Marcação BreadcrumbList identificada via Microdata no HTML.' : '⚠️ Nenhum dado estruturado BreadcrumbList encontrado via JSON-LD ou Microdata.'}
+          </td>
+        </tr>
+      `;
+    }
+
+    let frontendTrailHtml = '';
+    if (frontendItems.length > 0) {
+      frontendTrailHtml = `
+        <div style="display:flex; align-items:center; flex-wrap:wrap; gap:6px; padding:10px 14px; background:var(--chip-bg); border:1px solid var(--border); border-radius:6px; margin-top:8px; font-size:14px; color:var(--text-main);">
+          ${frontendItems.map((item, idx) => `
+            <span style="display:inline-flex; align-items:center; gap:6px;">
+              ${item.href ? `<a href="${escapeHtml(item.href)}" target="_blank" rel="noopener" style="color:var(--accent); text-decoration:none; font-weight:600;">${escapeHtml(item.name)}</a>` : `<span style="color:var(--text-main); font-weight:700;">${escapeHtml(item.name)}</span>`}
+              ${idx < frontendItems.length - 1 ? '<span style="color:var(--text-muted); opacity:0.6;">›</span>' : ''}
+            </span>
+          `).join('')}
+        </div>
+      `;
+    } else {
+      frontendTrailHtml = `
+        <div style="padding:10px; background:rgba(239,68,68,0.1); border:1px solid rgba(239,68,68,0.25); border-radius:6px; color:var(--danger); font-size:14px; margin-top:8px;">
+          ✕ Nenhum breadcrumb visual/navegação detectado no frontend da página (${isContent ? 'OBRIGATÓRIO para páginas de conteúdo' : 'Opcional para páginas gerais/institucionais'}).
+        </div>
+      `;
+    }
+
+    return `
+      <div class="audit-grid">
+        <div class="audit-card" style="grid-column: 1 / -1;">
+          <div class="audit-card-title">
+            <span>Diagnóstico de Breadcrumbs & Regras de Conformidade</span>
+            <span class="audit-counter ${badgeClass}">${badgeText}</span>
+          </div>
+          <div class="audit-card-value">
+            <div style="font-size:14px; line-height:1.5; color:var(--text-main);">
+              ${escapeHtml(bc.summary || 'Análise de migalhas de pão realizada.')}
+            </div>
+            <div style="font-size:14px; color:var(--text-muted); margin-top:6px; line-height:1.4;">
+              <strong>Regra de Engenharia SEO:</strong> Em <em>todas as páginas</em> é recomendada a presença do dado estruturado <code>BreadcrumbList</code> (Schema.org). Em <em>páginas de conteúdo</em> (blog, notícias, artigos), é <strong>obrigatória a presença simultânea</strong> do Schema.org e do Breadcrumb visual navegável no frontend.
+            </div>
+          </div>
+        </div>
+
+        <div class="audit-card">
+          <div class="audit-card-title">
+            <span>1. Schema.org (BreadcrumbList)</span>
+            <span class="audit-counter ${bc.hasSchema ? 'counter-good' : 'counter-danger'}">
+              ${bc.hasSchema ? `${schemaItems.length || 'Microdata'} item(ns)` : 'Ausente'}
+            </span>
+          </div>
+          <div class="audit-card-value">
+            <div style="font-size:14px; color:var(--text-muted); margin-bottom:8px;">
+              ${bc.hasSchema ? '✓ Marcação BreadcrumbList ativa no código-fonte (facilita sitelinks e trilha de URL no SERP do Google).' : '✕ Ausência de marcação BreadcrumbList no JSON-LD / Microdata.'}
+            </div>
+            <table class="audit-table" style="margin-top:6px;">
+              <thead>
+                <tr>
+                  <th style="width:50px;">Pos</th>
+                  <th>Nome (Item)</th>
+                  <th>URL de Destino</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${schemaRows}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="audit-card">
+          <div class="audit-card-title">
+            <span>2. Frontend Visual (DOM)</span>
+            <span class="audit-counter ${bc.hasFrontend ? 'counter-good' : (isContent ? 'counter-danger' : 'counter-warn')}">
+              ${bc.hasFrontend ? `${frontendItems.length} nível(is)` : (isContent ? 'Obrigatório Ausente' : 'Não Detectado')}
+            </span>
+          </div>
+          <div class="audit-card-value">
+            <div style="font-size:14px; color:var(--text-muted);">
+              ${bc.hasFrontend ? `✓ Elemento de navegação visual identificado: <code>${escapeHtml(bc.frontendElementDesc || 'nav/ol')}</code>` : (isContent ? '⚠️ Páginas de artigos e blogs exigem trilha de migalhas visível para UX e rastreabilidade.' : 'Páginas institucionais ou homepages sem migalha visual.')}
+            </div>
+            ${frontendTrailHtml}
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderEditorialTabHtml() {
+    const ed = state.editorial || {};
+    const isContent = Boolean(ed.isContentPage);
+    const badgeClass = ed.status === 'good' ? 'counter-good' : (ed.status === 'warn' ? 'counter-warn' : (ed.status === 'danger' ? 'counter-danger' : 'counter-neutral'));
+    const badgeText = ed.label || (isContent ? 'Página Editorial' : 'Página Geral');
+
+    const comp = ed.authorComparison || { match: 'none', label: 'Não avaliado', details: '' };
+    const compBadgeClass = comp.status === 'good' ? 'counter-good' : (comp.status === 'danger' ? 'counter-danger' : (comp.status === 'warn' ? 'counter-warn' : 'counter-neutral'));
+
+    return `
+      <div class="audit-grid">
+        <div class="audit-card" style="grid-column: 1 / -1;">
+          <div class="audit-card-title">
+            <span>Status Editorial & Conformidade E-E-A-T (Google)</span>
+            <span class="audit-counter ${badgeClass}">${badgeText}</span>
+          </div>
+          <div class="audit-card-value">
+            <div style="font-size:14px; line-height:1.5; color:var(--text-main);">
+              ${escapeHtml(ed.summary || (isContent ? 'Página de conteúdo editorial avaliada para conformidade E-E-A-T.' : 'Esta URL não possui padrão editorial (/blog, /noticias, /artigos) nem schema Article.'))}
+            </div>
+            <div style="font-size:14px; color:var(--text-muted); margin-top:6px; line-height:1.4;">
+              <strong>Padrão Google Search Central:</strong> Artigos e matérias devem indicar com clareza o <strong>Autor</strong> no frontend e no <strong>Schema.org (dados estruturados)</strong> com correspondência de identidade, link para página de biografia com <code>rel="author"</code>, e datas de publicação/revisão transparentes.
+            </div>
+          </div>
+        </div>
+
+        <!-- CARD 1: AUTOR NO FRONTEND -->
+        <div class="audit-card">
+          <div class="audit-card-title">
+            <span>1. Autor no Frontend (Visual)</span>
+            <span class="audit-counter ${ed.hasAuthor ? 'counter-good' : (isContent ? 'counter-danger' : 'counter-neutral')}">
+              ${ed.hasAuthor ? 'Identificado' : 'Não Detectado'}
+            </span>
+          </div>
+          <div class="audit-card-value">
+            <div style="font-size:14px; font-weight:700; color:var(--text-main); margin-bottom:4px;">
+              ${escapeHtml(ed.authorName || 'Não detectado')}
+            </div>
+            <div style="font-size:14px; color:var(--text-muted);">
+              ${ed.hasAuthor ? `Elemento visual no DOM: <code>${escapeHtml(ed.authorElementDesc || 'DOM')}</code>` : (isContent ? '⚠️ Alerta E-E-A-T: Nenhum nome de autor visível no corpo ou cabeçalho do artigo.' : 'Página institucional/geral.')}
+            </div>
+          </div>
+        </div>
+
+        <!-- CARD 2: AUTOR NO SCHEMA.ORG -->
+        <div class="audit-card">
+          <div class="audit-card-title">
+            <span>2. Autor no Schema.org</span>
+            <span class="audit-counter ${ed.schemaAuthors && ed.schemaAuthors.length > 0 ? 'counter-good' : (isContent ? 'counter-warn' : 'counter-neutral')}">
+              ${ed.schemaAuthors && ed.schemaAuthors.length > 0 ? `${ed.schemaAuthors.length} declarado(s)` : 'Ausente'}
+            </span>
+          </div>
+          <div class="audit-card-value">
+            <div style="font-size:14px; font-weight:700; color:var(--text-main); margin-bottom:4px;">
+              ${escapeHtml(ed.schemaAuthorName || 'Não declarado nos dados estruturados')}
+            </div>
+            <div style="font-size:14px; color:var(--text-muted); line-height:1.4;">
+              ${ed.schemaAuthors && ed.schemaAuthors.length > 0 ? `Declarado via propriedade <code>author</code> em JSON-LD / Microdata.` : 'Recomenda-se declarar a entidade do autor no JSON-LD do Artigo para indexação nos sistemas de autoridade do Google.'}
+            </div>
+          </div>
+        </div>
+
+        <!-- CARD 3: VALIDAÇÃO DE COERÊNCIA FRONTEND VS SCHEMA -->
+        <div class="audit-card" style="grid-column: 1 / -1;">
+          <div class="audit-card-title">
+            <span>3. Validação de Coerência: Frontend vs Schema.org</span>
+            <span class="audit-counter ${compBadgeClass}">${escapeHtml(comp.label)}</span>
+          </div>
+          <div class="audit-card-value">
+            <div style="font-size:14px; line-height:1.4; color:var(--text-main); margin-bottom:4px;">
+              ${escapeHtml(comp.details)}
+            </div>
+            <div style="font-size:14px; color:var(--text-muted); line-height:1.4;">
+              <strong>Diretriz de Integridade E-E-A-T:</strong> Motores de busca como o Google comparam o autor declarado no código (dados estruturados) com a assinatura visível aos visitantes. Nomes divergentes geram sinais conflitantes de autoria e reduzem a confiança editorial.
+            </div>
+          </div>
+        </div>
+
+        <!-- CARD 4: LINK DE BIO & REL="AUTHOR" -->
+        <div class="audit-card">
+          <div class="audit-card-title">
+            <span>4. Link da Bio & rel="author"</span>
+            <span class="audit-counter ${ed.hasRelAuthor ? 'counter-good' : (ed.hasAuthorLink ? 'counter-warn' : (isContent ? 'counter-danger' : 'counter-neutral'))}">
+              ${ed.hasRelAuthor ? '✓ rel="author" OK' : (ed.hasAuthorLink ? '⚠️ Link sem rel="author"' : 'Sem Link de Bio')}
+            </span>
+          </div>
+          <div class="audit-card-value">
+            <div style="font-size:14px; margin-bottom:4px;">
+              <strong>Link detectado:</strong> 
+              ${ed.hasAuthorLink ? `<a href="${escapeHtml(ed.authorHref)}" target="_blank" rel="noopener" class="url-truncate" style="color:var(--accent); text-decoration:none;">${escapeHtml(ed.authorHref)} ↗</a>` : '<span style="color:var(--text-muted);">Nenhum link (href) associado ao autor</span>'}
+            </div>
+            <div style="font-size:14px; color:${ed.hasRelAuthor ? 'var(--good)' : 'var(--warn)'}; line-height:1.4;">
+              ${ed.hasRelAuthor ? '✓ Atributo <code>rel="author"</code> confirmado na tag &lt;a&gt; (chancela direta recomendada pelo Google).' : (ed.hasAuthorLink ? '⚠️ O link existe, mas <strong>falta o atributo rel="author"</strong>.' : '✕ Vincule o autor a uma página de perfil/bio.')}
+            </div>
+          </div>
+        </div>
+
+        <!-- CARD 5: DATAS NO FRONTEND -->
+        <div class="audit-card">
+          <div class="audit-card-title">
+            <span>5. Data de Publicação / Atualização</span>
+            <span class="audit-counter ${ed.hasDate ? 'counter-good' : (isContent ? 'counter-warn' : 'counter-neutral')}">
+              ${ed.hasDate ? (ed.dateType === 'modified' ? 'Atualizado' : 'Publicado') : 'Não Detectada'}
+            </span>
+          </div>
+          <div class="audit-card-value">
+            <div style="font-size:14px; font-weight:700; color:var(--text-main); margin-bottom:4px;">
+              ${escapeHtml(ed.dateDisplay || 'Data não visível no frontend')}
+            </div>
+            <div style="font-size:14px; color:var(--text-muted); line-height:1.4; margin-top:4px;">
+              ${ed.hasDate ? `Detectada via: <code>${escapeHtml(ed.dateElementDesc || 'DOM')}</code>` : 'Indicar data de publicação/revisão é essencial para frescor e confiabilidade no Google.'}
+              ${ed.datePublished && ed.datePublished !== '-' ? `<br><code>datePublished</code>: ${escapeHtml(ed.datePublished)}` : ''}
+              ${ed.dateModified && ed.dateModified !== '-' ? `<br><code>dateModified</code>: ${escapeHtml(ed.dateModified)}` : ''}
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
   function renderModalContent() {
-    const body = shadowRoot.getElementById('modal-content-body');
+    const body = shadowRoot.getElementById('modal-content-area') || shadowRoot.getElementById('modal-content-body');
     if (!body) return;
 
+    if (!state.domDiagnostics || state.domDiagnostics.totalElements === 0) {
+      runAdvancedDiagnostics();
+    }
+
     body.innerHTML = `
+      <!-- TAB ACHADOS -->
+      <div class="tab-pane ${activeModalTabId === 'tab-findings' ? 'active' : ''}" id="tab-findings">
+        ${renderFindingsTabHtml()}
+      </div>
+
       <!-- TAB 1: METATAGS -->
-      <div class="tab-pane active" id="tab-meta">
+      <div class="tab-pane ${activeModalTabId === 'tab-meta' ? 'active' : ''}" id="tab-meta">
         <div class="audit-grid">
-          <div class="audit-card">
+          <div class="audit-card" id="card-meta-status">
             <div class="audit-card-title">
               <span>Status HTTP & Redirecionamento</span>
               <span class="audit-counter ${state.hasRedirect ? 'counter-warn' : 'counter-good'}">
@@ -1770,10 +6086,10 @@
                 <div style="color:var(--warn); font-weight:700; margin-bottom:4px;">
                   ⚠️ Redirecionamento detectado na navegação!
                 </div>
-                <div style="font-size:12px; line-height:1.4;">
+                <div style="font-size:14px; line-height:1.4;">
                   A página realizou <strong>${state.redirectCount}</strong> salto(s) de redirecionamento (301/302) até a URL final (latência acumulada: <strong>${state.redirectDuration}ms</strong>).
                 </div>
-                <div style="font-size:11px; color:var(--text-muted); margin-top:4px;">
+                <div style="font-size:14px; color:var(--text-muted); margin-top:4px;">
                   Dica SEO: Atualize links internos e sitemaps para a URL canônica final para não consumir crawl budget e reduzir o TTFB.
                 </div>
               ` : `
@@ -1784,7 +6100,373 @@
             </div>
           </div>
 
+          <div class="audit-card" id="card-meta-ssl">
+            <div class="audit-card-title">
+              <span>Certificado SSL & Segurança HTTPS</span>
+              <span class="audit-counter ${!state.ssl.isHttps || !state.ssl.valid ? 'counter-danger' : (state.ssl.mixedContentCount > 0 || (state.ssl.daysRemaining !== null && state.ssl.daysRemaining < 15) ? 'counter-warn' : (state.ssl.securityHeaders && state.ssl.securityHeaders.score < 2 ? 'counter-warn' : 'counter-good'))}">
+                ${state.ssl.loading ? 'Verificando...' : (!state.ssl.isHttps ? 'INSEGURO (HTTP)' : (!state.ssl.valid ? 'INVÁLIDO' : (state.ssl.mixedContentCount > 0 ? 'CONTEÚDO MISTO' : (state.ssl.securityHeaders ? `${state.ssl.securityHeaders.score}/4 HEADERS` : 'SEGURO & VÁLIDO'))))}
+              </span>
+            </div>
+            <div class="audit-card-value">
+              ${!state.ssl.isHttps ? `
+                <div style="color:var(--danger); font-weight:700; margin-bottom:4px;">
+                  🚫 Conexão Insegura: HTTP puro sem criptografia!
+                </div>
+                <div style="font-size:14px; line-height:1.4;">
+                  O Google considera HTTPS como fator fundamental de indexação e confiança (Page Experience). Migre o domínio para HTTPS.
+                </div>
+              ` : `
+                <div style="display:flex; flex-direction:column; gap:6px; font-size:14px; line-height:1.4;">
+                  <div style="display:grid; grid-template-columns: 1fr 1fr; gap:8px; padding-bottom:6px; border-bottom:1px solid rgba(255,255,255,0.08);">
+                    <div><strong>Status do Certificado:</strong> <span style="color:${state.ssl.valid ? 'var(--good)' : 'var(--danger)'}; font-weight:600;">${escapeHtml(state.ssl.statusText)}</span></div>
+                    <div>
+                      <strong>Versão do TLS:</strong>
+                      <span style="color:${state.ssl.tlsGrade === 'danger' ? 'var(--danger)' : 'var(--good)'}; font-weight:700;">
+                        ${escapeHtml(state.ssl.tlsVersion || 'TLS 1.3')}
+                      </span>
+                      <span style="font-size:14px; padding:1px 5px; border-radius:4px; margin-left:4px; font-weight:700; background:${state.ssl.tlsGrade === 'danger' ? 'rgba(239,68,68,0.2)' : 'rgba(16,185,129,0.15)'}; color:${state.ssl.tlsGrade === 'danger' ? '#f87171' : '#34d399'};">
+                        ${state.ssl.tlsGrade === 'excellent' ? 'TLS 1.3' : (state.ssl.tlsGrade === 'good' ? 'Seguro' : (state.ssl.tlsGrade === 'danger' ? 'Obsoleto' : 'Ativo'))}
+                      </span>
+                    </div>
+                  </div>
+
+                  ${state.ssl.tlsRecommendation ? `
+                    <div style="background:rgba(255,255,255,0.03); border-left:3px solid ${state.ssl.tlsGrade === 'danger' ? 'var(--danger)' : (state.ssl.tlsGrade === 'excellent' ? 'var(--good)' : 'var(--accent)')}; padding:6px 8px; border-radius:0 6px 6px 0; font-size:14px; color:var(--text-muted); line-height:1.4;">
+                      <strong style="color:var(--text-main);">Análise de TLS:</strong> ${escapeHtml(state.ssl.tlsRecommendation)}
+                    </div>
+                  ` : ''}
+
+                  <div style="display:grid; grid-template-columns: 1fr 1fr; gap:8px;">
+                    <div><strong>Emissor:</strong> ${escapeHtml(state.ssl.issuer || 'Verificando...')}</div>
+                    ${state.ssl.expiresAt ? `
+                      <div><strong>Expiração:</strong> ${escapeHtml(new Date(state.ssl.expiresAt).toLocaleDateString('pt-BR'))} ${state.ssl.daysRemaining !== null ? `(${state.ssl.daysRemaining} dias restantes)` : ''}</div>
+                    ` : '<div></div>'}
+                  </div>
+
+                  <div><strong>Conteúdo Misto:</strong> ${state.ssl.mixedContentCount === 0 ? '<span style="color:var(--good)">✓ 0 recursos HTTP inseguros</span>' : `<span style="color:var(--warn); font-weight:700;">⚠️ ${state.ssl.mixedContentCount} recurso(s) HTTP detectado(s)</span>`}</div>
+
+                  ${state.ssl.securityHeaders ? `
+                    <div style="margin-top:8px; padding:10px; background:rgba(255,255,255,0.03); border:1px solid rgba(255,255,255,0.08); border-radius:8px; display:flex; flex-direction:column; gap:8px;">
+                      <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid rgba(255,255,255,0.08); padding-bottom:6px;">
+                        <span style="font-weight:700; color:var(--text-main); font-size:14px; display:flex; align-items:center; gap:6px;">
+                          🛡️ Cabeçalhos de Segurança (Security Headers)
+                        </span>
+                        <span style="font-size:14px; padding:2px 7px; border-radius:4px; font-weight:700; background:${state.ssl.securityHeaders.score >= 3 ? 'rgba(16,185,129,0.15)' : (state.ssl.securityHeaders.score >= 2 ? 'rgba(245,158,11,0.15)' : 'rgba(239,68,68,0.15)')}; color:${state.ssl.securityHeaders.score >= 3 ? '#34d399' : (state.ssl.securityHeaders.score >= 2 ? '#fbbf24' : '#f87171')};">
+                          ${state.ssl.securityHeaders.score}/${state.ssl.securityHeaders.total} Proteções Ativas
+                        </span>
+                      </div>
+
+                      <!-- 1. ClickJacking Protection -->
+                      <div style="font-size:14px; line-height:1.4;">
+                        <div style="display:flex; justify-content:space-between; align-items:center;">
+                          <strong>ClickJacking Protection:</strong>
+                          <span style="color:${state.ssl.securityHeaders.clickjacking.protected ? 'var(--good)' : 'var(--danger)'}; font-weight:600;">
+                            ${state.ssl.securityHeaders.clickjacking.protected ? '✓ Protegido' : '🚫 Vulnerável'}
+                          </span>
+                        </div>
+                        <div style="font-size:14px; color:var(--text-muted); margin-top:2px;">
+                          ${state.ssl.securityHeaders.clickjacking.protected ? `
+                            Configurado via: <code>${escapeHtml(state.ssl.securityHeaders.clickjacking.mechanism || state.ssl.securityHeaders.clickjacking.value)}</code>
+                          ` : `
+                            Ausente. Recomendação: <code>Content-Security-Policy: frame-ancestors 'none'</code> ou <code>X-Frame-Options: DENY</code>
+                          `}
+                        </div>
+                      </div>
+
+                      <!-- 2. Content Type Sniffing -->
+                      <div style="font-size:14px; line-height:1.4; border-top:1px solid rgba(255,255,255,0.05); padding-top:6px;">
+                        <div style="display:flex; justify-content:space-between; align-items:center;">
+                          <strong>MIME Type Sniffing:</strong>
+                          <span style="color:${state.ssl.securityHeaders.contentSniffing.protected ? 'var(--good)' : 'var(--warn)'}; font-weight:600;">
+                            ${state.ssl.securityHeaders.contentSniffing.protected ? '✓ Ativo (nosniff)' : '⚠️ Ausente'}
+                          </span>
+                        </div>
+                        <div style="font-size:14px; color:var(--text-muted); margin-top:2px;">
+                          ${state.ssl.securityHeaders.contentSniffing.protected ? `
+                            <code>X-Content-Type-Options: nosniff</code> ativo para impedir sniffing malicioso de MIME.
+                          ` : `
+                            Recomendado adicionar o cabeçalho <code>X-Content-Type-Options: nosniff</code>.
+                          `}
+                        </div>
+                      </div>
+
+                      <!-- 3. Content-Security-Policy (CSP) Directives -->
+                      <div style="font-size:14px; line-height:1.4; border-top:1px solid rgba(255,255,255,0.05); padding-top:6px;">
+                        <div style="display:flex; justify-content:space-between; align-items:center;">
+                          <strong>Content-Security-Policy (CSP):</strong>
+                          <span style="color:${state.ssl.securityHeaders.csp.active ? (state.ssl.securityHeaders.csp.directivesMissing?.length === 0 ? 'var(--good)' : 'var(--warn)') : 'var(--warn)'}; font-weight:600;">
+                            ${state.ssl.securityHeaders.csp.active ? (state.ssl.securityHeaders.csp.directivesMissing?.length === 0 ? '✓ CSP Completo' : '⚠️ CSP Parcial') : '⚠️ Ausente'}
+                          </span>
+                        </div>
+                        <div style="display:flex; flex-wrap:wrap; gap:4px; margin-top:4px;">
+                          ${['script-src', 'object-src', 'base-uri', 'frame-src', 'frame-ancestors'].map(dir => {
+                            const isPresent = state.ssl.securityHeaders.csp.directivesPresent?.includes(dir);
+                            return `
+                              <span style="font-size:14px; padding:1px 6px; border-radius:4px; font-family:monospace; background:${isPresent ? 'rgba(16,185,129,0.15)' : 'rgba(239,68,68,0.12)'}; color:${isPresent ? '#34d399' : '#f87171'}; border:1px solid ${isPresent ? 'rgba(16,185,129,0.3)' : 'rgba(239,68,68,0.3)'};">
+                                ${isPresent ? '✓' : '✗'} ${dir}
+                              </span>
+                            `;
+                          }).join('')}
+                        </div>
+                        ${state.ssl.securityHeaders.csp.directivesMissing && state.ssl.securityHeaders.csp.directivesMissing.length > 0 ? `
+                          <div style="font-size:14px; color:var(--text-muted); margin-top:4px; line-height:1.3;">
+                            Diretivas recomendadas faltantes: <code>${escapeHtml(state.ssl.securityHeaders.csp.directivesMissing.join(', '))}</code> (ou herança via <code>default-src</code>).
+                          </div>
+                        ` : ''}
+                      </div>
+
+                      <!-- 4. HSTS & Strict-Transport-Security -->
+                      <div style="font-size:14px; line-height:1.4; border-top:1px solid rgba(255,255,255,0.05); padding-top:6px;">
+                        <div style="display:flex; justify-content:space-between; align-items:center;">
+                          <strong>Strict-Transport-Security (HSTS):</strong>
+                          <span style="color:${state.ssl.hsts ? 'var(--good)' : 'var(--warn)'}; font-weight:600;">
+                            ${state.ssl.hsts ? '✓ HSTS Ativo' : '⚠️ Ausente'}
+                          </span>
+                        </div>
+                        ${state.ssl.hstsHeader ? `
+                          <div style="font-size:14px; color:var(--text-muted); margin-top:2px; font-family:monospace; word-break:break-all;">
+                            ${escapeHtml(state.ssl.hstsHeader)}
+                          </div>
+                        ` : `
+                          <div style="font-size:14px; color:var(--text-muted); margin-top:2px;">
+                            Recomendado configurar <code>Strict-Transport-Security: max-age=31536000; includeSubDomains</code>.
+                          </div>
+                        `}
+                      </div>
+                    </div>
+                  ` : `
+                    <div><strong>HSTS:</strong> ${state.ssl.hsts ? '<span style="color:var(--good)">✓ Ativo (Strict-Transport-Security detectado)</span>' : '<span style="color:var(--warn)">⚠️ Ausente (Recomendado configurar cabeçalho HSTS)</span>'}</div>
+                  `}
+                </div>
+              `}
+            </div>
+          </div>
+
           <div class="audit-card">
+            <div class="audit-card-title">
+              <span>Compressão & Caching HTTP (Performance de Rede)</span>
+              <span class="audit-counter ${state.networkPerf?.compression?.status === 'good' ? 'counter-good' : (state.networkPerf?.compression?.status === 'warn' ? 'counter-warn' : 'counter-danger')}">
+                ${state.networkPerf?.compression?.isCompressed ? `${(state.networkPerf.compression.encoding || 'COMPRIMIDO').toUpperCase()} (${state.networkPerf.compression.ratio})` : 'SEM COMPRESSÃO'}
+              </span>
+            </div>
+            <div class="audit-card-value">
+              <div style="display:flex; flex-direction:column; gap:8px; font-size:14px; line-height:1.4;">
+                <div style="display:grid; grid-template-columns: 1fr 1fr; gap:8px; padding-bottom:6px; border-bottom:1px solid rgba(255,255,255,0.08);">
+                  <div>
+                    <strong>Compressão (Content-Encoding):</strong>
+                    <span style="color:${state.networkPerf?.compression?.isCompressed ? 'var(--good)' : 'var(--danger)'}; font-weight:700; margin-left:4px;">
+                      ${escapeHtml(state.networkPerf?.compression?.encoding || 'Nenhum')}
+                    </span>
+                    ${state.networkPerf?.compression?.ratio !== '0%' ? `
+                      <span style="font-size:14px; padding:1px 6px; border-radius:4px; font-weight:700; background:rgba(16,185,129,0.15); color:#34d399; margin-left:4px;">
+                        -${state.networkPerf.compression.ratio}
+                      </span>
+                    ` : ''}
+                  </div>
+                  <div>
+                    <strong>Tamanho Transferido / Decodificado:</strong>
+                    <span>${state.networkPerf?.compression?.encodedFormatted || '-'} / ${state.networkPerf?.compression?.decodedFormatted || '-'}</span>
+                  </div>
+                </div>
+
+                <div style="display:grid; grid-template-columns: 1fr 1fr; gap:8px;">
+                  <div>
+                    <strong>Cabeçalho Last-Modified:</strong>
+                    <span style="color:${state.networkPerf?.lastModified?.hasHeader ? 'var(--good)' : 'var(--text-muted)'};">
+                      ${escapeHtml(state.networkPerf?.lastModified?.date || 'Não declarado')}
+                    </span>
+                  </div>
+                  <div>
+                    <strong>ETag (Validação Condicional):</strong>
+                    <code>${escapeHtml(state.networkPerf?.caching?.etag || 'Ausente')}</code>
+                  </div>
+                </div>
+
+                <div style="padding-top:6px; border-top:1px solid rgba(255,255,255,0.05);">
+                  <div style="display:flex; justify-content:space-between; align-items:center;">
+                    <strong>Cache-Control:</strong>
+                    <span style="font-size:14px; padding:2px 7px; border-radius:4px; font-weight:700; background:${state.networkPerf?.caching?.status === 'good' ? 'rgba(16,185,129,0.15)' : (state.networkPerf?.caching?.status === 'warn' ? 'rgba(245,158,11,0.15)' : 'rgba(239,68,68,0.15)')}; color:${state.networkPerf?.caching?.status === 'good' ? '#34d399' : (state.networkPerf?.caching?.status === 'warn' ? '#fbbf24' : '#f87171')};">
+                      ${escapeHtml(state.networkPerf?.caching?.summary || 'Padrão')}
+                    </span>
+                  </div>
+                  <div style="font-size:14px; color:var(--text-muted); margin-top:3px; font-family:monospace; word-break:break-all;">
+                    ${escapeHtml(state.networkPerf?.caching?.cacheControl || 'Ausente')}
+                  </div>
+                  ${state.networkPerf?.caching?.recommendation ? `
+                    <div style="font-size:14px; color:var(--text-muted); margin-top:4px;">
+                      💡 ${escapeHtml(state.networkPerf.caching.recommendation)}
+                    </div>
+                  ` : ''}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Estrutura & Complexidade do DOM (Lighthouse Standard) -->
+          <div class="audit-card">
+            <div class="audit-card-title">
+              <span>Estrutura & Complexidade do DOM (Tamanho da Árvore)</span>
+              <span class="audit-counter ${state.domDiagnostics?.status === 'good' ? 'counter-good' : (state.domDiagnostics?.status === 'warn' ? 'counter-warn' : 'counter-danger')}">
+                ${state.domDiagnostics?.totalElements || 0} nós | Prof: ${state.domDiagnostics?.maxDepth || 0}
+              </span>
+            </div>
+            <div class="audit-card-value">
+              <div style="display:flex; flex-direction:column; gap:6px; font-size:14px; line-height:1.4;">
+                <div style="display:grid; grid-template-columns: 1fr 1fr 1fr; gap:8px; padding-bottom:6px; border-bottom:1px solid rgba(255,255,255,0.08);">
+                  <div>
+                    <strong>Total de Elementos:</strong>
+                    <span style="color:${state.domDiagnostics?.totalElements > 1400 ? 'var(--danger)' : (state.domDiagnostics?.totalElements > 800 ? 'var(--warn)' : 'var(--good)')}; font-weight:700;">
+                      ${state.domDiagnostics?.totalElements || 0}
+                    </span>
+                    <span style="font-size:14px; color:var(--text-muted);"> (Meta: &lt;800)</span>
+                  </div>
+                  <div>
+                    <strong>Profundidade Máx:</strong>
+                    <span style="color:${state.domDiagnostics?.maxDepth >= 32 ? 'var(--danger)' : 'var(--good)'}; font-weight:700;">
+                      ${state.domDiagnostics?.maxDepth || 0} níveis
+                    </span>
+                    <span style="font-size:14px; color:var(--text-muted);"> (Meta: &lt;32)</span>
+                  </div>
+                  <div>
+                    <strong>Nós Filhos Máx:</strong>
+                    <span style="font-weight:700;">${state.domDiagnostics?.maxChildren || 0}</span>
+                    <span style="font-size:14px; color:var(--text-muted);"> (${escapeHtml(state.domDiagnostics?.maxChildrenTag || '')})</span>
+                  </div>
+                </div>
+
+                ${state.domDiagnostics?.deepestSelector ? `
+                  <div style="font-size:14px; color:var(--text-muted);">
+                    <strong>Cadeia Mais Profunda:</strong> <code>${escapeHtml(state.domDiagnostics.deepestSelector)}</code>
+                  </div>
+                ` : ''}
+
+                <div style="font-size:14px; color:var(--text-muted); margin-top:2px;">
+                  💡 ${escapeHtml(state.domDiagnostics?.recommendation || '')}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="audit-card" id="card-meta-doctype">
+            <div class="audit-card-title">
+              <span>Doctype (Tipo de Documento HTML)</span>
+              <span class="audit-counter ${state.doctype?.status === 'good' ? 'counter-good' : (state.doctype?.status === 'warn' ? 'counter-warn' : 'counter-danger')}">
+                ${escapeHtml(state.doctype?.type || 'HTML5')}
+              </span>
+            </div>
+            <div class="audit-card-value">
+              ${state.doctype?.declared ? `
+                <div style="font-size:14px; line-height:1.4;">
+                  Declaração: <code>${escapeHtml(state.doctype.summary)}</code>
+                </div>
+                <div style="font-size:14px; color:var(--text-muted); margin-top:4px;">
+                  ${state.doctype.status === 'good' ? '✓ Modo Standard moderno (HTML5) ativado. Renderização padrão do navegador sem quirks mode.' : '⚠️ Doctype legado detectado. Recomenda-se migrar para <!DOCTYPE html> simples.'}
+                </div>
+              ` : `
+                <div style="color:var(--danger); font-weight:700; margin-bottom:4px;">
+                  🚫 Doctype ausente — Documento em Quirks Mode!
+                </div>
+                <div style="font-size:14px; line-height:1.4;">
+                  A ausência da tag <code>&lt;!DOCTYPE html&gt;</code> na primeira linha do HTML faz os navegadores renderizarem a página em modo de compatibilidade retrógrada (Quirks Mode), prejudicando layout, performance e sinais de qualidade técnica do Googlebot.
+                </div>
+              `}
+            </div>
+          </div>
+
+          <div class="audit-card" id="card-meta-lang">
+            <div class="audit-card-title">
+              <span>Idioma HTML & Hreflang (Internacionalização)</span>
+              <span class="audit-counter ${state.lang?.status === 'good' ? 'counter-good' : (state.lang?.status === 'warn' ? 'counter-warn' : 'counter-danger')}">
+                ${state.lang?.hasLang ? `lang="${state.lang.code}" (${state.lang.hreflangCount}x hreflang)` : 'LANG AUSENTE'}
+              </span>
+            </div>
+            <div class="audit-card-value">
+              ${!state.lang?.hasLang ? `
+                <div style="color:var(--danger); font-weight:700; margin-bottom:4px;">
+                  🚫 Atributo lang ausente na tag &lt;html&gt;!
+                </div>
+                <div style="font-size:14px; line-height:1.4;">
+                  O atributo <code>lang</code> é indispensável para motores de busca identificarem o idioma principal do conteúdo e para leitores de tela de acessibilidade (WCAG). Adicione por exemplo <code>&lt;html lang="pt-BR"&gt;</code>.
+                </div>
+              ` : `
+                <div style="display:flex; flex-direction:column; gap:4px; font-size:14px; line-height:1.4;">
+                  <div><strong>Idioma Principal:</strong> <span style="color:var(--good); font-weight:600;"><code>lang="${escapeHtml(state.lang.code)}"</code></span></div>
+                  <div><strong>Tags Hreflang:</strong> ${state.lang.hreflangCount > 0 ? `<span style="color:var(--good); font-weight:600;">${state.lang.hreflangCount} alternate hreflang(s) detectada(s)</span>` : '<span style="color:var(--text-muted)">Nenhuma tag hreflang (Típico em sites mono-idioma)</span>'}</div>
+                  ${state.lang.hreflangs.length > 0 ? `
+                    <div style="margin-top:6px; max-height:100px; overflow-y:auto; font-size:14px;">
+                      ${state.lang.hreflangs.map(h => `
+                        <div style="padding:2px 0; border-bottom:1px solid rgba(255,255,255,0.05); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
+                          <strong>[${escapeHtml(h.code)}]:</strong> <code>${escapeHtml(h.href)}</code>
+                        </div>
+                      `).join('')}
+                    </div>
+                    <div style="margin-top:8px;">
+                      <button type="button" class="action-btn action-btn-secondary" id="btn-validate-hreflang-returns" style="font-size:var(--fs-small); padding:6px 12px; min-height:var(--target-secondary); cursor:pointer; display:inline-flex; align-items:center; gap:6px;" title="Verificar se as páginas em outros idiomas possuem link de retorno confirmatório para esta URL (exigência oficial do Google)">
+                        ${state.hreflangValidation ? '🔄 Revalidar Return Links' : '🔄 Validar Return Links (Hreflang Bidirecional)'}
+                      </button>
+                    </div>
+                    <div id="hreflang-validation-slot">
+                      ${state.hreflangValidation ? renderHreflangValidationHtml(state.hreflangValidation) : ''}
+                    </div>
+                  ` : ''}
+                </div>
+              `}
+            </div>
+          </div>
+
+          <div class="audit-card" id="card-meta-charset">
+            <div class="audit-card-title">
+              <span>Content-Type & Codificação (Charset)</span>
+              <span class="audit-counter ${state.contentType?.status === 'good' ? 'counter-good' : (state.contentType?.status === 'warn' ? 'counter-warn' : 'counter-danger')}">
+                ${escapeHtml(state.contentType?.label || 'UTF-8')}
+              </span>
+            </div>
+            <div class="audit-card-value">
+              <div style="display:flex; flex-direction:column; gap:4px; font-size:14px; line-height:1.4;">
+                <div><strong>Charset Detectado:</strong> <span style="color:${state.contentType?.status === 'good' ? 'var(--good)' : 'var(--warn)'}; font-weight:600;">${escapeHtml(state.contentType?.charset || 'UTF-8')}</span></div>
+                <div><strong>MIME Type:</strong> <code>${escapeHtml(state.contentType?.mimeType || 'text/html')}</code></div>
+                ${state.contentType?.httpEquivContent ? `
+                  <div><strong>Meta http-equiv:</strong> <code>${escapeHtml(state.contentType.httpEquivContent)}</code></div>
+                ` : ''}
+                <div style="font-size:14px; color:var(--text-muted); margin-top:2px;">
+                  ${state.contentType?.isUtf8 ? '✓ Codificação UTF-8 padrão universal para a web (suporte total a caracteres acentuados e emojis sem problemas de moji-bake).' : '⚠️ Codificação diferente de UTF-8. Recomendado migrar para UTF-8 para evitar problemas de indexação de caracteres especiais.'}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="audit-card" id="card-meta-social">
+            <div class="audit-card-title">
+              <span>Social Cards (OpenGraph & Twitter Card)</span>
+              <span class="audit-counter ${state.social?.status === 'good' ? 'counter-good' : (state.social?.status === 'warn' ? 'counter-warn' : 'counter-danger')}">
+                ${state.social?.hasOg && state.social?.hasTwitter ? 'COMPLETO (OG + X)' : (state.social?.hasOg ? 'APENAS OG' : (state.social?.hasTwitter ? 'APENAS X/TWITTER' : 'AUSENTES'))}
+              </span>
+            </div>
+            <div class="audit-card-value">
+              <div style="display:flex; flex-direction:column; gap:6px; font-size:14px; line-height:1.4;">
+                <div>
+                  <strong>OpenGraph (Facebook/LinkedIn/WhatsApp):</strong> 
+                  ${state.social?.hasOg ? `<span style="color:var(--good); font-weight:600;">✓ Detectado (${state.social.ogCount} tags)</span>` : '<span style="color:var(--danger); font-weight:600;">✕ Ausente ou incompleto</span>'}
+                  <div style="font-size:14px; color:var(--text-muted); margin-top:2px;">
+                    og:title: <code>${escapeHtml(state.social?.ogTags['og:title'] || '✕ Falta')}</code> | 
+                    og:image: <code>${state.social?.ogTags['og:image'] ? '✓ Configurada' : '✕ Falta'}</code> | 
+                    og:type: <code>${escapeHtml(state.social?.ogTags['og:type'] || 'website')}</code>
+                  </div>
+                </div>
+                <div style="margin-top:4px; padding-top:4px; border-top:1px solid rgba(255,255,255,0.06);">
+                  <strong>Twitter / X Card:</strong> 
+                  ${state.social?.hasTwitter ? `<span style="color:var(--good); font-weight:600;">✓ Detectado (${state.social.twitterCount} tags)</span>` : '<span style="color:var(--danger); font-weight:600;">✕ Ausente</span>'}
+                  <div style="font-size:14px; color:var(--text-muted); margin-top:2px;">
+                    twitter:card: <code>${escapeHtml(state.social?.twitterTags['twitter:card'] || '✕ Falta')}</code> | 
+                    twitter:title: <code>${escapeHtml(state.social?.twitterTags['twitter:title'] || '✕ Falta')}</code> | 
+                    twitter:image: <code>${state.social?.twitterTags['twitter:image'] ? '✓ Configurada' : '✕ Falta'}</code>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="audit-card" id="card-meta-title">
             <div class="audit-card-title">
               <span>Title da Página</span>
               <span class="audit-counter ${state.titleStatus === 'good' ? 'counter-good' : (state.titleStatus === 'warn' ? 'counter-warn' : 'counter-danger')}">
@@ -1794,7 +6476,7 @@
             <div class="audit-card-value">${escapeHtml(state.title || 'NÃO CONFIGURADO')}</div>
           </div>
 
-          <div class="audit-card">
+          <div class="audit-card" id="card-meta-desc">
             <div class="audit-card-title">
               <span>Meta Description</span>
               <span class="audit-counter ${state.descriptionStatus === 'good' ? 'counter-good' : 'counter-warn'}">
@@ -1804,7 +6486,7 @@
             <div class="audit-card-value">${escapeHtml(state.description || 'NÃO CONFIGURADA')}</div>
           </div>
 
-          <div class="audit-card">
+          <div class="audit-card" id="card-meta-canon">
             <div class="audit-card-title">
               <span>URL Canônica</span>
               <span class="audit-counter ${state.canonicalStatus === 'good' ? 'counter-good' : 'counter-warn'}">
@@ -1816,7 +6498,7 @@
             </div>
           </div>
 
-          <div class="audit-card">
+          <div class="audit-card" id="card-meta-robots">
             <div class="audit-card-title">
               <span>Meta Robots & Diretivas</span>
               <span class="audit-counter ${state.robotsStatus === 'good' ? 'counter-good' : 'counter-danger'}">
@@ -1835,17 +6517,17 @@
             </div>
             <div class="audit-card-value">
               ${state.robotsTxt?.loading ? `
-                <div style="color:var(--text-muted); font-size:12px;">Consultando diretivas do arquivo robots.txt no servidor...</div>
+                <div style="color:var(--text-muted); font-size:14px;">Consultando diretivas do arquivo robots.txt no servidor...</div>
               ` : state.robotsTxt?.isBlocked ? `
                 <div style="color:var(--danger); font-weight:700; margin-bottom:4px;">
                   🚫 Rastreamento Bloqueado para o Googlebot!
                 </div>
-                <div style="font-size:12px; line-height:1.4;">
+                <div style="font-size:14px; line-height:1.4;">
                   Regra correspondente: <code>${escapeHtml(state.robotsTxt.matchedRule || 'Disallow')}</code><br>
                   ${escapeHtml(state.robotsTxt.reason || '')}
                 </div>
                 ${state.robotsTxt?.robotsUrl ? `
-                  <div style="font-size:11px; margin-top:6px;">
+                  <div style="font-size:14px; margin-top:6px;">
                     <a href="${escapeHtml(state.robotsTxt.robotsUrl)}" target="_blank" rel="noopener" style="color:var(--accent); text-decoration:underline;">
                       Abrir robots.txt original ↗
                     </a>
@@ -1855,11 +6537,11 @@
                 <div style="color:var(--good); font-weight:600; margin-bottom:4px;">
                   ✓ Permitido para rastreamento pelo Googlebot
                 </div>
-                <div style="font-size:12px; color:var(--text-muted); line-height:1.4;">
+                <div style="font-size:14px; color:var(--text-muted); line-height:1.4;">
                   ${escapeHtml(state.robotsTxt?.reason || 'Nenhuma regra Disallow bloqueia esta URL.')}
                 </div>
                 ${state.robotsTxt?.robotsUrl ? `
-                  <div style="font-size:11px; margin-top:6px;">
+                  <div style="font-size:14px; margin-top:6px;">
                     <a href="${escapeHtml(state.robotsTxt.robotsUrl)}" target="_blank" rel="noopener" style="color:var(--accent); text-decoration:underline;">
                       Abrir robots.txt original ↗
                     </a>
@@ -1903,13 +6585,13 @@
                 <div style="color:var(--warn); font-weight:700; margin-bottom:4px;">
                   ⚠️ ${state.iframesCount} iframe(s) embutido(s) no documento.
                 </div>
-                <div style="font-size:11px; color:var(--text-muted); line-height:1.4;">
+                <div style="font-size:14px; color:var(--text-muted); line-height:1.4;">
                   <strong>Impacto SEO:</strong> O Googlebot rastreia iframes como páginas separadas e geralmente <em>não associa</em> os textos e links contidos neles à relevância da URL pai. Elementos críticos para SEO nunca devem residir em iframes.
                 </div>
-                <div style="margin-top:6px; max-height:80px; overflow-y:auto; font-size:10px;">
+                <div style="margin-top:6px; max-height:80px; overflow-y:auto; font-size:14px;">
                   ${state.iframesList.map((f, idx) => `
                     <div style="padding:2px 0; border-bottom:1px solid rgba(255,255,255,0.05); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
-                      #${idx+1}: <code>${escapeHtml(f.src || '(sem src)')}</code> ${f.title ? `— <em>${escapeHtml(f.title)}</em>` : ''}
+                      #${idx + 1}: <code>${escapeHtml(f.src || '(sem src)')}</code> ${f.title ? `— <em>${escapeHtml(f.title)}</em>` : ''}
                     </div>
                   `).join('')}
                 </div>
@@ -1920,17 +6602,27 @@
       </div>
 
       <!-- TAB 2: HEADINGS & HIERARQUIA (v2.0) -->
-      <div class="tab-pane" id="tab-headings"></div>
+      <div class="tab-pane" id="tab-headings"><div id="card-headings-h1"></div></div>
 
       <!-- TAB 3: LINKS SEMÂNTICOS & DOBRAS (v2.0) -->
       <div class="tab-pane" id="tab-links"></div>
 
+      <!-- TAB: BREADCRUMBS (v2.6.2) -->
+      <div class="tab-pane" id="tab-breadcrumbs"><div id="card-breadcrumbs"></div>
+        ${renderBreadcrumbsTabHtml()}
+      </div>
+
+      <!-- TAB: EDITORIAL & E-E-A-T (v2.6.2) -->
+      <div class="tab-pane" id="tab-editorial"><div id="card-editorial"></div>
+        ${renderEditorialTabHtml()}
+      </div>
+
       <!-- TAB 4: SITEMAP XML (v2.0) -->
-      <div class="tab-pane" id="tab-sitemap"></div>
+      <div class="tab-pane" id="tab-sitemap"><div id="card-sitemap"></div></div>
 
       <!-- TAB 5: URL VARIANTS -->
       <div class="tab-pane" id="tab-variants">
-        <p style="font-size:12px; color:var(--text-muted); margin-bottom:12px;">
+        <p style="font-size:14px; color:var(--text-muted); margin-bottom:12px;">
           Checagem em tempo real das 4 variantes canônicas fundamentais da URL:
         </p>
         <table class="audit-table">
@@ -1950,8 +6642,110 @@
       </div>
 
       <!-- TAB 6: HEAVY ASSETS -->
-      <div class="tab-pane" id="tab-assets">
-        <div style="font-size:12px; color:var(--text-muted); margin-bottom:14px; line-height:1.5;">
+      <div class="tab-pane" id="tab-assets"><div id="card-assets"></div>
+        <!-- Diagnósticos de Webfonts, CSS & Lazyload Above the Fold -->
+        <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap:10px; margin-bottom:14px;">
+          <!-- Card Webfonts -->
+          <div class="audit-card" style="margin:0;">
+            <div class="audit-card-title">
+              <span>Webfonts (@font-face)</span>
+              <span class="audit-counter ${state.webfontsDiagnostics?.status === 'good' ? 'counter-good' : 'counter-warn'}">
+                ${state.webfontsDiagnostics?.totalCount || 0} (${state.webfontsDiagnostics?.totalFormatted || '0 KB'})
+              </span>
+            </div>
+            <div class="audit-card-value" style="font-size:14px; line-height:1.4;">
+              <div style="display:flex; flex-wrap:wrap; gap:4px; margin-bottom:6px;">
+                <span style="padding:1px 6px; border-radius:4px; font-weight:700; background:rgba(16,185,129,0.15); color:#34d399;">WOFF2: ${state.webfontsDiagnostics?.woff2Count || 0}</span>
+                <span style="padding:1px 6px; border-radius:4px; font-weight:700; background:rgba(59,130,246,0.15); color:#60a5fa;">WOFF: ${state.webfontsDiagnostics?.woffCount || 0}</span>
+                ${(state.webfontsDiagnostics?.ttfCount || 0) + (state.webfontsDiagnostics?.otfCount || 0) > 0 ? `
+                  <span style="padding:1px 6px; border-radius:4px; font-weight:700; background:rgba(239,68,68,0.15); color:#f87171;">TTF/OTF: ${(state.webfontsDiagnostics?.ttfCount || 0) + (state.webfontsDiagnostics?.otfCount || 0)} (Sem compressão)</span>
+                ` : ''}
+              </div>
+              ${state.webfontsDiagnostics?.items?.length > 0 ? `
+                <div style="max-height:65px; overflow-y:auto; margin-bottom:4px; font-size:14px;">
+                  ${state.webfontsDiagnostics.items.slice(0, 3).map(f => `
+                    <div style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis; padding:1px 0;">
+                      <strong>[${f.format}]</strong> <code>${escapeHtml(f.name)}</code> (${f.formatted})
+                    </div>
+                  `).join('')}
+                </div>
+              ` : ''}
+              <div style="font-size:14px; color:var(--text-muted);">${escapeHtml(state.webfontsDiagnostics?.recommendation || '')}</div>
+            </div>
+          </div>
+
+          <!-- Card CSS Rules & @import & !important -->
+          <div class="audit-card" style="margin:0;">
+            <div class="audit-card-title">
+              <span>Análise de CSS</span>
+              <span class="audit-counter ${state.cssDiagnostics?.status === 'good' ? 'counter-good' : (state.cssDiagnostics?.status === 'warn' ? 'counter-warn' : 'counter-danger')}">
+                ${state.cssDiagnostics?.rulesCount || 0} regras
+              </span>
+            </div>
+            <div class="audit-card-value" style="font-size:14px; line-height:1.4;">
+              <div style="display:flex; justify-content:space-between; margin-bottom:4px;">
+                <span>@import em CSS: <strong style="color:${state.cssDiagnostics?.importCount > 0 ? 'var(--danger)' : 'var(--good)'};">${state.cssDiagnostics?.importCount || 0} detectado(s)</strong></span>
+                <span>!important: <strong style="color:${state.cssDiagnostics?.importantCount > 25 ? 'var(--warn)' : 'var(--good)'};">${state.cssDiagnostics?.importantCount || 0}x</strong></span>
+              </div>
+              <div style="font-size:14px; margin-bottom:4px; color:var(--text-muted);">
+                Stylesheets: <strong>${state.cssDiagnostics?.sheetsCount || 0}</strong> | Inline &lt;style&gt;: <strong>${state.cssDiagnostics?.inlineStylesCount || 0}</strong>
+              </div>
+              ${state.cssDiagnostics?.importRules?.length > 0 ? `
+                <div style="background:rgba(239,68,68,0.1); border-left:3px solid var(--danger); padding:4px 6px; font-size:14px; color:var(--danger); margin-bottom:4px;">
+                  @import: <code>${escapeHtml(state.cssDiagnostics.importRules.join(', '))}</code>
+                </div>
+              ` : ''}
+              <div style="font-size:14px; color:var(--text-muted);">${escapeHtml(state.cssDiagnostics?.recommendation || '')}</div>
+            </div>
+          </div>
+
+          <!-- Card Lazyload Above the Fold -->
+          <div class="audit-card" style="margin:0;">
+            <div class="audit-card-title">
+              <span>Lazyload Above the Fold (LCP)</span>
+              <span class="audit-counter ${state.lazyloadAboveFold?.status === 'good' ? 'counter-good' : 'counter-danger'}">
+                ${state.lazyloadAboveFold?.lazyAboveFoldCount === 0 ? '✓ OTIMIZADO' : `🚨 ${state.lazyloadAboveFold?.lazyAboveFoldCount} ERRO(S)`}
+              </span>
+            </div>
+            <div class="audit-card-value" style="font-size:14px; line-height:1.4;">
+              <div>Imagens no Topo (1ª Dobra): <strong>${state.lazyloadAboveFold?.aboveFoldImagesCount || 0}</strong></div>
+              ${state.lazyloadAboveFold?.lazyAboveFoldCount > 0 ? `
+                <div style="color:var(--danger); font-weight:700; margin-top:2px;">
+                  ⚠️ ${state.lazyloadAboveFold.lazyAboveFoldCount} imagem(ns) no topo com loading="lazy" atrasando o LCP!
+                </div>
+              ` : `
+                <div style="color:var(--good); margin-top:2px;">✓ Nenhuma imagem no topo com lazyloading atrasado.</div>
+              `}
+              <div style="font-size:14px; color:var(--text-muted); margin-top:3px;">${escapeHtml(state.lazyloadAboveFold?.recommendation || '')}</div>
+            </div>
+          </div>
+
+          <!-- Card Dimensões de Imagem (CLS & Aspect Ratio) -->
+          <div class="audit-card" style="margin:0;">
+            <div class="audit-card-title">
+              <span>Dimensões de Imagem (CLS)</span>
+              <span class="audit-counter ${state.imageDimensions?.status === 'good' ? 'counter-good' : 'counter-warn'}">
+                ${state.imageDimensions?.missingDimensionsCount === 0 ? '✓ DIMENSÕES OK' : `⚠️ ${state.imageDimensions?.missingDimensionsCount} SEM WIDTH/HEIGHT`}
+              </span>
+            </div>
+            <div class="audit-card-value" style="font-size:14px; line-height:1.4;">
+              <div style="display:flex; justify-content:space-between; margin-bottom:4px;">
+                <span>Total Imagens: <strong>${state.imageDimensions?.totalImages || 0}</strong></span>
+                <span>Oversized: <strong style="color:${(state.imageDimensions?.oversizedCount || 0) > 0 ? 'var(--warn)' : 'var(--good)'};">${state.imageDimensions?.oversizedCount || 0}</strong></span>
+              </div>
+              ${state.imageDimensions?.missingDimensionsCount > 0 ? `
+                <div style="color:var(--warn); font-weight:700; margin-top:2px;">
+                  ⚠️ ${state.imageDimensions.missingDimensionsCount} imagem(ns) sem width/height explícitos (risco de CLS)!
+                </div>
+              ` : `
+                <div style="color:var(--good); margin-top:2px;">✓ Todas as imagens com atributos width e height.</div>
+              `}
+              <div style="font-size:14px; color:var(--text-muted); margin-top:3px;">${escapeHtml(state.imageDimensions?.recommendation || '')}</div>
+            </div>
+          </div>
+        </div>
+
+        <div style="font-size:14px; color:var(--text-muted); margin-bottom:14px; line-height:1.5;">
           Limites de peso:
           <span style="color:var(--accent);">Imagens &gt; 100 KB</span> | 
           <span style="color:var(--accent);">JS &gt; 850 KB</span> | 
@@ -1964,7 +6758,7 @@
       <!-- TAB 7: CORE WEB VITALS -->
       <div class="tab-pane" id="tab-vitals">
         <div class="vitals-grid">
-          <div class="vital-card">
+          <div class="vital-card" id="card-vitals-ttfb">
             <div class="vital-name">TTFB</div>
             <div class="vital-metric ${getVitalClass(state.vitals.ttfb, 800, 1800)}">
               ${state.vitals.ttfb !== null ? state.vitals.ttfb + 'ms' : 'Calculando...'}
@@ -1972,7 +6766,7 @@
             <div class="vital-desc">Time to First Byte (&lt; 800ms)</div>
           </div>
 
-          <div class="vital-card">
+          <div class="vital-card" id="card-vitals-fcp">
             <div class="vital-name">FCP</div>
             <div class="vital-metric ${getVitalClass(state.vitals.fcp, 1800, 3000)}">
               ${state.vitals.fcp !== null ? (state.vitals.fcp / 1000).toFixed(2) + 's' : 'Calculando...'}
@@ -1980,7 +6774,7 @@
             <div class="vital-desc">First Contentful Paint (&lt; 1.8s)</div>
           </div>
 
-          <div class="vital-card">
+          <div class="vital-card" id="card-vitals-lcp">
             <div class="vital-name">LCP</div>
             <div class="vital-metric ${getVitalClass(state.vitals.lcp, 2500, 4000)}">
               ${state.vitals.lcp !== null ? (state.vitals.lcp / 1000).toFixed(2) + 's' : 'Calculando...'}
@@ -1988,7 +6782,7 @@
             <div class="vital-desc">Largest Contentful Paint (&lt; 2.5s)</div>
           </div>
 
-          <div class="vital-card">
+          <div class="vital-card" id="card-vitals-cls">
             <div class="vital-name">CLS</div>
             <div class="vital-metric ${getVitalClass(state.vitals.cls, 0.1, 0.25)}">
               ${state.vitals.cls}
@@ -1996,36 +6790,149 @@
             <div class="vital-desc">Cumulative Layout Shift (&lt; 0.1)</div>
           </div>
 
-          <div class="vital-card">
+          <div class="vital-card" id="card-vitals-inp">
             <div class="vital-name">INP</div>
-            <div class="vital-metric ${getVitalClass(state.vitals.inp, 200, 500)}">
-              ${state.vitals.inp !== null ? state.vitals.inp + 'ms' : 'Aguardando interação'}
+            <div class="vital-metric ${getVitalClass(state.vitals.inp, 200, 500)}" id="modal-metric-inp">
+              ${state.vitals.inp !== null ? state.vitals.inp + 'ms' : 'Aguardando'}
             </div>
-            <div class="vital-desc">
+            <div class="vital-desc" id="modal-desc-inp-worst">
               ${state.vitals.worstInp ? `Pior da sessão: ${state.vitals.worstInp}ms` : 'Interaction to Next Paint (&lt; 200ms)'}
             </div>
           </div>
         </div>
 
+        <!-- Caixa de Seleção para Ativar/Desativar Medição de INP em Tempo Real + Throttling Simulado -->
+        <div style="background:var(--modal-card); border:1px solid var(--modal-border); border-radius:8px; padding:12px; margin-top:14px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+          <label class="settings-label" style="background:transparent; border:none; padding:0; cursor:pointer; display:flex; align-items:flex-start; gap:10px; flex:1; min-width:240px;">
+            <input type="checkbox" id="chk-toggle-live-inp" ${currentSettings.measureLiveInp ? 'checked' : ''} style="margin-top:2px;">
+            <div>
+              <strong>⚡ Medição Contínua de INP (Cliques do Mouse + LoAF)</strong>
+              <div style="font-size:14px; color:var(--text-muted); margin-top:3px; line-height:1.4;">
+                ${currentSettings.measureLiveInp
+        ? '✓ Ativado: Registrando cada clique, atribuição de script (LoAF) e cenário de throttling.'
+        : 'Desativado (Modo Leve): Exibindo apenas o INP capturado no carregamento da página.'}
+              </div>
+            </div>
+          </label>
+          <button class="hud-btn ${state.throttleActive ? 'app-btn-throttle-active' : 'hud-btn-copy'}" id="btn-modal-toggle-throttle" title="Ativar/desativar CPU 4x + Rede 4G Lento via Chrome DevTools Protocol">
+            ${state.throttleActive ? '🔴 4G + CPU 4x ATIVO (Parar)' : '🐢 Simular CPU 4x + 4G Lento'}
+          </button>
+        </div>
+
+        <!-- Bloqueio de Renderização, Cascata & Coverage -->
+        <div class="audit-card" style="margin-top:14px;">
+          <div class="audit-card-title" style="display:flex; justify-content:space-between; align-items:center;">
+            <span>Bloqueio de Renderização & Cascata de Carregamento</span>
+            <span class="audit-counter ${state.renderBlockingDiagnostics?.status === 'good' ? 'counter-good' : (state.renderBlockingDiagnostics?.status === 'warn' ? 'counter-warn' : 'counter-danger')}">
+              ${(state.renderBlockingDiagnostics?.blockingCssCount || 0) + (state.renderBlockingDiagnostics?.blockingJsCount || 0)} recurso(s) bloqueante(s)
+            </span>
+          </div>
+          <div class="audit-card-value">
+            <div style="display:flex; flex-direction:column; gap:8px; font-size:14px; line-height:1.4;">
+              <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px;">
+                <div>
+                  <strong>CSS Bloqueante no &lt;head&gt;:</strong>
+                  <span style="color:${state.renderBlockingDiagnostics?.blockingCssCount > 2 ? 'var(--warn)' : 'var(--good)'}; font-weight:700; margin-left:4px;">
+                    ${state.renderBlockingDiagnostics?.blockingCssCount || 0} stylesheet(s)
+                  </span>
+                  ${state.renderBlockingDiagnostics?.blockingCss?.length > 0 ? `
+                    <div style="margin-top:4px; max-height:80px; overflow-y:auto; font-size:14px;">
+                      ${state.renderBlockingDiagnostics.blockingCss.map(c => `
+                        <div style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis; padding:1px 0;">
+                          <code>${escapeHtml(c.fileName)}</code> <span style="color:var(--text-muted);">(${c.formatted})</span>
+                        </div>
+                      `).join('')}
+                    </div>
+                  ` : '<div style="font-size:14px; color:var(--good); margin-top:4px;">✓ Nenhuma folha de estilo bloqueante no topo.</div>'}
+                </div>
+
+                <div>
+                  <strong>Scripts JS Bloqueantes no &lt;head&gt;:</strong>
+                  <span style="color:${state.renderBlockingDiagnostics?.blockingJsCount > 0 ? 'var(--danger)' : 'var(--good)'}; font-weight:700; margin-left:4px;">
+                    ${state.renderBlockingDiagnostics?.blockingJsCount || 0} script(s) síncrono(s)
+                  </span>
+                  ${state.renderBlockingDiagnostics?.blockingJs?.length > 0 ? `
+                    <div style="margin-top:4px; max-height:80px; overflow-y:auto; font-size:14px;">
+                      ${state.renderBlockingDiagnostics.blockingJs.map(s => `
+                        <div style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis; padding:1px 0; color:var(--danger);">
+                          <code>${escapeHtml(s.fileName)}</code> (sem defer/async)
+                        </div>
+                      `).join('')}
+                    </div>
+                  ` : '<div style="font-size:14px; color:var(--good); margin-top:4px;">✓ Todos os scripts usam defer, async ou module.</div>'}
+                </div>
+              </div>
+
+              ${state.renderBlockingDiagnostics?.cascadeIssues?.length > 0 ? `
+                <div style="background:rgba(239,68,68,0.1); border-left:3px solid var(--danger); padding:6px 8px; border-radius:0 6px 6px 0; font-size:14px; color:var(--danger);">
+                  <strong>Falha de Cascata:</strong> ${state.renderBlockingDiagnostics.cascadeIssues.join(' | ')}
+                </div>
+              ` : ''}
+
+              <!-- Análise de Coverage / Código Bloqueante com Baixa Utilização (<90%) -->
+              <div style="border-top:1px solid rgba(255,255,255,0.06); padding-top:6px;">
+                <div style="display:flex; justify-content:space-between; align-items:center;">
+                  <strong>Coverage de Recursos Bloqueantes (&lt;90% de utilização na 1ª dobra):</strong>
+                  <span style="font-size:14px; color:var(--text-muted);">Total Bloqueante: ${state.renderBlockingDiagnostics?.totalBlockingFormatted || '0 KB'}</span>
+                </div>
+                <div style="font-size:14px; color:var(--text-muted); margin-top:3px;">
+                  ${state.renderBlockingDiagnostics?.coverageItems?.length > 0 ? `
+                    Estes recursos travam a renderização da página, mas contêm grande volume de código não executado no viewport inicial:
+                    <div style="margin-top:4px; display:flex; flex-direction:column; gap:3px;">
+                      ${state.renderBlockingDiagnostics.coverageItems.slice(0, 4).map(ci => `
+                        <div style="display:flex; justify-content:space-between; font-size:14px; background:rgba(255,255,255,0.02); padding:2px 6px; border-radius:4px;">
+                          <span>[${ci.type}] <code>${escapeHtml(ci.name)}</code> (${ci.sizeFormatted})</span>
+                          <span style="color:var(--warn);">${ci.estimatedUsedPercentage} (~${ci.unusedEstimatedFormatted} ocioso)</span>
+                        </div>
+                      `).join('')}
+                    </div>
+                  ` : 'Nenhum script ou folha de estilo pesada bloqueando a renderização.'}
+                </div>
+              </div>
+
+              <!-- Lazyload Above the Fold & Impacto em LCP -->
+              <div style="border-top:1px solid rgba(255,255,255,0.06); padding-top:6px;">
+                <div style="display:flex; justify-content:space-between; align-items:center;">
+                  <strong>Lazyload Above the Fold (LCP):</strong>
+                  <span style="color:${state.lazyloadAboveFold?.status === 'good' ? 'var(--good)' : 'var(--danger)'}; font-weight:600;">
+                    ${state.lazyloadAboveFold?.lazyAboveFoldCount === 0 ? '✓ Otimizado' : `🚨 ${state.lazyloadAboveFold?.lazyAboveFoldCount} com loading="lazy" no topo`}
+                  </span>
+                </div>
+                <div style="font-size:14px; color:var(--text-muted); margin-top:3px;">
+                  ${state.lazyloadAboveFold?.lcpPreloadDetected ? '✓ Tag &lt;link rel="preload" as="image"&gt; detectada para acelerar a renderização LCP.' : 'Sem preload explícito de imagem LCP no &lt;head&gt;.'}
+                  ${escapeHtml(state.lazyloadAboveFold?.recommendation || '')}
+                </div>
+              </div>
+
+              <div style="font-size:14px; color:var(--text-muted); margin-top:2px;">
+                💡 ${escapeHtml(state.renderBlockingDiagnostics?.recommendation || '')}
+              </div>
+            </div>
+          </div>
+        </div>
+
         <!-- Histórico e Auditoria de Interações (INP Live Log) -->
-        <div class="audit-card" style="margin-top:16px;">
+        <div class="audit-card" style="margin-top:14px;">
           <div class="audit-card-title" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
             <span>
-              <strong>⚡ Histórico de Interações do Cliente (INP Live Log)</strong>
-              <span class="audit-counter ${state.vitals.interactions.length > 0 ? 'counter-good' : 'counter-warn'}" style="margin-left:6px;">
+              <strong>Histórico de Cliques do Mouse (INP Log)</strong>
+              <span class="audit-counter ${state.vitals.interactions.length > 0 ? 'counter-good' : 'counter-warn'}" id="inp-interactions-count" style="margin-left:6px;">
                 ${state.vitals.interactions.length} registrada(s)
               </span>
             </span>
-            <div style="display:flex; gap:6px;">
-              <button class="hud-btn hud-btn-copy" id="btn-copy-inp-excel" title="Copiar todas as interações para colar no Excel ou Google Sheets (TSV)">
+            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+              <button class="hud-btn hud-btn-copy" id="btn-export-inp-csv" title="Baixar CSV padronizado (dominio+data+hora_inp.csv) pronto para concatenação">
+                📥 Baixar CSV INP
+              </button>
+              <button class="hud-btn hud-btn-copy" id="btn-copy-inp-excel" title="Copiar todos os cliques para colar no Excel ou Google Sheets (TSV)">
                 📊 Copiar p/ Excel
               </button>
-              <button class="hud-btn hud-btn-copy" id="btn-copy-inp-md" title="Copiar todas as interações formatadas em tabela Markdown">
+              <button class="hud-btn hud-btn-copy" id="btn-copy-inp-md" title="Copiar todos os cliques formatados em tabela Markdown">
                 📝 Copiar Markdown
               </button>
             </div>
           </div>
-          <div class="audit-card-value" style="margin-top:10px;">
+          <div class="audit-card-value" style="margin-top:10px;" id="inp-interactions-table-slot">
             ${renderInteractionsTableHtml()}
           </div>
         </div>
@@ -2033,6 +6940,14 @@
 
       <!-- TAB 8: STRUCTURED DATA -->
       <div class="tab-pane" id="tab-schemas">
+        <div style="display:flex; justify-content:flex-end; gap:8px; margin-bottom:12px; flex-wrap:wrap;">
+          <a class="action-btn action-btn-secondary" style="text-decoration:none; display:inline-flex; align-items:center; gap:6px; font-size:14px; padding:6px 12px;" href="https://search.google.com/test/rich-results?url=${encodeURIComponent(window.location.href)}" target="_blank" rel="noopener" title="Testar Rich Results no Google">
+            🔍 Google Rich Results Test ↗
+          </a>
+          <a class="action-btn action-btn-secondary" style="text-decoration:none; display:inline-flex; align-items:center; gap:6px; font-size:14px; padding:6px 12px;" href="https://validator.schema.org/#url=${encodeURIComponent(window.location.href)}" target="_blank" rel="noopener" title="Validar marcação no Schema.org Oficial">
+            📋 Validador Schema.org ↗
+          </a>
+        </div>
         <div class="audit-card">
           <div class="audit-card-title">
             <span>Tipos de Dados Estruturados Encontrados (${state.schemas.length})</span>
@@ -2042,11 +6957,11 @@
           </div>
           <div class="audit-card-value">
             ${state.schemas.length > 0
-              ? `<div style="display:flex; flex-wrap:wrap; gap:8px; margin-top:6px;">
-                  ${state.schemas.map(s => `<span class="badge-status badge-200" style="font-size:12px; padding:4px 10px;">${escapeHtml(s)}</span>`).join('')}
+        ? `<div style="display:flex; flex-wrap:wrap; gap:8px; margin-top:6px;">
+                  ${state.schemas.map(s => `<span class="badge-status badge-200" style="font-size:14px; padding:4px 10px;">${escapeHtml(s)}</span>`).join('')}
                  </div>`
-              : 'Nenhum dado estruturado JSON-LD ou Microdata detectado.'
-            }
+        : 'Nenhum dado estruturado JSON-LD ou Microdata detectado.'
+      }
           </div>
         </div>
 
@@ -2054,22 +6969,120 @@
           <div class="audit-card" style="margin-top:14px;">
             <div class="audit-card-title">JSON-LD Declarado (${state.rawSchemas.length} blocos)</div>
             <div class="audit-card-value">
-              <pre style="max-height:260px; overflow:auto; background:rgba(0,0,0,0.3); padding:10px; border-radius:6px; font-size:11px; color:#38bdf8;">${escapeHtml(JSON.stringify(state.rawSchemas, null, 2))}</pre>
+              <pre class="audit-code-pre">${escapeHtml(JSON.stringify(state.rawSchemas, null, 2))}</pre>
             </div>
           </div>
         ` : ''}
       </div>
 
-      <!-- TAB 9: SETTINGS v2.0 -->
+      <!-- TAB 9: TAGS & CONSENTIMENTO LGPD (v2.5) -->
+      <div class="tab-pane" id="tab-tags"><div id="card-tags"></div></div>
+
+      <!-- TAB: TECNOLOGIAS EMBARCADAS (STACK DETECTOR) v2.6.3 -->
+      <div class="tab-pane" id="tab-tech"></div>
+
+      <!-- TAB 11: HISTÓRICO & DIFF ON-PAGE -->
+      <div class="tab-pane" id="tab-diff"></div>
+
+      <!-- TAB 10: SETTINGS v2.6 -->
       <div class="tab-pane" id="tab-settings">
-        <div class="settings-section-title">Barra de Aplicativos Preferidos (v2.0)</div>
+        <div class="settings-section-title">🌐 ${t('lang_label')} & Apoio</div>
+        <div style="background:var(--modal-card); border:1px solid var(--modal-border); border-radius:8px; padding:14px; margin-bottom:16px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+            <div>
+              <strong style="font-size:14px;">🌐 ${t('lang_label')}</strong>
+              <div style="font-size:14px; color:var(--text-muted); margin-top:3px;">
+                ${t('lang_desc')}
+              </div>
+            </div>
+            <select id="maciota-settings-lang-select" style="font-size:14px; padding:6px 12px; border-radius:6px; background:var(--modal-card); color:var(--text); border:1px solid var(--border);">
+              <option value="auto" ${currentSettings.language === 'auto' || !currentSettings.language ? 'selected' : ''}>Auto (${getActiveLanguage() === 'pt-BR' ? 'Português' : 'English'})</option>
+              <option value="en" ${currentSettings.language === 'en' ? 'selected' : ''}>English (Primary / Default)</option>
+              <option value="pt-BR" ${currentSettings.language === 'pt-BR' || currentSettings.language === 'pt' ? 'selected' : ''}>Português (Brasil)</option>
+            </select>
+          </div>
+          <div style="margin-top:12px; padding-top:12px; border-top:1px solid var(--border); display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+            <div>
+              <strong style="font-size:14px; color:#f59e0b;">☕ Buy Me a Coffee / Pague-me um Café</strong>
+              <div style="font-size:14px; color:var(--text-muted); margin-top:3px;">
+                Apoie o criador (José SEO Ayres) para manter a extensão ativa e atualizada!
+              </div>
+            </div>
+            <a href="https://buymeacoffee.com/joseayres" target="_blank" rel="noopener noreferrer" style="background:#f59e0b; color:#0f172a; text-decoration:none; font-weight:800; font-size:14px; padding:6px 14px; border-radius:6px; white-space:nowrap;">
+              ☕ buymeacoffee.com/joseayres ↗
+            </a>
+          </div>
+        </div>
+
+        <div class="settings-section-title">☕ Modo Persistente (Auto-Save em Pasta)</div>
+        <div style="background:var(--modal-card); border:1px solid rgba(250,204,21,0.35); border-radius:8px; padding:12px; margin-bottom:14px; display:flex; flex-direction:column; gap:10px;">
+          <label class="settings-label" style="background:transparent; border:none; padding:0; cursor:pointer;">
+            <input type="checkbox" id="modal-chk-persist-global" ${currentSettings.persistentGlobal ? 'checked' : ''}>
+            <div>
+              <strong style="color:#facc15;">Ativar Modo Persistente para TODOS os websites por padrão</strong>
+              <div style="font-size:14px; color:var(--text-muted); margin-top:2px;">
+                Salva automaticamente planilhas prontas para concatenação (dominio+data+hora) em <code>Downloads/${escapeHtml(currentSettings.persistentFolder || 'MaciotaSEO')}/</code>.
+              </div>
+            </div>
+          </label>
+          <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+            <input type="text" id="modal-input-persist-folder" value="${escapeHtml(currentSettings.persistentFolder || 'MaciotaSEO')}" placeholder="MaciotaSEO" class="settings-select" style="flex:1; min-width:180px; font-family:monospace;">
+            <button id="modal-btn-save-persist-folder" class="hud-btn hud-btn-copy">💾 Salvar Pasta</button>
+            <button id="modal-btn-open-persist-hub" class="hud-btn">☕ Abrir Painel Completo</button>
+          </div>
+          <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px; margin-top:6px; padding-top:10px; border-top:1px solid rgba(255,255,255,0.08);">
+            <div>
+              <label style="display:block; font-size:14px; font-weight:700; color:var(--text-main); margin-bottom:4px;">
+                Mesma Página (mesma URL):
+              </label>
+              <select id="modal-select-persist-same-page" class="settings-select" style="width:100%;">
+                <option value="always" ${currentSettings.persistentSamePageFreq === 'always' ? 'selected' : ''}>Todas as vezes</option>
+                <option value="1h" ${currentSettings.persistentSamePageFreq === '1h' ? 'selected' : ''}>A cada 1 hora</option>
+                <option value="6h" ${currentSettings.persistentSamePageFreq === '6h' ? 'selected' : ''}>A cada 6 horas</option>
+                <option value="12h" ${currentSettings.persistentSamePageFreq === '12h' ? 'selected' : ''}>A cada 12 horas</option>
+                <option value="24h" ${(currentSettings.persistentSamePageFreq || '24h') === '24h' ? 'selected' : ''}>A cada 24 horas (1 dia)</option>
+                <option value="7d" ${currentSettings.persistentSamePageFreq === '7d' ? 'selected' : ''}>A cada 7 dias</option>
+                <option value="never" ${currentSettings.persistentSamePageFreq === 'never' ? 'selected' : ''}>Apenas 1 vez (nunca)</option>
+              </select>
+            </div>
+            <div>
+              <label style="display:block; font-size:14px; font-weight:700; color:var(--text-main); margin-bottom:4px;">
+                Entre Páginas Diferentes (Espera):
+              </label>
+              <select id="modal-select-persist-cooldown" class="settings-select" style="width:100%;">
+                <option value="0" ${Number(currentSettings.persistentCooldownMin) === 0 ? 'selected' : ''}>Sem espera (0 min)</option>
+                <option value="1" ${Number(currentSettings.persistentCooldownMin) === 1 ? 'selected' : ''}>Mínimo 1 minuto</option>
+                <option value="2" ${(currentSettings.persistentCooldownMin ?? 2) === 2 ? 'selected' : ''}>Mínimo 2 minutos</option>
+                <option value="5" ${Number(currentSettings.persistentCooldownMin) === 5 ? 'selected' : ''}>Mínimo 5 minutos</option>
+                <option value="10" ${Number(currentSettings.persistentCooldownMin) === 10 ? 'selected' : ''}>Mínimo 10 minutos</option>
+                <option value="15" ${Number(currentSettings.persistentCooldownMin) === 15 ? 'selected' : ''}>Mínimo 15 minutos</option>
+                <option value="30" ${Number(currentSettings.persistentCooldownMin) === 30 ? 'selected' : ''}>Mínimo 30 minutos</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <div class="settings-section-title">Barra de Aplicativos Preferidos (v2.6)</div>
         <div style="background:var(--modal-card); border:1px solid var(--modal-border); border-radius:8px; padding:12px; margin-bottom:14px;">
           <label class="settings-label" style="background:transparent; border:none; padding:0;">
             <input type="checkbox" id="modal-chk-apps-bar" ${currentSettings.showAppsBar ? 'checked' : ''}>
             <div>
               <strong>Ativar Segunda Barra de Aplicativos Rápidos</strong>
-              <div style="font-size:11px; color:var(--text-muted); margin-top:2px;">
-                Inclui GSC, GA4, Ahrefs, Semrush, Botify e Screaming Frog CLI. (Zero impacto de memória se desativado).
+              <div style="font-size:14px; color:var(--text-muted); margin-top:2px;">
+                Inclui GSC, GA4, INP Simulado (4G+CPU), Lighthouse 1-Clique (Mobile/Desktop), Ahrefs, Semrush, Botify e SFrog CLI.
+              </div>
+            </div>
+          </label>
+        </div>
+
+        <div class="settings-section-title">Medição Contínua de INP (v2.4)</div>
+        <div style="background:var(--modal-card); border:1px solid var(--modal-border); border-radius:8px; padding:12px; margin-bottom:14px;">
+          <label class="settings-label" style="background:transparent; border:none; padding:0; cursor:pointer;">
+            <input type="checkbox" id="modal-chk-measure-inp" ${currentSettings.measureLiveInp ? 'checked' : ''}>
+            <div>
+              <strong>Medir INP Exclusivamente em Cliques do Mouse</strong>
+              <div style="font-size:14px; color:var(--text-muted); margin-top:2px;">
+                Quando desativado (padrão ultra-leve), carrega apenas o INP registrado no carregamento inicial da página.
               </div>
             </div>
           </label>
@@ -2098,16 +7111,15 @@
         <div class="settings-section-title">Tema Visual & Tamanho do Texto</div>
         <div style="display:flex; gap:16px; flex-wrap:wrap; margin-bottom:16px;">
           <div>
-            <label style="font-size:12px; color:var(--text-muted); display:block; margin-bottom:4px;">Tema:</label>
+            <label style="font-size:14px; color:var(--text-muted); display:block; margin-bottom:4px;">Tema:</label>
             <select class="settings-select" id="select-theme">
-              <option value="cinema" ${currentSettings.theme === 'cinema' ? 'selected' : ''}>Cinema Subtitle (Dark + Gold)</option>
-              <option value="matrix-dark" ${currentSettings.theme === 'matrix-dark' ? 'selected' : ''}>Cyber Blue / Dark</option>
-              <option value="oled" ${currentSettings.theme === 'oled' ? 'selected' : ''}>OLED Pure Black</option>
-              <option value="frosted" ${currentSettings.theme === 'frosted' ? 'selected' : ''}>Minimal Frosted Light</option>
+              <option value="system" ${activeThemeSetting === 'system' ? 'selected' : ''}>Sistema (Segue SO)</option>
+              <option value="light" ${activeThemeSetting === 'light' ? 'selected' : ''}>Claro (Light)</option>
+              <option value="dark" ${activeThemeSetting === 'dark' ? 'selected' : ''}>Escuro (Dark)</option>
             </select>
           </div>
           <div>
-            <label style="font-size:12px; color:var(--text-muted); display:block; margin-bottom:4px;">Tamanho da Fonte:</label>
+            <label style="font-size:14px; color:var(--text-muted); display:block; margin-bottom:4px;">Tamanho da Fonte:</label>
             <select class="settings-select" id="select-font-size">
               <option value="small" ${currentSettings.fontSize === 'small' ? 'selected' : ''}>Pequeno (11px)</option>
               <option value="medium" ${currentSettings.fontSize === 'medium' ? 'selected' : ''}>Médio (13px)</option>
@@ -2116,15 +7128,38 @@
           </div>
         </div>
 
+        <div class="settings-section-title">Formato de Exportação CSV / Planilhas (v2.4.9)</div>
+        <div style="background:var(--modal-card); border:1px solid var(--modal-border); border-radius:8px; padding:12px; margin-bottom:14px;">
+          <div style="font-size:14px; color:var(--text-muted); margin-bottom:8px;">
+            Escolha o caractere delimitador compatível com o idioma das suas planilhas:
+          </div>
+          <div style="display:flex; gap:12px; flex-wrap:wrap;">
+            <label class="settings-label" style="flex:1; min-width:200px; cursor:pointer;">
+              <input type="radio" name="modal-csv-delimiter" value="," ${currentSettings.csvDelimiter !== ';' ? 'checked' : ''}>
+              <div>
+                <strong>Vírgula (,) — Internacional</strong>
+                <div style="font-size:14px; color:var(--text-muted);">Recomendado para Excel e Google Sheets em Inglês (EN / US)</div>
+              </div>
+            </label>
+            <label class="settings-label" style="flex:1; min-width:200px; cursor:pointer;">
+              <input type="radio" name="modal-csv-delimiter" value=";" ${currentSettings.csvDelimiter === ';' ? 'checked' : ''}>
+              <div>
+                <strong>Ponto e vírgula (;) — Brasil / Europa</strong>
+                <div style="font-size:14px; color:var(--text-muted);">Recomendado para Excel em Português (PT / BR)</div>
+              </div>
+            </label>
+          </div>
+        </div>
+
         <div class="settings-section-title">Padrões de Exclusão de URLs</div>
         <div style="background:var(--modal-card); border:1px solid var(--modal-border); border-radius:8px; padding:12px; margin-bottom:14px;">
-          <div style="font-size:11px; color:var(--text-muted); margin-bottom:6px;">
+          <div style="font-size:14px; color:var(--text-muted); margin-bottom:6px;">
             A legenda não será exibida nos domínios abaixo (separados por vírgula):
           </div>
           <textarea id="modal-txt-excluded" class="settings-select" style="width:100%; height:50px; resize:vertical; font-family:inherit; box-sizing:border-box;">${(currentSettings.excludedUrls || []).join(', ')}</textarea>
           <div style="display:flex; justify-content:space-between; align-items:center; margin-top:8px;">
-            <button id="modal-btn-save-excluded" class="action-btn" style="font-size:11px;">Salvar Exclusões</button>
-            <a href="https://www.linkedin.com/in/joseseoayres/" target="_blank" rel="noopener" style="color:var(--accent); text-decoration:none; font-size:11px; font-weight:600;">
+            <button id="modal-btn-save-excluded" class="action-btn" style="font-size:14px;">Salvar Exclusões</button>
+            <a href="https://www.linkedin.com/in/joseseoayres/" target="_blank" rel="noopener" style="color:var(--accent); text-decoration:none; font-size:14px; font-weight:600;">
               By José SEO Ayres ↗
             </a>
           </div>
@@ -2193,7 +7228,7 @@
       return `
         <div class="audit-card">
           <div class="audit-card-title">Tudo Otimizado!</div>
-          <div class="audit-card-value" style="color:var(--good); font-size:13px;">
+          <div class="audit-card-value" style="color:var(--good); font-size:14px;">
             ✓ Nenhum recurso ultrapassou os limites de peso definidos (Imagens &gt;100k, JS &gt;850k, CSS &gt;250k, Fontes &gt;100k).
           </div>
         </div>
@@ -2205,7 +7240,7 @@
       if (list.length === 0) return '';
       return `
         <div style="margin-bottom:18px;">
-          <div style="font-size:13px; font-weight:700; color:var(--text-main); margin-bottom:6px; display:flex; align-items:center; gap:8px;">
+          <div style="font-size:14px; font-weight:700; color:var(--text-main); margin-bottom:6px; display:flex; align-items:center; gap:8px;">
             <span>${title}</span>
             <span class="audit-counter ${badgeColor}">${list.length} item(ns)</span>
           </div>
@@ -2238,45 +7273,70 @@
     return html;
   }
 
-  function renderInteractionsTableHtml() {
+  function renderInteractionsTableRowsHtml() {
     if (!state.vitals.interactions || state.vitals.interactions.length === 0) {
       return `
-        <div style="padding:16px; text-align:center; color:var(--text-muted); font-size:12px; line-height:1.5;">
-          Nenhuma interação do usuário capturada ainda nesta página.<br>
-          <span style="font-size:11px; opacity:0.8;">
-            Clique ou use o teclado em qualquer botão, link ou campo para visualizar em tempo real o elemento disparado, atraso de entrada (Input Delay), execução de scripts e atraso de apresentação (Presentation Delay).
-          </span>
-        </div>
+        <tr>
+          <td colspan="11" style="padding:16px; text-align:center; color:var(--text-muted); font-size:14px; line-height:1.5;">
+            Nenhum clique registrado ainda.<br>
+            <span style="font-size:14px; opacity:0.8;">
+              ${currentSettings.measureLiveInp
+          ? 'A medição está ativa. Clique em qualquer botão ou link da página para registrar a latência.'
+          : 'Ative a caixa de seleção acima ou clique em "🐢 Simular CPU 4x + 4G Lento" para medir cliques em cenário simulado.'}
+            </span>
+          </td>
+        </tr>
       `;
     }
 
-    const rows = state.vitals.interactions.slice().reverse().map(item => {
+    return state.vitals.interactions.slice().reverse().map(item => {
       const statusClass = item.status === 'Bom' ? 'chip-good' : (item.status === 'Atenção' ? 'chip-warn' : 'chip-danger');
+      const sel = item.targetSelector || 'click';
+      const selDisplay = sel.length > 25 ? sel.slice(0, 25) + '…' : sel;
+      const desc = item.elementDescriptor || '<click>';
+      const profile = item.throttleProfile || 'Padrão';
+      const script = item.culpritScript || '-';
+
+      const loafTooltip = (item.loafScripts && item.loafScripts.length > 0)
+        ? item.loafScripts.map((s, idx) => `${idx + 1}. [${s.invoker}] -> ${s.sourceFileName}: ${s.duration}ms`).join('\n')
+        : script;
+      const scriptCountBadge = (item.loafScripts && item.loafScripts.length > 1)
+        ? `<span style="font-size:14px; background:rgba(192,132,252,0.2); color:#c084fc; padding:1px 4px; border-radius:3px; margin-left:4px;" title="${escapeHtml(loafTooltip)}">+${item.loafScripts.length - 1}</span>`
+        : '';
+
       return `
         <tr>
           <td>#${item.id}</td>
           <td style="color:var(--text-muted);">${item.time}</td>
           <td>
-            <div style="font-weight:600; color:var(--text-main); max-width:180px; overflow:hidden; text-overflow:ellipsis;" title="${escapeHtml(item.elementDescriptor)}">
-              ${escapeHtml(item.elementDescriptor)}
+            <div style="font-weight:600; color:var(--text-main); max-width:180px; overflow:hidden; text-overflow:ellipsis;" title="${escapeHtml(desc)}">
+              ${escapeHtml(desc)}
             </div>
-            ${item.targetText ? `<div style="font-size:10px; color:var(--text-muted); max-width:180px; overflow:hidden; text-overflow:ellipsis;">"${escapeHtml(item.targetText)}"</div>` : ''}
+            ${item.targetText ? `<div style="font-size:14px; color:var(--text-muted); max-width:180px; overflow:hidden; text-overflow:ellipsis;">"${escapeHtml(item.targetText)}"</div>` : ''}
           </td>
           <td>
-            <code class="inp-code-pill" title="${escapeHtml(item.targetSelector)}">
-              ${escapeHtml(item.targetSelector.length > 25 ? item.targetSelector.slice(0, 25) + '…' : item.targetSelector)}
+            <code class="inp-code-pill" title="${escapeHtml(sel)}">
+              ${escapeHtml(selDisplay)}
             </code>
           </td>
-          <td><span style="font-weight:600;">${escapeHtml(item.eventType)}</span></td>
+          <td><span style="font-size:14px; color:${profile !== 'Padrão' ? '#fbbf24' : 'var(--text-muted)'}; font-weight:${profile !== 'Padrão' ? '700' : '400'};">${escapeHtml(profile)}</span></td>
           <td><strong class="${statusClass}">${item.duration}ms</strong></td>
           <td style="color:var(--text-muted);">${item.inputDelay}ms</td>
           <td style="color:var(--text-muted);">${item.processingTime}ms</td>
           <td style="color:var(--text-muted);">${item.presentationDelay}ms</td>
+          <td>
+            <code class="inp-code-pill" style="color:#c084fc; max-width:180px; display:inline-block; overflow:hidden; text-overflow:ellipsis; vertical-align:middle;" title="${escapeHtml(loafTooltip)}">
+              ${escapeHtml(script.length > 22 ? script.slice(0, 22) + '…' : script)}
+            </code>
+            ${scriptCountBadge}
+          </td>
           <td><span class="badge-status ${item.status === 'Bom' ? 'badge-200' : (item.status === 'Atenção' ? 'badge-300' : 'badge-400')}">${item.status}</span></td>
         </tr>
       `;
     }).join('');
+  }
 
+  function renderInteractionsTableHtml() {
     return `
       <div class="inp-table-wrap">
         <table class="inp-table">
@@ -2286,16 +7346,17 @@
               <th>Horário</th>
               <th>Elemento Clicado</th>
               <th>Seletor CSS</th>
-              <th>Evento</th>
+              <th>Cenário</th>
               <th>INP Total</th>
               <th>Atraso Entrada</th>
               <th>Processamento</th>
               <th>Atraso Render</th>
+              <th>Script (LoAF)</th>
               <th>Classificação</th>
             </tr>
           </thead>
-          <tbody>
-            ${rows}
+          <tbody id="inp-interactions-table-rows">
+            ${renderInteractionsTableRowsHtml()}
           </tbody>
         </table>
       </div>
@@ -2303,6 +7364,35 @@
   }
 
   function setupVitalsTabListeners() {
+    const chkLiveInp = shadowRoot.getElementById('chk-toggle-live-inp');
+    if (chkLiveInp) {
+      chkLiveInp.addEventListener('change', () => {
+        currentSettings.measureLiveInp = Boolean(chkLiveInp.checked);
+        saveSettings({ measureLiveInp: currentSettings.measureLiveInp });
+        renderModalContent();
+        showToast(currentSettings.measureLiveInp
+          ? 'Medição de cliques ativada!'
+          : 'Modo leve ativado (apenas INP do carregamento)');
+      });
+    }
+
+    const btnThrottle = shadowRoot.getElementById('btn-modal-toggle-throttle');
+    if (btnThrottle) {
+      btnThrottle.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        await toggleThrottleInpMode(4, 'slow4g');
+        renderModalContent();
+      });
+    }
+
+    const btnExportInp = shadowRoot.getElementById('btn-export-inp-csv');
+    if (btnExportInp) {
+      btnExportInp.addEventListener('click', (e) => {
+        e.stopPropagation();
+        exportInpCsv();
+      });
+    }
+
     const btnExcel = shadowRoot.getElementById('btn-copy-inp-excel');
     if (btnExcel) {
       btnExcel.addEventListener('click', (e) => {
@@ -2318,6 +7408,85 @@
         copyInteractionsToMarkdown();
       });
     }
+
+    const btnValHreflang = shadowRoot.getElementById('btn-validate-hreflang-returns');
+    if (btnValHreflang) {
+      btnValHreflang.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (!state.lang?.hreflangs || state.lang.hreflangs.length === 0) return;
+        btnValHreflang.disabled = true;
+        btnValHreflang.textContent = '⏳ Validando links de retorno...';
+
+        chrome.runtime.sendMessage({
+          action: 'VALIDATE_HREFLANG_RETURNS',
+          currentUrl: window.location.href,
+          hreflangs: state.lang.hreflangs
+        }, (res) => {
+          btnValHreflang.disabled = false;
+          btnValHreflang.textContent = '🔄 Revalidar Return Links';
+          if (res && res.success && Array.isArray(res.items)) {
+            state.hreflangValidation = res.items;
+            const slot = shadowRoot.getElementById('hreflang-validation-slot');
+            if (slot) {
+              slot.innerHTML = renderHreflangValidationHtml(res.items);
+            }
+            showToast('✓ Validação de Hreflang Return Links concluída!');
+          } else {
+            showToast('Erro ao validar links de retorno de hreflang.');
+          }
+        });
+      });
+    }
+  }
+
+  function renderHreflangValidationHtml(items) {
+    if (!items || items.length === 0) return '';
+    const allValid = items.every(i => i.hasReturn);
+    return `
+      <div style="margin-top:10px; border:1px solid var(--border); border-radius:var(--radius); overflow:hidden; background:var(--surface);">
+        <div style="padding:8px 12px; font-weight:700; font-size:var(--fs-small); background:var(--chip); border-bottom:1px solid var(--border); display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+          <span>Auditoria de Links de Retorno (Google Bidirecional):</span>
+          <span class="audit-counter ${allValid ? 'counter-good' : 'counter-danger'}">
+            ${allValid ? '✓ 100% CONFIRMADO' : '🚨 ERRO DE RETORNO DETECTADO'}
+          </span>
+        </div>
+        <table class="audit-table" style="font-size:var(--fs-small); margin:0;">
+          <thead>
+            <tr>
+              <th>Idioma</th>
+              <th>URL de Destino</th>
+              <th>Status</th>
+              <th>Link de Retorno (Recíproco)</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${items.map(item => `
+              <tr>
+                <td><strong>${escapeHtml(item.code)}</strong></td>
+                <td style="max-width:220px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
+                  <a href="${escapeHtml(item.href)}" target="_blank" rel="noopener" style="color:var(--accent); text-decoration:none;">${escapeHtml(item.href)}</a>
+                </td>
+                <td>${item.status ? `HTTP ${item.status}` : '<span style="color:var(--danger)">Erro</span>'}</td>
+                <td>
+                  ${item.hasReturn ? `
+                    <span style="color:var(--good); font-weight:700;">✓ Retorno OK (${escapeHtml(item.returnCode || 'detectado')})</span>
+                  ` : `
+                    <span style="color:var(--danger); font-weight:700;" title="A página de destino não declara link rel alternate apontando de volta para esta URL. O Google Search Console ignora a anotação!">
+                      🚨 Ausente (Google ignora)
+                    </span>
+                  `}
+                </td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+        <div style="padding:8px 12px; font-size:var(--fs-small); color:var(--text-2); border-top:1px solid var(--border); line-height:var(--lh-body);">
+          ${allValid 
+            ? '✓ Todas as versões linguísticas confirmam a reciprocidade. O Google Search Console aceita plenamente a internacionalização.' 
+            : '⚠️ Tags hreflang sem link recíproco são descartadas pelo Google para evitar associações unilaterais indevidas.'}
+        </div>
+      </div>
+    `;
   }
 
   function copyInteractionsToExcel() {
@@ -2325,18 +7494,25 @@
       showToast('Nenhuma interação registrada para copiar.');
       return;
     }
-    const headers = ['#', 'Horário', 'Elemento', 'Seletor CSS', 'Texto', 'Evento', 'INP Total (ms)', 'Atraso Entrada (ms)', 'Processamento (ms)', 'Atraso Render (ms)', 'Classificação'];
+    const { isoLocal } = getLocalTimestampInfo();
+    const domain = getCurrentCleanDomain();
+    const url = window.location.href;
+    const headers = ['Data_Hora', 'Dominio', 'URL', '#', 'Horário', 'Elemento', 'Seletor CSS', 'Texto', 'Cenário', 'INP Total (ms)', 'Atraso Entrada (ms)', 'Processamento (ms)', 'Atraso Render (ms)', 'Script (LoAF)', 'Classificação'];
     const rows = state.vitals.interactions.map(item => [
+      isoLocal,
+      domain,
+      url,
       item.id,
       item.time,
       item.elementDescriptor.replace(/[\t\r\n]+/g, ' '),
       item.targetSelector,
       item.targetText.replace(/[\t\r\n]+/g, ' '),
-      item.eventType,
+      item.throttleProfile || 'Padrão',
       item.duration,
       item.inputDelay,
       item.processingTime,
       item.presentationDelay,
+      item.culpritScript || '-',
       item.status
     ]);
     const tsv = [headers.join('\t'), ...rows.map(r => r.join('\t'))].join('\n');
@@ -2348,13 +7524,13 @@
       showToast('Nenhuma interação registrada para copiar.');
       return;
     }
-    const header = '| # | Horário | Elemento | Seletor CSS | Texto | Evento | INP Total | Atraso Entrada | Processamento | Atraso Render | Status |';
+    const header = '| # | Horário | Elemento | Seletor CSS | Cenário | INP Total | Entrada | Proc. | Render | Script (LoAF) | Status |';
     const divider = '|---|---|---|---|---|---|---|---|---|---|---|';
     const rows = state.vitals.interactions.map(item => {
       const elSafe = item.elementDescriptor.replace(/\|/g, '\\|');
       const selSafe = item.targetSelector.replace(/\|/g, '\\|');
-      const txtSafe = item.targetText.replace(/\|/g, '\\|');
-      return `| ${item.id} | ${item.time} | \`${elSafe}\` | \`${selSafe}\` | ${txtSafe} | ${item.eventType} | ${item.duration}ms | ${item.inputDelay}ms | ${item.processingTime}ms | ${item.presentationDelay}ms | ${item.status} |`;
+      const scriptSafe = (item.culpritScript || '-').replace(/\|/g, '\\|');
+      return `| ${item.id} | ${item.time} | \`${elSafe}\` | \`${selSafe}\` | ${item.throttleProfile || 'Padrão'} | ${item.duration}ms | ${item.inputDelay}ms | ${item.processingTime}ms | ${item.presentationDelay}ms | \`${scriptSafe}\` | ${item.status} |`;
     });
     const md = [header, divider, ...rows].join('\n');
     copyToClipboardGeneric(md, `✓ ${state.vitals.interactions.length} interações copiadas em Markdown!`);
@@ -2391,8 +7567,13 @@
   function renderChipCheckboxes() {
     const chipsMap = [
       { key: 'status', label: 'Status HTTP (Redirect / 200)' },
+      { key: 'ssl', label: 'Certificado SSL / HTTPS' },
+      { key: 'doctype', label: 'DocType (HTML5 / W3C)' },
+      { key: 'lang', label: 'HTML Lang & Hreflang' },
+      { key: 'contentType', label: 'Content-Type / Charset' },
+      { key: 'social', label: 'Social (OpenGraph & Twitter Card)' },
       { key: 'ttfb', label: 'TTFB (Tempo até o 1º Byte)' },
-      { key: 'vitals', label: 'Core Web Vitals (LCP, CLS)' },
+      { key: 'vitals', label: 'Core Web Vitals (LCP, CLS, INP)' },
       { key: 'title', label: 'Title (Tamanho & Contagem)' },
       { key: 'desc', label: 'Meta Description' },
       { key: 'canonical', label: 'URL Canônica' },
@@ -2401,6 +7582,7 @@
       { key: 'headings', label: 'Headings (v2.0)' },
       { key: 'sitemap', label: 'Presença em Sitemap XML (v2.0)' },
       { key: 'schema', label: 'Tipos de Schemas' },
+      { key: 'tags', label: 'Tags de Rastreamento & LGPD (v2.5)' },
       { key: 'htmlSize', label: 'Tamanho do HTML' },
       { key: 'heavyAssets', label: 'Assets Pesados (&gt;Limites)' },
       { key: 'variants', label: 'Variantes de URL' }
@@ -2408,17 +7590,75 @@
 
     return chipsMap.map(({ key, label }) => `
       <label class="settings-label">
-        <input type="checkbox" data-chip-key="${key}" ${currentSettings.chips[key] ? 'checked' : ''}>
+        <input type="checkbox" data-chip-key="${key}" ${currentSettings.chips[key] !== false ? 'checked' : ''}>
         <span>${label}</span>
       </label>
     `).join('');
   }
 
   function setupSettingsListeners() {
+    const chkPersistGlobal = shadowRoot.getElementById('modal-chk-persist-global');
+    if (chkPersistGlobal) {
+      chkPersistGlobal.addEventListener('change', () => {
+        saveSettings({ persistentGlobal: Boolean(chkPersistGlobal.checked) });
+        showToast(chkPersistGlobal.checked
+          ? 'Modo Persistente Global ATIVADO para todos os websites!'
+          : 'Modo Persistente Global desativado.');
+        if (chkPersistGlobal.checked) {
+          lastAutoSavedUrl = '';
+          schedulePersistentAutoSave(600);
+        }
+      });
+    }
+
+    const btnSavePersistFolder = shadowRoot.getElementById('modal-btn-save-persist-folder');
+    if (btnSavePersistFolder) {
+      btnSavePersistFolder.addEventListener('click', () => {
+        const inp = shadowRoot.getElementById('modal-input-persist-folder');
+        const folder = (inp?.value || 'MaciotaSEO').trim() || 'MaciotaSEO';
+        saveSettings({ persistentFolder: folder });
+        showToast(`Pasta de destino salva: Downloads/${folder}`);
+      });
+    }
+
+    const btnOpenPersistHub = shadowRoot.getElementById('modal-btn-open-persist-hub');
+    if (btnOpenPersistHub) {
+      btnOpenPersistHub.addEventListener('click', () => {
+        openPersistentHubModal();
+      });
+    }
+
+    const selPersistSamePage = shadowRoot.getElementById('modal-select-persist-same-page');
+    if (selPersistSamePage) {
+      selPersistSamePage.addEventListener('change', () => {
+        saveSettings({ persistentSamePageFreq: selPersistSamePage.value });
+        showToast(`Regularidade da mesma página: ${selPersistSamePage.selectedOptions[0]?.text}`);
+      });
+    }
+
+    const selPersistCooldown = shadowRoot.getElementById('modal-select-persist-cooldown');
+    if (selPersistCooldown) {
+      selPersistCooldown.addEventListener('change', () => {
+        saveSettings({ persistentCooldownMin: Number(selPersistCooldown.value) });
+        showToast(`Espera entre páginas: ${selPersistCooldown.selectedOptions[0]?.text}`);
+      });
+    }
+
     const chkApps = shadowRoot.getElementById('modal-chk-apps-bar');
     if (chkApps) {
       chkApps.addEventListener('change', () => {
         saveSettings({ showAppsBar: chkApps.checked });
+      });
+    }
+
+    const chkMeasureInp = shadowRoot.getElementById('modal-chk-measure-inp');
+    if (chkMeasureInp) {
+      chkMeasureInp.addEventListener('change', () => {
+        currentSettings.measureLiveInp = Boolean(chkMeasureInp.checked);
+        saveSettings({ measureLiveInp: currentSettings.measureLiveInp });
+        showToast(currentSettings.measureLiveInp
+          ? 'Medição de cliques ativada!'
+          : 'Modo leve ativado (apenas INP do carregamento)');
       });
     }
 
@@ -2432,7 +7672,7 @@
     const themeSelect = shadowRoot.getElementById('select-theme');
     if (themeSelect) {
       themeSelect.addEventListener('change', () => {
-        saveSettings({ theme: themeSelect.value });
+        saveMaciotaTheme(themeSelect.value);
       });
     }
 
@@ -2442,6 +7682,22 @@
         saveSettings({ fontSize: fontSelect.value });
       });
     }
+
+    const delimRadios = shadowRoot.querySelectorAll('input[name="modal-csv-delimiter"]');
+    delimRadios.forEach((r) => {
+      r.addEventListener('change', () => {
+        if (r.checked) {
+          const newDelim = r.value;
+          currentSettings.csvDelimiter = newDelim;
+          saveSettings({ csvDelimiter: newDelim });
+          shadowRoot.querySelectorAll('.delim-pill').forEach(p => {
+            p.classList.toggle('is-active', p.getAttribute('data-delim') === newDelim);
+          });
+          updateExportButtons(activeModalTabId);
+          showToast(`Delimitador CSV: "${newDelim}" (${newDelim === ',' ? 'Vírgula - EN/US' : 'Ponto e Vírgula - PT/BR'})`);
+        }
+      });
+    });
 
     const chipBoxes = shadowRoot.querySelectorAll('input[data-chip-key]');
     chipBoxes.forEach((cb) => {
@@ -2464,33 +7720,216 @@
     }
   }
 
-  // ---------------------------------------------------------------------------
-  // 6. EXPORT ENGINES (EXCEL/SHEETS, CSV, MARKDOWN, PDF)
-  // ---------------------------------------------------------------------------
-
   function getExportRows() {
     const rows = [
       { categoria: 'Geral', metrica: 'URL da Página', valor: window.location.href, status: 'Auditada' },
-      { 
-        categoria: 'Geral', 
-        metrica: 'Status HTTP', 
-        valor: state.hasRedirect ? `200 OK (${state.redirectCount} redirect(s) na navegação - ${state.redirectDuration}ms)` : '200 OK (Direto)', 
-        status: state.hasRedirect ? 'COM REDIRECT' : 'DIRETO' 
+      {
+        categoria: 'Geral',
+        metrica: 'Status HTTP',
+        valor: state.hasRedirect ? `200 OK (${state.redirectCount} redirect(s) na navegação - ${state.redirectDuration}ms)` : '200 OK (Direto)',
+        status: state.hasRedirect ? 'COM REDIRECT' : 'DIRETO'
+      },
+      {
+        categoria: 'Segurança',
+        metrica: 'Protocolo HTTPS',
+        valor: state.ssl.isHttps ? 'HTTPS Seguro' : 'HTTP Não Seguro',
+        status: state.ssl.isHttps ? 'SEGURO' : 'INSEGURO'
+      },
+      {
+        categoria: 'Segurança',
+        metrica: 'Versão do TLS',
+        valor: state.ssl.tlsVersion || (state.ssl.isHttps ? 'TLS 1.3' : 'N/A'),
+        status: state.ssl.tlsGrade === 'danger' ? 'OBSOLETO' : (state.ssl.tlsGrade === 'excellent' ? 'MODERNO (estável)' : 'SEGURO')
+      },
+      {
+        categoria: 'Segurança',
+        metrica: 'Certificado SSL',
+        valor: state.ssl.valid ? `${state.ssl.statusText} (${state.ssl.issuer || 'Emissor verificado'})` : state.ssl.reason,
+        status: state.ssl.valid ? (state.ssl.daysRemaining !== null && state.ssl.daysRemaining < 15 ? 'EXPIRANDO EM BREVE' : 'VÁLIDO') : 'INVÁLIDO'
+      },
+      {
+        categoria: 'Segurança',
+        metrica: 'Validade do Certificado',
+        valor: state.ssl.daysRemaining !== null ? `${state.ssl.daysRemaining} dia(s) restante(s) (Expira: ${state.ssl.expiresAt || '-'})` : (state.ssl.isHttps ? 'Ativo' : 'N/A'),
+        status: state.ssl.daysRemaining !== null ? (state.ssl.daysRemaining < 15 ? 'ATENÇÃO' : 'OK') : (state.ssl.isHttps ? 'OK' : 'ALERTA')
+      },
+      {
+        categoria: 'Segurança',
+        metrica: 'Cabeçalho HSTS',
+        valor: state.ssl.hsts ? `HSTS Ativo (${state.ssl.hstsHeader || 'Presente'})` : 'HSTS Ausente',
+        status: state.ssl.hsts ? 'SEGURO' : 'RECOMENDADO'
+      },
+      {
+        categoria: 'Segurança',
+        metrica: 'Conteúdo Misto (Mixed Content)',
+        valor: state.ssl.mixedContentCount > 0 ? `${state.ssl.mixedContentCount} recurso(s) HTTP inseguro(s)` : 'Nenhum recurso HTTP inseguro encontrado',
+        status: state.ssl.mixedContentCount > 0 ? 'CONTEÚDO MISTO DETECTADO' : '100% HTTPS'
+      },
+      {
+        categoria: 'Segurança',
+        metrica: 'Security Headers Score',
+        valor: state.ssl.securityHeaders ? `${state.ssl.securityHeaders.score} de ${state.ssl.securityHeaders.total} proteções ativas` : (state.ssl.isHttps ? 'Validando' : 'Inseguro (HTTP)'),
+        status: state.ssl.securityHeaders ? (state.ssl.securityHeaders.score >= 3 ? 'SEGURO' : 'ATENÇÃO') : 'N/A'
+      },
+      {
+        categoria: 'Segurança',
+        metrica: 'ClickJacking Protection',
+        valor: state.ssl.securityHeaders?.clickjacking ? (state.ssl.securityHeaders.clickjacking.protected ? `Protegido (${state.ssl.securityHeaders.clickjacking.mechanism || 'Ativo'})` : 'Vulnerável (Ausente)') : 'N/A',
+        status: state.ssl.securityHeaders?.clickjacking?.protected ? 'SEGURO' : 'VULNERÁVEL'
+      },
+      {
+        categoria: 'Segurança',
+        metrica: 'MIME Type Sniffing (X-Content-Type-Options)',
+        valor: state.ssl.securityHeaders?.contentSniffing ? (state.ssl.securityHeaders.contentSniffing.protected ? 'Protegido (nosniff)' : 'Ausente') : 'N/A',
+        status: state.ssl.securityHeaders?.contentSniffing?.protected ? 'SEGURO' : 'RECOMENDADO'
+      },
+      {
+        categoria: 'Segurança',
+        metrica: 'Content-Security-Policy (CSP)',
+        valor: state.ssl.securityHeaders?.csp ? (state.ssl.securityHeaders.csp.active ? `Ativo (${state.ssl.securityHeaders.csp.directivesPresent?.join(', ') || 'Diretivas básicas'})` : 'Ausente') : 'N/A',
+        status: state.ssl.securityHeaders?.csp?.active ? (state.ssl.securityHeaders.csp.directivesMissing?.length === 0 ? 'COMPLETO' : 'PARCIAL') : 'RECOMENDADO'
+      },
+      {
+        categoria: 'Performance de Rede',
+        metrica: 'Compressão HTTP (Content-Encoding)',
+        valor: state.networkPerf?.compression?.isCompressed ? `${state.networkPerf.compression.encoding.toUpperCase()} (${state.networkPerf.compression.ratio})` : 'Sem compressão',
+        status: state.networkPerf?.compression?.status === 'good' ? 'COMPRIMIDO' : 'ATENÇÃO'
+      },
+      {
+        categoria: 'Performance de Rede',
+        metrica: 'Cabeçalho Last-Modified',
+        valor: state.networkPerf?.lastModified?.date || 'Não declarado',
+        status: state.networkPerf?.lastModified?.hasHeader ? 'PRESENTE' : 'AUSENTE'
+      },
+      {
+        categoria: 'Performance de Rede',
+        metrica: 'Cache-Control (HTTP)',
+        valor: state.networkPerf?.caching?.summary || 'Padrão',
+        status: state.networkPerf?.caching?.status?.toUpperCase() || 'INFO'
+      },
+      {
+        categoria: 'Estrutura DOM',
+        metrica: 'Total de Elementos no DOM',
+        valor: `${state.domDiagnostics?.totalElements || 0} nós`,
+        status: state.domDiagnostics?.totalElements > 1400 ? 'EXCESSIVO' : (state.domDiagnostics?.totalElements > 800 ? 'MODERADO' : '0 recursos acima dos limites configurados')
+      },
+      {
+        categoria: 'Estrutura DOM',
+        metrica: 'Profundidade Máxima DOM (Max Depth)',
+        valor: `${state.domDiagnostics?.maxDepth || 0} níveis`,
+        status: (state.domDiagnostics?.maxDepth || 0) < 32 ? 'ADEQUADO' : 'PROFUNDO'
+      },
+      {
+        categoria: 'CSS & Estilos',
+        metrica: 'Total de Regras CSS',
+        valor: `${state.cssDiagnostics?.rulesCount || 0} regras (${state.cssDiagnostics?.sheetsCount || 0} stylesheets, ${state.cssDiagnostics?.inlineStylesCount || 0} style)`,
+        status: 'INFO'
+      },
+      {
+        categoria: 'CSS & Estilos',
+        metrica: 'Regras @import em CSS',
+        valor: state.cssDiagnostics?.importCount > 0 ? `${state.cssDiagnostics.importCount} detectada(s)` : 'Zero @import',
+        status: state.cssDiagnostics?.importCount > 0 ? 'ALERTA (BLOQUEIO)' : '0 recursos acima dos limites configurados'
+      },
+      {
+        categoria: 'CSS & Estilos',
+        metrica: 'Uso de !important em CSS',
+        valor: `${state.cssDiagnostics?.importantCount || 0} ocorrência(s)`,
+        status: (state.cssDiagnostics?.importantCount || 0) > 25 ? 'ATENÇÃO' : 'ACEITÁVEL'
+      },
+      {
+        categoria: 'Tipografia Web',
+        metrica: 'Webfonts Carregadas',
+        valor: `${state.webfontsDiagnostics?.totalCount || 0} fontes (${state.webfontsDiagnostics?.totalFormatted || '0 KB'})`,
+        status: 'INFO'
+      },
+      {
+        categoria: 'Tipografia Web',
+        metrica: 'Formatos Modernos (WOFF2)',
+        valor: `${state.webfontsDiagnostics?.woff2Count || 0} WOFF2, ${state.webfontsDiagnostics?.woffCount || 0} WOFF, ${(state.webfontsDiagnostics?.ttfCount || 0) + (state.webfontsDiagnostics?.otfCount || 0)} TTF/OTF`,
+        status: (state.webfontsDiagnostics?.ttfCount || 0) + (state.webfontsDiagnostics?.otfCount || 0) > 0 ? 'CONVERTER TTF/OTF' : 'MODERNO (WOFF2)'
+      },
+      {
+        categoria: 'Performance & Renderização',
+        metrica: 'Recursos Bloqueantes de Renderização',
+        valor: `${(state.renderBlockingDiagnostics?.blockingCssCount || 0) + (state.renderBlockingDiagnostics?.blockingJsCount || 0)} recurso(s) (${state.renderBlockingDiagnostics?.blockingCssCount || 0} CSS, ${state.renderBlockingDiagnostics?.blockingJsCount || 0} JS)`,
+        status: (state.renderBlockingDiagnostics?.blockingJsCount || 0) > 0 ? 'CRÍTICO' : ((state.renderBlockingDiagnostics?.blockingCssCount || 0) > 0 ? 'ATENÇÃO' : 'ZERO BLOQUEIOS')
+      },
+      {
+        categoria: 'Performance & LCP',
+        metrica: 'Lazyload Above the Fold (Viewport Inicial)',
+        valor: state.lazyloadAboveFold?.lazyAboveFoldCount > 0 ? `${state.lazyloadAboveFold.lazyAboveFoldCount} imagem(ns) no topo com loading='lazy'` : 'Nenhuma imagem no topo com lazyloading atrasado',
+        status: state.lazyloadAboveFold?.lazyAboveFoldCount > 0 ? 'ERRO DE LCP' : '0 recursos acima dos limites configurados'
+      },
+      {
+        categoria: 'Estrutura',
+        metrica: 'Doctype (Tipo de Documento)',
+        valor: state.doctype?.declared ? state.doctype.summary : 'Ausente (Quirks Mode)',
+        status: state.doctype?.status === 'good' ? 'HTML5 (STANDARD)' : (state.doctype?.declared ? 'LEGADO' : 'QUIRKS MODE')
+      },
+      {
+        categoria: 'Internacionalização',
+        metrica: 'HTML Lang',
+        valor: state.lang?.hasLang ? `lang="${state.lang.code}"` : 'Ausente',
+        status: state.lang?.hasLang ? 'CONFIGURADO' : 'AUSENTE'
+      },
+      {
+        categoria: 'Internacionalização',
+        metrica: 'Hreflang Tags',
+        valor: state.lang?.hreflangs && state.lang.hreflangs.length > 0 ? state.lang.hreflangs.map(h => `[${h.code}]: ${h.href}`).join(' | ') : 'Nenhuma tag hreflang',
+        status: `${state.lang?.hreflangCount || 0} idioma(s)`
+      },
+      {
+        categoria: 'Metatags',
+        metrica: 'Content-Type / Charset',
+        valor: `${state.contentType?.mimeType || 'text/html'}; charset=${state.contentType?.charset || 'UTF-8'}`,
+        status: state.contentType?.isUtf8 ? 'UTF-8 (STANDARD)' : 'ATENÇÃO'
+      },
+      {
+        categoria: 'Redes Sociais',
+        metrica: 'OpenGraph (Facebook/LinkedIn)',
+        valor: state.social?.hasOg ? `Detectado (${state.social.ogCount} tags)` : 'Ausente ou incompleto',
+        status: state.social?.hasOg ? 'PRESENTE' : 'AUSENTE'
+      },
+      {
+        categoria: 'Redes Sociais',
+        metrica: 'Twitter / X Card',
+        valor: state.social?.hasTwitter ? `Detectado (${state.social.twitterCount} tags)` : 'Ausente',
+        status: state.social?.hasTwitter ? 'PRESENTE' : 'AUSENTE'
       },
       { categoria: 'Metatags', metrica: 'Title', valor: `${state.title} (${state.titleLength} caracteres)`, status: state.titleStatus.toUpperCase() },
       { categoria: 'Metatags', metrica: 'Meta Description', valor: `${state.description || 'Ausente'} (${state.descriptionLength} caracteres)`, status: state.descriptionStatus.toUpperCase() },
       { categoria: 'Metatags', metrica: 'Canonical', valor: state.canonical || 'Ausente', status: state.canonicalText },
       { categoria: 'Metatags', metrica: 'Meta Robots', valor: state.robots, status: state.robotsStatus.toUpperCase() },
-      { 
-        categoria: 'Rastreabilidade', 
-        metrica: 'Robots.txt (Googlebot)', 
-        valor: state.robotsTxt?.isBlocked ? `Bloqueada (${state.robotsTxt.matchedRule || 'Disallow'})` : 'Liberada para rastreamento', 
-        status: state.robotsTxt?.isBlocked ? 'BLOQUEADA' : (state.robotsTxt?.exists === false ? 'SEM ROBOTS.TXT' : 'PERMITIDO') 
+      {
+        categoria: 'Rastreabilidade',
+        metrica: 'Robots.txt (Googlebot)',
+        valor: state.robotsTxt?.isBlocked ? `Bloqueada (${state.robotsTxt.matchedRule || 'Disallow'})` : 'Liberada para rastreamento',
+        status: state.robotsTxt?.isBlocked ? 'BLOQUEADA' : (state.robotsTxt?.exists === false ? 'SEM ROBOTS.TXT' : 'PERMITIDO')
       },
       { categoria: 'Metatags', metrica: 'Viewport', valor: state.viewport || 'Ausente', status: state.viewportStatus.toUpperCase() },
       { categoria: 'Estrutura', metrica: 'Headings H1', valor: state.h1List.join(' | ') || 'Ausente', status: `${state.h1List.length} tag(s)` },
       { categoria: 'Estrutura', metrica: 'Presença em Sitemap', valor: state.sitemapResult?.listed ? `Sim (${state.sitemapResult.sitemapUrl})` : 'Não listada', status: state.sitemapResult?.listed ? 'OK' : 'ALERTA' },
       { categoria: 'Estrutura', metrica: 'Schemas Encontrados', valor: state.schemas.join(', ') || 'Nenhum', status: `${state.schemas.length} tipos` },
+      { categoria: 'Breadcrumbs', metrica: 'Conformidade Breadcrumbs', valor: state.breadcrumbs?.label || '-', status: state.breadcrumbs?.summary || '-' },
+      { categoria: 'Breadcrumbs', metrica: 'BreadcrumbList (Schema.org)', valor: state.breadcrumbs?.hasSchema ? `${state.breadcrumbs?.schemaItems?.length || 0} item(ns)` : 'Ausente', status: state.breadcrumbs?.hasSchema ? 'PRESENTE' : 'AUSENTE' },
+      { categoria: 'Breadcrumbs', metrica: 'Breadcrumbs no Frontend (DOM)', valor: state.breadcrumbs?.hasFrontend ? `${state.breadcrumbs?.frontendItems?.length || 0} nível(is)` : 'Ausente', status: state.breadcrumbs?.hasFrontend ? 'VISÍVEL' : (state.editorial?.isContentPage ? 'OBRIGATÓRIO AUSENTE' : 'NÃO DETECTADO') },
+      { categoria: 'Editorial & E-E-A-T', metrica: 'Classificação de Conteúdo', valor: state.editorial?.isContentPage ? 'Página Editorial (Blog/Artigo/Notícia)' : 'Página Institucional / Geral', status: state.editorial?.isContentPage ? 'EDITORIAL' : 'GERAL' },
+      { categoria: 'Editorial & E-E-A-T', metrica: 'Autor no Frontend', valor: state.editorial?.authorName || 'Não detectado', status: state.editorial?.hasAuthor ? 'IDENTIFICADO' : (state.editorial?.isContentPage ? 'ALERTA: AUSENTE' : 'OPCIONAL') },
+      { categoria: 'Editorial & E-E-A-T', metrica: 'Autor no Schema.org', valor: state.editorial?.schemaAuthorName || 'Não declarado', status: state.editorial?.schemaAuthors?.length > 0 ? `${state.editorial.schemaAuthors.length} declarado(s)` : 'AUSENTE' },
+      { categoria: 'Editorial & E-E-A-T', metrica: 'Coerência Autor (Frontend vs Schema)', valor: state.editorial?.authorComparison?.label || '-', status: state.editorial?.authorComparison?.details || '-' },
+      { categoria: 'Editorial & E-E-A-T', metrica: 'Link da Bio do Autor', valor: state.editorial?.authorHref || '-', status: state.editorial?.hasAuthorLink ? 'LINK PRESENTE' : 'SEM LINK' },
+      { categoria: 'Editorial & E-E-A-T', metrica: 'Atributo rel="author"', valor: state.editorial?.hasRelAuthor ? 'rel="author" presente' : 'Ausente', status: state.editorial?.hasRelAuthor ? 'CONFORME GOOGLE' : (state.editorial?.hasAuthorLink ? 'FALTA REL=AUTHOR' : 'SEM LINK') },
+      { categoria: 'Editorial & E-E-A-T', metrica: 'Data de Publicação / Modificação', valor: state.editorial?.dateDisplay || 'Não detectada', status: state.editorial?.hasDate ? `${state.editorial?.dateType === 'modified' ? 'ATUALIZADO' : 'PUBLICADO'}` : (state.editorial?.isContentPage ? 'ALERTA: SEM DATA' : 'OPCIONAL') },
+      { categoria: 'Tecnologias (Stack)', metrica: 'CMS / E-commerce', valor: state.techAnalysis?.summary?.cms || 'Não detectado', status: state.techAnalysis?.summary?.primaryCms || '-' },
+      { categoria: 'Tecnologias (Stack)', metrica: 'Framework Web / JS', valor: state.techAnalysis?.summary?.framework || 'Não detectado', status: state.techAnalysis?.summary?.primaryFramework || '-' },
+      { categoria: 'Tecnologias (Stack)', metrica: 'CDN / Servidor', valor: state.techAnalysis?.summary?.cdn || 'Não detectado', status: state.techAnalysis?.summary?.primaryCdn || '-' },
+      { categoria: 'Tecnologias (Stack)', metrica: 'Tag Manager', valor: state.techAnalysis?.summary?.tagManager || 'Nenhum', status: 'OK' },
+      { categoria: 'Tecnologias (Stack)', metrica: 'Analytics & RUM', valor: state.techAnalysis?.summary?.analytics || 'Nenhum', status: 'OK' },
+      { categoria: 'Tecnologias (Stack)', metrica: 'Advertising & Pixels', valor: state.techAnalysis?.summary?.advertising || 'Nenhum', status: 'OK' },
+      { categoria: 'Tecnologias (Stack)', metrica: 'UI & CSS Framework', valor: state.techAnalysis?.summary?.uiCss || 'Não detectado', status: 'OK' },
+      { categoria: 'Tecnologias (Stack)', metrica: 'Total de Tecnologias', valor: String(state.techAnalysis?.totalCount || 0), status: `${state.techAnalysis?.totalCount || 0} detectadas` },
+      { categoria: 'Tecnologias (Stack)', metrica: 'Stack Completa', valor: state.techAnalysis?.summary?.allList || 'Nenhuma detectada', status: 'OK' },
       { categoria: 'Estrutura', metrica: 'Iframes Embutidos', valor: `${state.iframesCount} iframe(s)`, status: state.iframesCount === 0 ? 'DOM LIMPO (0 IFRAMES)' : `ATENÇÃO (${state.iframesCount} DETECTADOS)` },
       { categoria: 'Performance', metrica: 'Tamanho HTML', valor: state.htmlFormatted, status: `${state.htmlBytes} bytes` },
       { categoria: 'Performance', metrica: 'TTFB', valor: state.vitals.ttfb !== null ? `${state.vitals.ttfb} ms` : '-', status: state.vitals.ttfb < 800 ? 'BOM' : 'ATENÇÃO' },
@@ -2531,25 +7970,536 @@
     return rows;
   }
 
-  async function copyToClipboard() {
-    const rows = getExportRows();
+  function getActiveTabExportData(tabId) {
+    const currentTab = tabId || activeModalTabId || 'tab-meta';
+    const TAB_NAMES = {
+      'tab-meta': 'Metatags & Técnico',
+      'tab-headings': 'Headings (H1-H6)',
+      'tab-links': 'Links & URLs',
+      'tab-breadcrumbs': 'Breadcrumbs',
+      'tab-editorial': 'Editorial & Conteúdo',
+      'tab-sitemap': 'Sitemaps & Robôs',
+      'tab-variants': 'Variantes de URL',
+      'tab-assets': 'Imagens & Mídia',
+      'tab-vitals': 'Core Web Vitals & INP',
+      'tab-schemas': 'Schema & Dados Estruturados',
+      'tab-tags': 'Tags & Consentimento',
+      'tab-tech': 'Tecnologias Detectadas',
+      'tab-diff': 'Histórico & Diff On-Page',
+      'tab-settings': 'Configurações'
+    };
+    const tabName = TAB_NAMES[currentTab] || 'Metatags';
 
-    const header = ['Categoria', 'Métrica', 'Valor', 'Status / Detalhes'].join('\t');
-    const tsvLines = [header];
+    if (currentTab === 'tab-meta') {
+      const headers = ['Item / Métrica', 'Valor Detectado', 'Status / Classificação', 'Detalhes & Recomendações'];
+      const rows = [
+        ['URL da Página', window.location.href, 'Auditada', 'URL da página em análise'],
+        ['Status HTTP', state.hasRedirect ? `30x ➔ 200 OK (${state.redirectCount}x)` : '200 OK', state.hasRedirect ? 'COM REDIRECT' : 'DIRETO', state.hasRedirect ? `Latência de redirecionamento: ${state.redirectDuration}ms` : 'Acesso direto sem saltos'],
+        ['Protocolo HTTPS', state.ssl?.isHttps ? 'HTTPS Seguro' : 'HTTP Não Seguro', state.ssl?.isHttps ? 'SEGURO' : 'INSEGURO', state.ssl?.isHttps ? 'Conexão criptografada via TLS' : 'Conexão insegura via HTTP puro'],
+        ['Versão do TLS', state.ssl?.tlsVersion || (state.ssl?.isHttps ? 'TLS 1.3' : 'N/A'), state.ssl?.tlsGrade === 'danger' ? 'OBSOLETO' : (state.ssl?.tlsGrade === 'excellent' ? 'MODERNO (estável)' : 'SEGURO'), state.ssl?.tlsRecommendation || (state.ssl?.isHttps ? 'Criptografia moderna de ponta a ponta ativa' : 'Página sem criptografia')],
+        ['Certificado SSL', state.ssl?.valid ? (state.ssl.statusText || 'Válido') : (state.ssl?.reason || 'Inválido'), state.ssl?.valid ? (state.ssl.daysRemaining !== null && state.ssl.daysRemaining < 15 ? 'EXPIRANDO EM BREVE' : 'VÁLIDO') : 'INVÁLIDO', `Emissor: ${state.ssl?.issuer || 'Verificado'}`],
+        ['Validade do Certificado', state.ssl?.daysRemaining !== null ? `${state.ssl.daysRemaining} dia(s) restante(s)` : (state.ssl?.isHttps ? 'Ativo' : 'N/A'), state.ssl?.daysRemaining !== null ? (state.ssl.daysRemaining < 15 ? 'ATENÇÃO' : 'OK') : 'N/A', `Expira em: ${state.ssl?.expiresAt || '-'}`],
+        ['Cabeçalho HSTS', state.ssl?.hsts ? 'HSTS Ativo' : 'HSTS Ausente', state.ssl?.hsts ? 'SEGURO' : 'RECOMENDADO', state.ssl?.hstsHeader || 'Strict-Transport-Security'],
+        ['Conteúdo Misto (Mixed Content)', state.ssl?.mixedContentCount > 0 ? `${state.ssl.mixedContentCount} recurso(s) inseguro(s)` : 'Nenhum recurso HTTP inseguro', state.ssl?.mixedContentCount > 0 ? 'CONTEÚDO MISTO DETECTADO' : '100% HTTPS', state.ssl?.mixedContentCount > 0 ? 'Existem requisições HTTP dentro da página HTTPS' : 'Todos os recursos carregam via HTTPS'],
+        ['Security Headers Score', state.ssl?.securityHeaders ? `${state.ssl.securityHeaders.score}/${state.ssl.securityHeaders.total} ativas` : (state.ssl?.isHttps ? 'Validando' : 'Inseguro'), state.ssl?.securityHeaders?.score >= 3 ? 'SEGURO' : 'ATENÇÃO', 'Proteções essenciais de cabeçalhos de segurança'],
+        ['ClickJacking Protection', state.ssl?.securityHeaders?.clickjacking?.protected ? `Protegido (${state.ssl.securityHeaders.clickjacking.mechanism || 'Ativo'})` : 'Vulnerável (Ausente)', state.ssl?.securityHeaders?.clickjacking?.protected ? 'SEGURO' : 'VULNERÁVEL', state.ssl?.securityHeaders?.clickjacking?.recommendation || 'Content-Security-Policy: frame-ancestors ou X-Frame-Options'],
+        ['MIME Sniffing (nosniff)', state.ssl?.securityHeaders?.contentSniffing?.protected ? 'Ativo (nosniff)' : 'Ausente', state.ssl?.securityHeaders?.contentSniffing?.protected ? 'SEGURO' : 'RECOMENDADO', state.ssl?.securityHeaders?.contentSniffing?.recommendation || 'X-Content-Type-Options: nosniff'],
+        ['Content-Security-Policy (CSP)', state.ssl?.securityHeaders?.csp?.active ? `Ativo (${state.ssl.securityHeaders.csp.directivesPresent?.join(', ') || 'Diretivas'})` : 'Ausente', state.ssl?.securityHeaders?.csp?.active ? (state.ssl.securityHeaders.csp.directivesMissing?.length === 0 ? 'COMPLETO' : 'PARCIAL') : 'RECOMENDADO', state.ssl?.securityHeaders?.csp?.recommendation || 'script-src, object-src, base-uri, frame-src'],
+        ['Doctype (Tipo de Documento)', state.doctype?.declared ? (state.doctype.summary || 'HTML5') : 'Ausente (Quirks Mode)', state.doctype?.status === 'good' ? 'HTML5 STANDARD' : (state.doctype?.declared ? 'LEGADO' : 'QUIRKS MODE'), state.doctype?.type || 'HTML5'],
+        ['HTML Lang', state.lang?.hasLang ? `lang="${state.lang.code}"` : 'Ausente', state.lang?.hasLang ? 'CONFIGURADO' : 'AUSENTE', 'Atributo de idioma principal da página'],
+        ['Hreflang Tags', state.lang?.hreflangs && state.lang.hreflangs.length > 0 ? state.lang.hreflangs.map(h => `[${h.code}]: ${h.href}`).join(' | ') : 'Nenhuma tag', `${state.lang?.hreflangCount || 0} idioma(s)`, 'Tags de idioma alternativo para SEO internacional'],
+        ['Content-Type / Charset', `${state.contentType?.mimeType || 'text/html'}; charset=${state.contentType?.charset || 'UTF-8'}`, state.contentType?.isUtf8 ? 'UTF-8 STANDARD' : 'ATENÇÃO', state.contentType?.summary || 'MIME Type e Codificação de Caracteres'],
+        ['OpenGraph (Social Cards)', state.social?.hasOg ? `Detectado (${state.social.ogCount} tags)` : 'Ausente', state.social?.hasOg ? 'PRESENTE' : 'AUSENTE', 'Tags para compartilhamento em redes sociais'],
+        ['Twitter / X Card', state.social?.hasTwitter ? `Detectado (${state.social.twitterCount} tags)` : 'Ausente', state.social?.hasTwitter ? 'PRESENTE' : 'AUSENTE', 'Tags para pré-visualização no X (Twitter)'],
+        ['Title', state.title || 'Ausente', `${state.titleLength || 0} caracteres (${(state.titleStatus || '').toUpperCase()})`, state.titleStatus === 'good' ? 'Comprimento ideal (30-65 caracteres)' : (state.titleLength < 30 ? 'Muito curto (<30 caracteres)' : 'Muito longo (>65 caracteres)')],
+        ['Meta Description', state.description || 'Ausente', `${state.descriptionLength || 0} caracteres (${(state.descriptionStatus || '').toUpperCase()})`, state.description ? (state.descriptionStatus === 'good' ? 'Comprimento ideal (70-160 caracteres)' : 'Revisar comprimento') : 'Tag ausente no HTML'],
+        ['Canonical', state.canonical || 'Não declarada', (state.canonicalStatus || '').toUpperCase(), state.canonicalText || 'URL canônica declarada'],
+        ['Meta Robots', state.robots || 'Ausente (index, follow implícito)', (state.robotsStatus || '').toUpperCase(), 'Diretivas de indexação para robôs de busca'],
+        ['Robots.txt (Googlebot)', state.robotsTxt?.isBlocked ? `Bloqueada (${state.robotsTxt.matchedRule || 'Disallow'})` : 'Liberada para rastreamento', state.robotsTxt?.isBlocked ? 'BLOQUEADA' : (state.robotsTxt?.exists === false ? 'SEM ROBOTS.TXT' : 'PERMITIDO'), state.robotsTxt?.url || '/robots.txt'],
+        ['Viewport', state.viewport || 'Ausente', (state.viewportStatus || '').toUpperCase(), state.viewportStatus === 'good' ? 'Mobile-Friendly' : 'Não configurado para mobile'],
+        ['Iframes Embutidos', `${state.iframesCount || 0} iframe(s)`, state.iframesCount === 0 ? 'DOM LIMPO' : `ATENÇÃO (${state.iframesCount} DETECTADOS)`, state.iframesCount > 0 ? 'Iframes pesados podem prejudicar TTFB e INP' : 'Zero iframes embutidos'],
+        ['Tamanho do HTML', state.htmlFormatted || '0 KB', `${state.htmlBytes || 0} bytes`, (state.htmlBytes || 0) > 100000 ? 'HTML pesado (>100KB)' : 'HTML leve (<100KB)'],
+        ['Compressão HTTP', state.networkPerf?.compression?.isCompressed ? `${(state.networkPerf.compression.encoding || 'COMPRIMIDO').toUpperCase()} (${state.networkPerf.compression.ratio})` : 'Sem compressão', state.networkPerf?.compression?.status === 'good' ? 'COMPRIMIDO' : 'ATENÇÃO', state.networkPerf?.compression?.recommendation || 'Brotli/Gzip'],
+        ['Last-Modified (HTTP)', state.networkPerf?.lastModified?.date || 'Não declarado', state.networkPerf?.lastModified?.hasHeader ? 'PRESENTE' : 'AUSENTE', 'Data de modificação fornecida pelo servidor'],
+        ['Cache-Control (HTTP)', state.networkPerf?.caching?.summary || 'Padrão', state.networkPerf?.caching?.status?.toUpperCase() || 'INFO', state.networkPerf?.caching?.cacheControl || 'Diretivas de cache'],
+        ['Elementos do DOM', `${state.domDiagnostics?.totalElements || 0} nós`, state.domDiagnostics?.status === 'good' ? '0 recursos acima dos limites configurados' : (state.domDiagnostics?.status === 'warn' ? 'MODERADO' : 'EXCESSIVO'), 'Contagem total de elementos HTML no documento (Meta: <800)'],
+        ['Profundidade Máxima DOM', `${state.domDiagnostics?.maxDepth || 0} níveis`, (state.domDiagnostics?.maxDepth || 0) < 32 ? 'ADEQUADO' : 'PROFUNDO', state.domDiagnostics?.deepestSelector || 'Caminho do elemento mais aninhado (Meta: <32)']
+      ];
+      return { title: tabName, headers, rows };
+    }
+
+    if (currentTab === 'tab-headings') {
+      const headers = ['Nível', 'Texto do Heading', 'Caracteres', 'Hierarquia / Origem', 'Diagnóstico SEO / Problemas'];
+      const rows = [];
+
+      let items = state.headingsAnalysis?.items;
+      if (!items || items.length === 0) {
+        const domHeadings = deepQuerySelectorAll('h1, h2, h3, h4, h5, h6');
+        items = domHeadings.map((el, idx) => {
+          const tag = el.tagName.toUpperCase();
+          const txt = (el.textContent || '').replace(/[\t\r\n]+/g, ' ').replace(/\s+/g, ' ').trim();
+          const issues = [];
+          if (!txt) issues.push('Heading vazio');
+          if (txt.length > 80) issues.push('Heading longo (>80ch)');
+          return { tag, tagName: tag, level: parseInt(tag.charAt(1), 10) || 1, text: txt, isShadowDom: false, issues };
+        });
+      }
+
+      if (items && items.length > 0) {
+        items.forEach((item, idx) => {
+          const tag = item.tag || item.tagName || (item.level ? `H${item.level}` : 'H');
+          const cleanText = String(item.text || '').replace(/[\t\r\n]+/g, ' ').replace(/\s+/g, ' ').trim();
+          const isShadow = Boolean(item.isShadowDom);
+          const origText = isShadow ? 'Shadow DOM' : `DOM (#${idx + 1})`;
+          const diagText = item.issues && item.issues.length > 0 ? item.issues.join('; ') : 'OK';
+
+          rows.push([
+            tag,
+            cleanText || '(Heading Vazio)',
+            String(cleanText.length),
+            origText,
+            diagText
+          ]);
+        });
+      } else {
+        rows.push(['H1-H6', 'Nenhum heading H1-H6 encontrado nesta página', '0', 'DOM', 'ALERTA: Ausência de tags de cabeçalho estrutural']);
+      }
+
+      return { title: tabName, headers, rows };
+    }
+
+    if (currentTab === 'tab-links') {
+      const headers = ['Texto Âncora', 'URL de Destino', 'Tipo (Interno/Subdomínio/Externo)', 'Posição / Dobra', 'Rel (Dofollow/Nofollow)', 'Target'];
+      const rows = [];
+
+      let links = state.linksAnalysis?.links;
+      if (!links || links.length === 0) {
+        const currentHost = window.location.hostname;
+        const domLinks = deepQuerySelectorAll('a[href]');
+        links = domLinks.map(el => {
+          const rawHref = el.getAttribute('href') || '';
+          let fullUrl = el.href || rawHref;
+          let isInternal = true;
+          let isSubdomain = false;
+          let linkType = 'internal';
+          try {
+            const parsed = new URL(el.href, window.location.href);
+            fullUrl = parsed.href;
+            if (parsed.hostname === currentHost) {
+              isInternal = true;
+              linkType = 'internal';
+            } else if (parsed.hostname.endsWith('.' + currentHost) || currentHost.endsWith('.' + parsed.hostname)) {
+              isSubdomain = true;
+              linkType = 'subdomain';
+            } else {
+              isInternal = false;
+              linkType = 'external';
+            }
+          } catch (_) { }
+          const rel = el.getAttribute('rel') || '';
+          return {
+            text: (el.textContent || '').trim().replace(/\s+/g, ' ') || el.getAttribute('title') || '',
+            url: fullUrl,
+            isInternal,
+            isSubdomain,
+            linkType,
+            zone: 'BODY',
+            isNofollow: rel.toLowerCase().includes('nofollow'),
+            target: el.getAttribute('target') || '_self'
+          };
+        }).filter(l => l.url && !l.url.startsWith('javascript:'));
+      }
+
+      if (links && links.length > 0) {
+        links.forEach(l => {
+          rows.push([
+            l.text || '(Sem texto âncora / Imagem)',
+            l.url,
+            l.isSubdomain ? 'Subdomínio' : (l.isInternal ? 'Interno' : 'Externo'),
+            l.zone || 'BODY',
+            l.isNofollow ? 'Nofollow' : 'Dofollow',
+            l.target || '_self'
+          ]);
+        });
+      } else {
+        rows.push(['Links', 'Nenhum link encontrado nesta página', '-', '-', '-', '-']);
+      }
+
+      return { title: tabName, headers, rows };
+    }
+
+    if (currentTab === 'tab-breadcrumbs') {
+      const headers = ['Origem / Tipo', 'Posição / Nível', 'Nome / Rótulo', 'URL / Destino', 'Status de Conformidade'];
+      const rows = [];
+      const bc = state.breadcrumbs || {};
+      const schemaItems = bc.schemaItems || [];
+      const frontendItems = bc.frontendItems || [];
+
+      if (schemaItems.length > 0) {
+        schemaItems.forEach((item, idx) => {
+          rows.push([
+            'Schema.org (BreadcrumbList)',
+            String(item.position || (idx + 1)),
+            item.name || '-',
+            item.url || '-',
+            'DADO ESTRUTURADO OK'
+          ]);
+        });
+      } else {
+        rows.push(['Schema.org (BreadcrumbList)', '-', 'Nenhum item estruturado', '-', bc.hasSchema ? 'Detectado via Microdata' : 'AUSENTE NO SCHEMA']);
+      }
+
+      if (frontendItems.length > 0) {
+        frontendItems.forEach((item, idx) => {
+          rows.push([
+            'Frontend Visual (DOM)',
+            String(idx + 1),
+            item.name || '-',
+            item.href || '-',
+            'VISÍVEL NO FRONTEND'
+          ]);
+        });
+      } else {
+        rows.push(['Frontend Visual (DOM)', '-', 'Nenhum breadcrumb visual', '-', state.editorial?.isContentPage ? 'ALERTA: OBRIGATÓRIO EM CONTEÚDO' : 'NÃO DETECTADO']);
+      }
+
+      return { title: tabName, headers, rows };
+    }
+
+    if (currentTab === 'tab-editorial') {
+      const headers = ['Pilar E-E-A-T', 'Valor Detectado', 'Status / Conformidade', 'Recomendação Google Search Central'];
+      const ed = state.editorial || {};
+      const rows = [
+        ['Classificação da Página', ed.isContentPage ? 'Conteúdo Editorial (/blog, /noticias, /artigos ou Schema Article)' : 'Institucional / Geral', ed.isContentPage ? 'EDITORIAL' : 'GERAL', ed.isContentPage ? 'Exige transparência de autoria e datas' : 'Critérios E-E-A-T recomendados'],
+        ['Autor no Frontend', ed.authorName || 'Não detectado', ed.hasAuthor ? 'IDENTIFICADO' : (ed.isContentPage ? 'ALERTA: AUSENTE' : 'OPCIONAL'), 'Exibir claramente o nome da pessoa ou entidade que produziu o texto'],
+        ['Autor no Schema.org', ed.schemaAuthorName || 'Não declarado', ed.schemaAuthors && ed.schemaAuthors.length > 0 ? 'DECLARADO NO SCHEMA' : 'AUSENTE NO SCHEMA', 'Informar a propriedade author (Person/Organization) no dado estruturado Article'],
+        ['Validação Frontend vs Schema', ed.authorComparison?.label || '-', ed.authorComparison?.match === 'match' ? 'COINCIDE (OK)' : (ed.authorComparison?.match === 'divergent' ? 'DIVERGÊNCIA CRÍTICA' : (ed.authorComparison?.label || '-')), ed.authorComparison?.details || 'Validar correspondência do autor'],
+        ['Link da Bio / Perfil do Autor', ed.authorHref || '-', ed.hasAuthorLink ? 'PRESENTE' : (ed.isContentPage ? 'RECOMENDADO' : 'N/A'), 'O nome do autor deve apontar para uma página com mini-bio e credenciais'],
+        ['Atributo rel="author"', ed.hasRelAuthor ? 'Presente (rel="author")' : (ed.hasAuthorLink ? 'Ausente no link' : 'Sem link de autor'), ed.hasRelAuthor ? 'CONFORME DIRETRIZES' : (ed.hasAuthorLink ? 'ADICIONAR rel="author"' : 'AUSENTE'), 'Diretriz oficial do Google para associar a entidade de autoria'],
+        ['Data de Publicação / Atualização', ed.dateDisplay || 'Não detectada', ed.hasDate ? (ed.dateType === 'modified' ? 'DATA MODIFICADA' : 'DATA PUBLICADA') : (ed.isContentPage ? 'ALERTA: SEM DATA' : 'OPCIONAL'), 'Informar quando o artigo foi ao ar ou revisado para indicar frescor de conteúdo'],
+        ['Diagnóstico Geral E-E-A-T', ed.label || 'OK', ed.status ? ed.status.toUpperCase() : 'OK', ed.summary || 'Avaliação concluída']
+      ];
+
+      return { title: tabName, headers, rows };
+    }
+
+    if (currentTab === 'tab-sitemap') {
+      const headers = ['Item / Sitemap XML', 'Status / Presença', 'URLs no Arquivo', 'Detalhes / Diagnóstico'];
+      const rows = [
+        ['URL Auditada', state.sitemapResult?.listed ? 'SIM (Listada no Sitemap)' : 'NÃO (Não Encontrada)', '-', state.sitemapResult?.sitemapUrl ? `Listada em: ${state.sitemapResult.sitemapUrl}` : (state.sitemapResult?.error || 'URL ausente em todos os sitemaps verificados')]
+      ];
+
+      if (state.sitemapResult?.checkedSitemaps && state.sitemapResult.checkedSitemaps.length > 0) {
+        state.sitemapResult.checkedSitemaps.forEach(s => {
+          rows.push([
+            s.sitemapUrl,
+            s.listed ? 'URL PRESENTE' : (s.status === 200 ? '200 OK' : `Status ${s.status}`),
+            String(s.totalUrls || s.urlCount || 0),
+            s.error || (s.listed ? 'URL listada neste sitemap' : 'Sitemap verificado com sucesso')
+          ]);
+        });
+      } else if (state.sitemapResult?.sitemapUrl) {
+        rows.push(['Sitemap Localizado', state.sitemapResult.listed ? 'URL Presente' : 'URL Ausente', String(state.sitemapResult.totalUrlsScanned || 0), state.sitemapResult.sitemapUrl]);
+      } else {
+        rows.push(['Sitemap Padrão', 'Verificação pendente ou não localizado', '0', '/sitemap.xml']);
+      }
+
+      if (state.sitemapResult?.llmsTxt) {
+        const lt = state.sitemapResult.llmsTxt;
+        rows.push([
+          '/llms.txt (AI Search Feed)',
+          lt.exists ? `Presente (HTTP ${lt.status || 200})` : 'Ausente (404)',
+          lt.exists ? `${lt.charCount || 0} caracteres` : '0',
+          lt.exists ? (lt.title ? `Título: ${lt.title}` : 'Arquivo presente') : 'Recomendado para LLMs e buscas generativas'
+        ]);
+        if (lt.hasFullTxt) {
+          rows.push(['/llms-full.txt (Extendido)', 'Presente', '-', lt.fullUrl || '/llms-full.txt']);
+        }
+      }
+
+      return { title: tabName, headers, rows };
+    }
+
+    if (currentTab === 'tab-variants') {
+      const headers = ['Variante de Host / Protocolo', 'URL Testada', 'Status HTTP', 'Código', 'Destino do Redirecionamento', 'Diagnóstico SEO'];
+      const rows = [];
+
+      if (state.variants && state.variants.length > 0) {
+        state.variants.forEach(v => {
+          let diag = 'OK';
+          if (v.status === 200 && state.canonical && v.url !== state.canonical) {
+            diag = 'ALERTA: Responde 200 mas diverge da Canônica';
+          } else if (v.redirectLocation) {
+            diag = `Redireciona para: ${v.redirectLocation}`;
+          } else if (v.status !== 200) {
+            diag = v.statusText || 'Código inesperado';
+          }
+          rows.push([
+            v.type,
+            v.url,
+            v.statusText,
+            String(v.status),
+            v.redirectLocation || '-',
+            diag
+          ]);
+        });
+      } else {
+        rows.push(['Variantes de URL', window.location.href, 'Não checado', '-', '-', 'Abra a aba Variantes de URL para executar o teste automático das 4 versões']);
+      }
+
+      return { title: tabName, headers, rows };
+    }
+
+    if (currentTab === 'tab-assets') {
+      const headers = ['Tipo de Asset', 'Nome do Arquivo', 'Tamanho Formatado', 'Tamanho (Bytes)', 'Limite Recomendado', 'URL Completa'];
+      const rows = [];
+
+      rows.push(['Diagnóstico Webfonts', `${state.webfontsDiagnostics?.totalCount || 0} fontes (${state.webfontsDiagnostics?.totalFormatted || '0 KB'})`, `${state.webfontsDiagnostics?.woff2Count || 0} WOFF2 | ${state.webfontsDiagnostics?.woffCount || 0} WOFF | ${(state.webfontsDiagnostics?.ttfCount || 0) + (state.webfontsDiagnostics?.otfCount || 0)} TTF/OTF`, String(state.webfontsDiagnostics?.totalBytes || 0), '< 250 KB Total', state.webfontsDiagnostics?.recommendation || 'WOFF2 recomendado']);
+      rows.push(['Diagnóstico CSS', `${state.cssDiagnostics?.rulesCount || 0} regras`, `@import: ${state.cssDiagnostics?.importCount || 0} | !important: ${state.cssDiagnostics?.importantCount || 0}x`, '0', '0 @import / <25 !important', state.cssDiagnostics?.recommendation || 'Regras de CSS dentro dos limites']);
+      rows.push(['Lazyload Above Fold', `${state.lazyloadAboveFold?.aboveFoldImagesCount || 0} imagens na dobra`, state.lazyloadAboveFold?.lazyAboveFoldCount === 0 ? '✓ Zero erros de LCP' : `🚨 ${state.lazyloadAboveFold?.lazyAboveFoldCount} com loading=lazy`, String(state.lazyloadAboveFold?.lazyAboveFoldCount || 0), '0 com lazy no topo', state.lazyloadAboveFold?.recommendation || 'LCP dentro dos limites']);
+
+      if (state.imageDimensionsAnalysis) {
+        const ida = state.imageDimensionsAnalysis;
+        rows.push([
+          'Dimensões de Imagem (CLS)',
+          `${ida.clsRisksCount || 0} imagem(ns) sem largura/altura`,
+          ida.clsRisksCount === 0 ? '✓ ESTÁVEL' : `🚨 ${ida.clsRisksCount} COM RISCO DE CLS`,
+          String(ida.clsRisksCount || 0),
+          '0 sem dimensões explícitas',
+          `Total auditadas: ${ida.totalImages || 0} | Com dimensões: ${ida.withExplicitDimensions || 0}`
+        ]);
+      }
+
+      const images = state.heavyAssets?.images || [];
+      const js = state.heavyAssets?.js || [];
+      const css = state.heavyAssets?.css || [];
+      const fonts = state.heavyAssets?.fonts || [];
+
+      images.forEach(i => rows.push(['Imagem', i.fileName, i.formatted, String(i.size), '> 100 KB', i.url]));
+      js.forEach(j => rows.push(['JavaScript', j.fileName, j.formatted, String(j.size), '> 850 KB', j.url]));
+      css.forEach(c => rows.push(['CSS', c.fileName, c.formatted, String(c.size), '> 250 KB', c.url]));
+      fonts.forEach(f => rows.push(['Fonte', f.fileName, f.formatted, String(f.size), '> 100 KB', f.url]));
+
+      if (rows.length === 0) {
+        rows.push(['Assets', 'Nenhum asset acima dos limites recomendados', '0 KB', '0', 'Todos abaixo dos limites', window.location.href]);
+      }
+
+      return { title: tabName, headers, rows };
+    }
+
+    if (currentTab === 'tab-vitals') {
+      const headers = ['Métrica / Interação', 'Valor Medido', 'Classificação', 'Limite Ideal', 'Detalhes Técnicos / Elemento Alvo'];
+      const rows = [
+        ['TTFB (Time to First Byte)', state.vitals?.ttfb !== null ? `${state.vitals.ttfb} ms` : '-', state.vitals?.ttfb === null ? '-' : (state.vitals.ttfb < 800 ? 'BOM' : 'ATENÇÃO'), '< 800 ms', 'Tempo de resposta do servidor inicial'],
+        ['FCP (First Contentful Paint)', state.vitals?.fcp !== null ? `${(state.vitals.fcp / 1000).toFixed(2)} s` : '-', state.vitals?.fcp === null ? '-' : (state.vitals.fcp < 1800 ? 'BOM' : 'ATENÇÃO'), '< 1.8 s', 'Primeiro elemento desenhado na tela'],
+        ['LCP (Largest Contentful Paint)', state.vitals?.lcp !== null ? `${(state.vitals.lcp / 1000).toFixed(2)} s` : '-', state.vitals?.lcp === null ? '-' : (state.vitals.lcp < 2500 ? 'BOM' : 'ATENÇÃO'), '< 2.5 s', 'Renderização do maior bloco de conteúdo'],
+        ['CLS (Cumulative Layout Shift)', String(state.vitals?.cls ?? 0), (state.vitals?.cls ?? 0) < 0.1 ? 'BOM' : 'ATENÇÃO', '< 0.10', 'Mudança inesperada de layout'],
+        ['Recursos Bloqueantes (Render-Blocking)', `${(state.renderBlockingDiagnostics?.blockingCssCount || 0) + (state.renderBlockingDiagnostics?.blockingJsCount || 0)} recurso(s)`, (state.renderBlockingDiagnostics?.blockingJsCount || 0) > 0 ? 'CRÍTICO' : ((state.renderBlockingDiagnostics?.blockingCssCount || 0) > 0 ? 'ATENÇÃO' : 'BOM'), '0 Bloqueios', `CSS Bloqueante: ${state.renderBlockingDiagnostics?.blockingCssCount || 0} | JS Bloqueante: ${state.renderBlockingDiagnostics?.blockingJsCount || 0}`],
+        ['Coverage de Bloqueantes (<90% uso)', state.renderBlockingDiagnostics?.totalBlockingFormatted || '0 KB', (state.renderBlockingDiagnostics?.coverageItems?.length || 0) > 0 ? 'CÓDIGO MORTO / BUNDLE' : '0 recursos acima dos limites configurados', '< 50 KB', `${state.renderBlockingDiagnostics?.coverageItems?.length || 0} recurso(s) com grande volume de código não executado na 1ª dobra`],
+        ['Lazyload Above the Fold (LCP)', state.lazyloadAboveFold?.lazyAboveFoldCount === 0 ? '✓ Otimizado' : `🚨 ${state.lazyloadAboveFold?.lazyAboveFoldCount} com loading="lazy"`, state.lazyloadAboveFold?.lazyAboveFoldCount === 0 ? 'BOM' : 'ERRO GRAVE', '0 loading=lazy no topo', state.lazyloadAboveFold?.recommendation || 'LCP'],
+        ['INP (Interaction to Next Paint - Último)', state.vitals?.inp !== null ? `${state.vitals.inp} ms` : '-', state.vitals?.inp === null ? '-' : (state.vitals.inp <= 200 ? 'BOM' : (state.vitals.inp <= 500 ? 'ATENÇÃO' : 'RUIM')), '< 200 ms', 'Responsividade da última interação do usuário'],
+        ['INP (Pior da Sessão)', state.vitals?.worstInp !== null ? `${state.vitals.worstInp} ms` : '-', state.vitals?.worstInp === null ? '-' : (state.vitals.worstInp <= 200 ? 'BOM' : (state.vitals.worstInp <= 500 ? 'ATENÇÃO' : 'RUIM')), '< 200 ms', 'Pior tempo de resposta a interação da sessão'],
+        ['Total de Interações Registradas', `${state.vitals?.interactions?.length || 0} evento(s)`, 'OK', '-', 'Histórico de eventos capturados pelo PerformanceObserver']
+      ];
+
+      if (state.vitals?.interactions && state.vitals.interactions.length > 0) {
+        state.vitals.interactions.forEach(item => {
+          rows.push([
+            `Interação #${item.id} (${item.eventType})`,
+            `${item.duration} ms`,
+            item.status,
+            '< 200 ms',
+            `Entrada: ${item.inputDelay}ms | Proc: ${item.processingTime}ms | Render: ${item.presentationDelay}ms | Cenário: ${item.throttleProfile || 'Padrão'} | LoAF: ${item.culpritScript || '-'} | ${item.elementDescriptor} [${item.targetSelector}]`
+          ]);
+        });
+      }
+
+      return { title: tabName, headers, rows };
+    }
+
+    if (currentTab === 'tab-schemas') {
+      const headers = ['#', 'Tipo de Schema (@type)', 'Formato', 'Propriedades / Conteúdo JSON-LD'];
+      const rows = [];
+
+      if (state.rawSchemas && state.rawSchemas.length > 0) {
+        state.rawSchemas.forEach((s, idx) => {
+          const type = s['@type'] || (Array.isArray(s['@graph']) ? s['@graph'].map(g => g['@type']).filter(Boolean).join(', ') : 'Schema');
+          rows.push([
+            String(idx + 1),
+            type,
+            'JSON-LD',
+            JSON.stringify(s)
+          ]);
+        });
+      } else if (state.schemas && state.schemas.length > 0) {
+        state.schemas.forEach((s, idx) => {
+          rows.push([
+            String(idx + 1),
+            s,
+            'Detectado no HTML',
+            'Tipo de dado estruturado reconhecido na página'
+          ]);
+        });
+      } else {
+        rows.push(['1', 'Nenhum schema detectado', '-', 'Nenhum script JSON-LD ou marcação Microdata identificada']);
+      }
+
+      return { title: tabName, headers, rows };
+    }
+
+    if (currentTab === 'tab-tags') {
+      const headers = ['Ferramenta / Tag', 'ID / Contêiner', 'Evento Disparado', 'Disparo (ms)', 'Consent Mode v2', 'Diagnóstico LGPD / Status'];
+      const rows = [];
+
+      let analysis = state.tagsAnalysis;
+      if (!analysis) {
+        const entries = performance.getEntriesByType('resource');
+        const fallbackEvents = [];
+        entries.forEach(e => {
+          const url = e.name || '';
+          if (url.includes('google-analytics.com/g/collect') || url.includes('/g/collect?')) {
+            fallbackEvents.push(['Google Analytics 4', 'GA4', 'page_view', `${Math.round(e.startTime || 0)}ms`, url.includes('gcs=G100') ? 'G100 (Denied)' : (url.includes('gcs=G111') ? 'G111 (Granted)' : 'Ausente'), 'Disparo GA4']);
+          } else if (url.includes('googletagmanager.com/gtm.js') || url.includes('/gtm.js?')) {
+            fallbackEvents.push(['Google Tag Manager', 'GTM', 'gtm.js', `${Math.round(e.startTime || 0)}ms`, '-', 'Contêiner Carregado']);
+          } else if (url.includes('facebook.com/tr')) {
+            fallbackEvents.push(['Meta Pixel', 'Pixel Facebook', 'PageView', `${Math.round(e.startTime || 0)}ms`, 'Ausente', 'Disparo Meta Pixel']);
+          }
+        });
+        if (fallbackEvents.length > 0) {
+          rows.push(...fallbackEvents);
+        } else {
+          rows.push(['Rastreamento', 'N/A', 'Nenhum evento capturado', '0ms', '-', 'Nenhuma tag de analytics ou mídia detectada']);
+        }
+      } else {
+        if (analysis.events && analysis.events.length > 0) {
+          analysis.events.forEach(ev => {
+            rows.push([
+              ev.tool,
+              ev.tagId,
+              ev.eventName,
+              `${ev.timeMs}ms`,
+              ev.gcsInfo ? ev.gcsInfo.label : '-',
+              ev.complianceMsg
+            ]);
+          });
+        } else {
+          rows.push(['Rastreamento', 'N/A', 'Nenhum evento capturado', '0ms', '-', 'Nenhuma tag conhecida detectada']);
+        }
+
+        if (analysis.cookies && analysis.cookies.length > 0) {
+          analysis.cookies.forEach(c => {
+            rows.push([
+              `Cookie: ${c.name}`,
+              c.vendor,
+              `Armazenado (${c.category})`,
+              '-',
+              '-',
+              c.statusLabel
+            ]);
+          });
+        }
+      }
+
+      return { title: tabName, headers, rows };
+    }
+
+    if (currentTab === 'tab-tech') {
+      const headers = ['Categoria', 'Tecnologia', 'Versão', 'Evidência / Detalhes'];
+      const rows = [];
+      const analysis = state.techAnalysis;
+
+      if (analysis && analysis.items && analysis.items.length > 0) {
+        analysis.items.forEach(t => {
+          rows.push([
+            t.category,
+            t.name,
+            t.version || '-',
+            t.evidence || 'Detectado no DOM/Rede'
+          ]);
+        });
+      } else {
+        rows.push(['Stack', 'Nenhuma tecnologia detectada', '-', 'Abra a aba Tecnologias para rodar a varredura completa']);
+      }
+
+      return { title: tabName, headers, rows };
+    }
+
+    if (currentTab === 'tab-diff') {
+      const headers = ['Parâmetro On-Page', `Visita Anterior (${state.diffAnalysis?.lastVisit || 'Referência'})`, 'Visita Atual (Agora)', 'Status da Alteração', 'Severidade'];
+      const rows = [];
+      const diff = state.diffAnalysis;
+
+      if (diff && diff.diffs && diff.diffs.length > 0) {
+        diff.diffs.forEach(d => {
+          rows.push([
+            d.label || d.key || '-',
+            d.previous !== null && d.previous !== undefined && String(d.previous).trim() !== '' ? String(d.previous) : '(Vazio)',
+            d.current !== null && d.current !== undefined && String(d.current).trim() !== '' ? String(d.current) : '(Vazio)',
+            d.isDifferent ? (d.changeNote || 'ALTERADO') : 'INALTERADO',
+            d.isDifferent ? (d.critical === 'danger' ? 'CRÍTICO' : (d.critical === 'warn' ? 'ATENÇÃO' : 'INFO')) : 'OK'
+          ]);
+        });
+      } else if (diff?.isFirstVisit) {
+        rows.push(['Geral', 'N/A', 'Snapshot inicial salvo', 'BASELINE GRAVADO', 'INFO']);
+      } else {
+        rows.push(['Geral', 'Visita anterior', 'Visita atual', 'SEM ALTERAÇÕES (100% IDÊNTICO)', 'OK']);
+      }
+
+      return { title: tabName, headers, rows };
+    }
+
+    if (currentTab === 'tab-settings') {
+      const headers = ['Configuração', 'Status / Valor Atual', 'Descrição'];
+      const rows = [
+        ['Posição da Legenda HUD', currentSettings.position, 'Localização visual da barra na viewport'],
+        ['Tema de Cores', currentSettings.theme, 'Tema visual da extensão'],
+        ['Tamanho da Tipografia', currentSettings.fontSize, 'Escala de fontes dos badges e modal'],
+        ['Barra de Apps Rápidos', currentSettings.showAppsBar ? 'Ativada' : 'Desativada', 'Acesso direto a GSC, GA4, Semrush e Screaming Frog CLI'],
+        ['Medição de INP ao Vivo', currentSettings.measureLiveInp ? 'Ativada' : 'Desativada', 'Monitora cliques e digitação em tempo real'],
+        ['Delimitador CSV', currentSettings.csvDelimiter === ';' ? '; (Ponto e vírgula - PT/BR)' : ', (Vírgula - EN/US)', 'Caractere separador de colunas nas exportações CSV'],
+        ['Status da Legenda', currentSettings.visible ? 'Visível' : 'Oculta', 'Visibilidade geral do HUD'],
+        ['Desdobramento Padrão', currentSettings.isBarUnfolded ? 'Desdobrado' : 'Compacto', 'Exibição de linha secundária'],
+        ['Regularidade Mesma Página (Persistência)', currentSettings.persistentSamePageFreq || '24h', 'Frequência mínima para re-salvar a mesma URL'],
+        ['Espera Entre Páginas (Persistência)', `${currentSettings.persistentCooldownMin ?? 2} min`, 'Intervalo mínimo entre downloads de páginas diferentes']
+      ];
+
+      return { title: tabName, headers, rows };
+    }
+
+    const rows = getExportRows().map(r => [r.categoria, r.metrica, r.valor, r.status]);
+    return { title: tabName, headers: ['Categoria', 'Métrica', 'Valor', 'Status / Detalhes'], rows };
+  }
+
+  async function copyToClipboard() {
+    const exportData = getActiveTabExportData(activeModalTabId);
+    const headers = exportData.headers;
+    const rows = exportData.rows;
+    const tabName = exportData.title;
+
+    function sanitizeCell(val) {
+      if (val === null || val === undefined) return '';
+      return String(val).replace(/[\t\r\n]+/g, ' ').replace(/\s{2,}/g, ' ').trim();
+    }
+
+    const tsvLines = [headers.map(sanitizeCell).join('\t')];
     rows.forEach(r => {
-      tsvLines.push([r.categoria, r.metrica, r.valor, r.status].join('\t'));
+      tsvLines.push(r.map(sanitizeCell).join('\t'));
     });
-    const tsvContent = tsvLines.join('\n');
+    const tsvContent = tsvLines.join('\r\n');
 
     const htmlTable = `
-      <table border="1">
+      <table border="1" style="border-collapse:collapse; font-family:Arial,sans-serif; font-size:14px;">
         <thead>
-          <tr>
-            <th>Categoria</th><th>Métrica</th><th>Valor</th><th>Status / Detalhes</th>
+          <tr style="background-color:#1e293b; color:#ffffff; font-weight:bold;">
+            ${headers.map(h => `<th style="padding:6px 12px; border:1px solid #94a3b8; text-align:left;">${escapeHtml(sanitizeCell(h))}</th>`).join('')}
           </tr>
         </thead>
         <tbody>
-          ${rows.map(r => `<tr><td>${escapeHtml(r.categoria)}</td><td>${escapeHtml(r.metrica)}</td><td>${escapeHtml(r.valor)}</td><td>${escapeHtml(r.status)}</td></tr>`).join('')}
+          ${rows.map((row, idx) => `
+            <tr style="background-color:${idx % 2 === 0 ? '#ffffff' : '#f8fafc'};">
+              ${row.map(cell => `<td style="padding:6px 12px; border:1px solid #cbd5e1; vertical-align:top;">${escapeHtml(sanitizeCell(cell))}</td>`).join('')}
+            </tr>
+          `).join('')}
         </tbody>
       </table>
     `;
@@ -2567,7 +8517,7 @@
       } else {
         await navigator.clipboard.writeText(tsvContent);
       }
-      showToast('Copiado! Pronto para colar no Excel ou Google Sheets (Ctrl+V)');
+      showToast(`Itens de ${tabName} copiados! Cole no Excel ou Google Sheets (Ctrl+V)`);
     } catch (err) {
       const ta = document.createElement('textarea');
       ta.value = tsvContent;
@@ -2577,62 +8527,70 @@
       ta.select();
       document.execCommand('copy');
       document.body.removeChild(ta);
-      showToast('Copiado! Pronto para colar no Excel / Google Sheets');
+      showToast(`Itens de ${tabName} copiados para o Excel / Google Sheets!`);
     }
   }
 
   function exportCsv() {
-    const rows = getExportRows();
-    const headers = ['Categoria', 'Métrica', 'Valor', 'Status / Detalhes'];
-    
-    function escapeCsv(str) {
-      if (str === null || str === undefined) return '""';
-      const s = String(str).replace(/"/g, '""');
+    const exportData = getActiveTabExportData(activeModalTabId);
+    const tabName = exportData.title;
+    const delim = currentSettings.csvDelimiter === ';' ? ';' : ',';
+    const { isoLocal } = getLocalTimestampInfo();
+    const cleanDomain = getCurrentCleanDomain();
+    const pageUrl = window.location.href;
+
+    const headers = ['Data_Hora', 'Dominio', 'URL', 'Aba', ...exportData.headers];
+    const rows = exportData.rows.map(r => [isoLocal, cleanDomain, pageUrl, tabName, ...r]);
+
+    function escapeCsv(val) {
+      if (val === null || val === undefined) return '""';
+      const s = String(val).replace(/[\t\r\n]+/g, ' ').replace(/\s{2,}/g, ' ').trim().replace(/"/g, '""');
       return `"${s}"`;
     }
 
-    const csvLines = [headers.map(escapeCsv).join(';')];
+    const csvLines = [headers.map(escapeCsv).join(delim)];
     rows.forEach(r => {
-      csvLines.push([escapeCsv(r.categoria), escapeCsv(r.metrica), escapeCsv(r.valor), escapeCsv(r.status)].join(';'));
+      csvLines.push(r.map(escapeCsv).join(delim));
     });
 
     const csvContent = '\uFEFF' + csvLines.join('\r\n');
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
-    const domain = window.location.hostname.replace(/[^a-z0-9]/gi, '_');
+    const filename = buildStandardExportFilename(tabName, 'csv');
     link.href = url;
-    link.download = `SEO_Audit_${domain}_${new Date().toISOString().slice(0, 10)}.csv`;
+    link.download = filename;
     link.click();
     URL.revokeObjectURL(url);
-    showToast('Download do CSV iniciado com sucesso!');
+    showToast(`Planilha baixada: ${filename}`);
   }
 
   function exportMarkdown() {
-    const rows = getExportRows();
-    let md = `# Relatório de Auditoria SEO Subtitles v2.0\n\n`;
+    const exportData = getActiveTabExportData(activeModalTabId);
+    const headers = exportData.headers;
+    const rows = exportData.rows;
+    const tabName = exportData.title;
+
+    let md = `# Relatório de Auditoria: ${tabName}\n\n`;
     md += `**URL Auditada:** ${window.location.href}  \n`;
+    md += `**Aba em Foco:** ${tabName}  \n`;
     md += `**Data da Auditoria:** ${new Date().toLocaleString()}  \n\n`;
-    md += `| Categoria | Métrica | Valor | Status / Detalhes |\n`;
-    md += `| :--- | :--- | :--- | :--- |\n`;
+    md += `| ${headers.map(h => String(h).replace(/\|/g, '\\|').replace(/[\t\r\n]+/g, ' ').trim()).join(' | ')} |\n`;
+    md += `| ${headers.map(() => ':---').join(' | ')} |\n`;
 
     rows.forEach(r => {
-      const cat = r.categoria.replace(/\|/g, '\\|');
-      const met = r.metrica.replace(/\|/g, '\\|');
-      const val = r.valor.replace(/\|/g, '\\|');
-      const st = r.status.replace(/\|/g, '\\|');
-      md += `| ${cat} | ${met} | ${val} | ${st} |\n`;
+      md += `| ${r.map(cell => String(cell ?? '').replace(/\|/g, '\\|').replace(/[\t\r\n]+/g, ' ').trim()).join(' | ')} |\n`;
     });
 
     const blob = new Blob([md], { type: 'text/markdown;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
-    const domain = window.location.hostname.replace(/[^a-z0-9]/gi, '_');
+    const filename = buildStandardExportFilename(tabName, 'md');
     link.href = url;
-    link.download = `SEO_Audit_${domain}_${new Date().toISOString().slice(0, 10)}.md`;
+    link.download = filename;
     link.click();
     URL.revokeObjectURL(url);
-    showToast('Download do relatório em Markdown iniciado!');
+    showToast(`Relatório Markdown baixado: ${filename}`);
   }
 
   function exportPdf() {
@@ -2661,8 +8619,8 @@
         <style>
           body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; padding: 30px; color: #0f172a; line-height: 1.5; }
           h1 { margin-bottom: 4px; font-size: 22px; color: #0f172a; }
-          .meta { font-size: 13px; color: #64748b; margin-bottom: 20px; }
-          table { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 10px; }
+          .meta { font-size:14px; color: #64748b; margin-bottom: 20px; }
+          table { width: 100%; border-collapse: collapse; font-size:14px; margin-top: 10px; }
           th { background: #f1f5f9; padding: 10px; text-align: left; border: 1px solid #cbd5e1; font-weight: 700; }
           @media print { body { padding: 0; } button { display: none; } }
         </style>
@@ -2698,16 +8656,35 @@
     printWindow.document.close();
   }
 
-  // ---------------------------------------------------------------------------
-  // 7. SETTINGS STORAGE & LISTENERS
-  // ---------------------------------------------------------------------------
-
   function loadSettings() {
-    if (!isContextValid()) return;
+    if (!isContextValid()) {
+      updateHudView();
+      return;
+    }
     try {
       const storageArea = chrome.storage.sync || chrome.storage.local;
-      storageArea.get(['seo_subtitles_settings'], (result) => {
-        if (!isContextValid()) return;
+      chrome.storage.local.get(['maciota.barCollapsed'], (bRes) => {
+        if (bRes && typeof bRes['maciota.barCollapsed'] === 'boolean') {
+          state.isMinimized = bRes['maciota.barCollapsed'];
+        }
+      });
+      storageArea.get(['seo_subtitles_settings', 'maciota.theme', 'maciota.csvSeparator'], (result) => {
+        if (result && result['maciota.csvSeparator']) {
+          currentSettings.csvDelimiter = result['maciota.csvSeparator'];
+        }
+        if (result && result['maciota.theme']) {
+          activeThemeSetting = result['maciota.theme'];
+        } else if (result && result.seo_subtitles_settings && result.seo_subtitles_settings.theme && ['system', 'light', 'dark'].includes(result.seo_subtitles_settings.theme)) {
+          activeThemeSetting = result.seo_subtitles_settings.theme;
+        } else {
+          activeThemeSetting = 'system';
+        }
+        currentSettings.theme = activeThemeSetting;
+        applyActiveTheme(activeThemeSetting);
+        if (!isContextValid()) {
+          updateHudView();
+          return;
+        }
         if (result && result.seo_subtitles_settings) {
           currentSettings = {
             ...DEFAULT_SETTINGS,
@@ -2719,6 +8696,22 @@
           };
         }
         updateHudView();
+        schedulePersistentAutoSave(3500);
+        try {
+          chrome.runtime.sendMessage({ action: 'GET_THROTTLE_STATE' }, (res) => {
+            if (chrome.runtime.lastError || !res) return;
+            if (res.active) {
+              state.throttleActive = true;
+              state.throttleCpuRate = res.cpuRate || 4;
+              state.throttleNetworkPreset = res.networkPreset || 'slow4g';
+              const appsBarSlot = shadowRoot && shadowRoot.getElementById('hud-apps-bar-slot');
+              if (appsBarSlot && currentSettings.showAppsBar) {
+                appsBarSlot.innerHTML = '';
+                updateHudView();
+              }
+            }
+          });
+        } catch (_) {}
       });
     } catch (e) {
       updateHudView();
@@ -2727,6 +8720,10 @@
 
   function saveSettings(partial) {
     currentSettings = { ...currentSettings, ...partial };
+    if (isCurrentUrlExcluded() && autoSaveTimer) {
+      clearTimeout(autoSaveTimer);
+      autoSaveTimer = null;
+    }
     if (!isContextValid()) {
       updateHudView();
       if (state.isModalOpen) renderModalContent();
@@ -2735,7 +8732,7 @@
     try {
       const storageArea = chrome.storage.sync || chrome.storage.local;
       storageArea.set({ seo_subtitles_settings: currentSettings });
-    } catch (e) {}
+    } catch (e) { }
     updateHudView();
     if (state.isModalOpen) renderModalContent();
   }
@@ -2743,6 +8740,25 @@
   if (chrome.storage && chrome.storage.onChanged) {
     chrome.storage.onChanged.addListener((changes, area) => {
       if (!isContextValid()) return;
+      if (changes['maciota.barCollapsed']) {
+        state.isMinimized = Boolean(changes['maciota.barCollapsed'].newValue);
+        updateHudView();
+      }
+      if (changes['maciota.csvSeparator']) {
+        currentSettings.csvDelimiter = changes['maciota.csvSeparator'].newValue || ',';
+      }
+      if (changes['maciota.language']) {
+        currentSettings.language = changes['maciota.language'].newValue || 'auto';
+        updateHudView();
+        if (state.isModalOpen) {
+          renderModalContent();
+          switchModalTab(activeModalTabId);
+        }
+      }
+      if (changes['maciota.theme']) {
+        activeThemeSetting = changes['maciota.theme'].newValue || 'system';
+        applyActiveTheme(activeThemeSetting);
+      }
       if (changes.seo_subtitles_settings) {
         currentSettings = {
           ...DEFAULT_SETTINGS,
@@ -2752,6 +8768,10 @@
             ...(changes.seo_subtitles_settings.newValue?.chips || {})
           }
         };
+        if (isCurrentUrlExcluded() && autoSaveTimer) {
+          clearTimeout(autoSaveTimer);
+          autoSaveTimer = null;
+        }
         updateHudView();
         if (state.isModalOpen) renderModalContent();
       }
@@ -2762,6 +8782,27 @@
   }
 
   chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
+    if (request.action === 'THROTTLE_STATE_CHANGED') {
+      state.throttleActive = Boolean(request.active);
+      if (!state.throttleActive) {
+        state.throttleCpuRate = 1;
+        state.throttleNetworkPreset = 'none';
+        showToast('Throttling DevTools encerrado (CPU/Rede normais).');
+      }
+      const appsBarSlot = shadowRoot && shadowRoot.getElementById('hud-apps-bar-slot');
+      if (appsBarSlot && currentSettings.showAppsBar) {
+        appsBarSlot.innerHTML = '';
+      }
+      updateHudView();
+      if (state.isModalOpen && activeModalTabId === 'tab-vitals') renderModalContent();
+      sendResponse({ success: true });
+      return;
+    }
+    if (request.action === 'OPEN_PERSISTENT_HUB') {
+      openPersistentHubModal();
+      sendResponse({ success: true });
+      return;
+    }
     if (request.action === 'SPA_URL_CHANGED') {
       handleSpaRouteTransition(request.newUrl || window.location.href);
       sendResponse({ success: true });
@@ -2782,9 +8823,15 @@
       return;
     }
     if (request.action === 'TOGGLE_SUBTITLES') {
-      currentSettings.visible = !currentSettings.visible;
-      saveSettings({ visible: currentSettings.visible });
-      sendResponse({ visible: currentSettings.visible });
+      if (state.isModalOpen) {
+        closeAuditModal();
+      } else {
+        if (state.isMinimized) {
+          setBarCollapsed(false);
+        }
+        openAuditModal();
+      }
+      sendResponse({ isModalOpen: state.isModalOpen });
       return;
     }
     if (request.action === 'COPY_ALL_DATA') {
@@ -2813,10 +8860,6 @@
     }
   });
 
-  // ---------------------------------------------------------------------------
-  // 8. UTILITIES & CSS
-  // ---------------------------------------------------------------------------
-
   function escapeHtml(str) {
     if (!str) return '';
     return String(str)
@@ -2828,671 +8871,74 @@
   }
 
   function getCssStyles() {
-    // Fetches full stylesheet or uses embedded rules
     return `
-      :host {
-        all: initial;
-        position: static;
-        z-index: 2147483647;
-        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-        -webkit-font-smoothing: antialiased;
-        -moz-osx-font-smoothing: grayscale;
-      }
-      *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-
-      .theme-cinema {
-        --bg-hud: rgba(10, 10, 14, 0.92);
-        --border-hud: rgba(250, 204, 21, 0.4);
-        --text-main: #f8fafc;
-        --text-muted: #94a3b8;
-        --accent: #facc15;
-        --accent-rgb: 250, 204, 21;
-        --chip-bg: rgba(255, 255, 255, 0.08);
-        --good: #10b981;
-        --warn: #f59e0b;
-        --danger: #ef4444;
-        --modal-bg: #0f172a;
-        --modal-card: #1e293b;
-        --modal-border: #334155;
-      }
-      .theme-matrix-dark {
-        --bg-hud: rgba(8, 14, 26, 0.94);
-        --border-hud: rgba(56, 189, 248, 0.35);
-        --text-main: #f0fdf4;
-        --text-muted: #64748b;
-        --accent: #38bdf8;
-        --accent-rgb: 56, 189, 248;
-        --chip-bg: rgba(56, 189, 248, 0.1);
-        --good: #22c55e;
-        --warn: #eab308;
-        --danger: #f43f5e;
-        --modal-bg: #0a0f1d;
-        --modal-card: #111a2e;
-        --modal-border: #1e293b;
-      }
-      .theme-oled {
-        --bg-hud: #000000;
-        --border-hud: #262626;
-        --text-main: #ffffff;
-        --text-muted: #737373;
-        --accent: #fbbf24;
-        --accent-rgb: 251, 191, 36;
-        --chip-bg: #171717;
-        --good: #4ade80;
-        --warn: #fde047;
-        --danger: #f87171;
-        --modal-bg: #0a0a0a;
-        --modal-card: #141414;
-        --modal-border: #262626;
-      }
-      .theme-frosted {
-        --bg-hud: rgba(255, 255, 255, 0.88);
-        --border-hud: rgba(0, 0, 0, 0.15);
-        --text-main: #0f172a;
-        --text-muted: #475569;
-        --accent: #2563eb;
-        --accent-rgb: 37, 99, 235;
-        --chip-bg: rgba(0, 0, 0, 0.06);
-        --good: #059669;
-        --warn: #d97706;
-        --danger: #dc2626;
-        --modal-bg: #f8fafc;
-        --modal-card: #ffffff;
-        --modal-border: #e2e8f0;
-      }
-
-      .font-small { --font-base: 11px; --font-badge: 10px; }
-      .font-medium { --font-base: 13px; --font-badge: 11px; }
-      .font-large { --font-base: 15px; --font-badge: 12px; }
-
-      .seo-subtitle-wrapper {
-        position: fixed;
-        z-index: 2147483647;
-        pointer-events: none;
-        transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
-        display: flex;
-        justify-content: center;
-        align-items: center;
-      }
-      .pos-bottom-center { bottom: 16px; left: 0; right: 0; margin: 0 auto; }
-      .pos-bottom-bar { bottom: 0; left: 0; right: 0; width: 100%; }
-      .pos-bottom-bar .seo-subtitle-bar { border-radius: 0; max-width: 100%; width: 100%; border-left:none; border-right:none; border-bottom:none; }
-      .pos-top-bar { top: 0; left: 0; right: 0; width: 100%; }
-      .pos-top-bar .seo-subtitle-bar { border-radius: 0; max-width: 100%; width: 100%; border-left:none; border-right:none; border-top:none; }
-      .pos-floating-pill { bottom: 24px; right: 24px; justify-content: flex-end; }
-
-      .seo-subtitle-bar {
-        pointer-events: auto;
-        background: var(--bg-hud);
-        backdrop-filter: blur(14px);
-        -webkit-backdrop-filter: blur(14px);
-        border: 1px solid var(--border-hud);
-        box-shadow: 0 10px 30px -5px rgba(0, 0, 0, 0.5), 0 0 15px rgba(var(--accent-rgb), 0.15);
-        border-radius: 30px;
-        padding: 6px 14px;
-        display: inline-flex;
-        flex-direction: column;
-        gap: 0;
-        font-size: var(--font-base);
-        color: var(--text-main);
-        max-width: 95vw;
-        user-select: none;
-        cursor: pointer;
-        box-sizing: border-box;
-        min-height: 38px;
-        transition: box-shadow 0.25s ease, border-color 0.25s ease, border-radius 0.25s ease;
-      }
-      .seo-subtitle-bar.is-unfolded {
-        border-radius: 18px;
-        padding: 6px 14px 8px;
-        box-shadow: 0 14px 35px -5px rgba(0, 0, 0, 0.6), 0 0 20px rgba(var(--accent-rgb), 0.25);
-        border-color: rgba(var(--accent-rgb), 0.5);
-      }
-
-      .hud-main-row {
-        display: inline-flex;
-        align-items: center;
-        gap: 8px;
-        width: 100%;
-        height: 26px;
-        box-sizing: border-box;
-      }
-
-      .hud-brand {
-        display: flex;
-        align-items: center;
-        gap: 5px;
-        color: var(--accent);
-        padding-right: 6px;
-        border-right: 1px solid rgba(255, 255, 255, 0.15);
-        flex-shrink: 0;
-      }
-
-      .hud-brand-text {
-        font-size: 10px;
-        font-weight: 700;
-        letter-spacing: 0.4px;
-        opacity: 0.9;
-        text-transform: uppercase;
-        white-space: nowrap;
-      }
-
-      .hud-radar-dot {
-        width: 8px;
-        height: 8px;
-        border-radius: 50%;
-        background: var(--good);
-        display: inline-block;
-        box-shadow: 0 0 8px var(--good);
-        animation: hudPulse 2s infinite ease-in-out;
-      }
-      @keyframes hudPulse {
-        0% { transform: scale(0.9); opacity: 0.8; }
-        50% { transform: scale(1.2); opacity: 1; box-shadow: 0 0 12px var(--good); }
-        100% { transform: scale(0.9); opacity: 0.8; }
-      }
-
-      .hud-chips-primary {
-        display: inline-flex;
-        align-items: center;
-        gap: 6px;
-        box-sizing: border-box;
-        height: 26px;
-      }
-
-      /* Secondary Row (Unfolded options) */
-      .hud-secondary-row {
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        flex-wrap: wrap;
-        gap: 6px;
-        width: 100%;
-        padding-top: 5px;
-        margin-top: 4px;
-        border-top: 1px solid rgba(255, 255, 255, 0.1);
-        box-sizing: border-box;
-        animation: hudUnfoldIn 0.2s cubic-bezier(0.16, 1, 0.3, 1);
-      }
-      @keyframes hudUnfoldIn {
-        from { opacity: 0; transform: translateY(-4px); }
-        to { opacity: 1; transform: translateY(0); }
-      }
-
-      .hud-chip {
-        display: inline-flex;
-        align-items: center;
-        gap: 4px;
-        background: var(--chip-bg);
-        height: 22px;
-        line-height: 22px;
-        padding: 0 8px;
-        border-radius: 11px;
-        border: 1px solid rgba(255, 255, 255, 0.08);
-        font-size: var(--font-badge);
-        font-weight: 500;
-        color: var(--text-main);
-        box-sizing: border-box;
-        white-space: nowrap;
-        flex-shrink: 0;
-        cursor: pointer;
-      }
-      .hud-chip:hover { border-color: rgba(var(--accent-rgb), 0.4); background: rgba(255, 255, 255, 0.12); }
-      .chip-label { color: var(--text-muted); font-size: 0.88em; text-transform: uppercase; letter-spacing: 0.4px; line-height: 1; }
-      .chip-val { font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1; display: inline-block; white-space: nowrap; }
-
-      /* Espaço reservado estável para impedir alteração de largura e altura */
-      .chip-val-ttfb { min-width: 44px; text-align: right; }
-      .chip-val-fcp { min-width: 32px; text-align: right; }
-      .chip-val-lcp { min-width: 32px; text-align: right; }
-      .chip-val-cls { min-width: 28px; text-align: right; }
-      .chip-val-inp { min-width: 42px; text-align: right; }
-      .chip-val-status { min-width: 52px; text-align: center; }
-      .chip-val-len { min-width: 28px; text-align: right; }
-      .chip-val-html { min-width: 46px; text-align: right; }
-      .chip-val-heavy { min-width: 14px; text-align: center; }
-      .chip-val-variants { min-width: 56px; text-align: center; }
-      .chip-val-canon { min-width: 38px; text-align: center; }
-      .chip-val-sitemap { min-width: 52px; text-align: center; }
-      .chip-val-robots { min-width: 44px; text-align: center; }
-      .chip-val-robots-txt { min-width: 44px; text-align: center; }
-      .chip-val-headings { min-width: 54px; text-align: center; }
-      .chip-val-schema { min-width: 42px; text-align: center; }
-
-      .chip-good { color: var(--good); }
-      .chip-warn { color: var(--warn); }
-      .chip-danger { color: var(--danger); }
-
-      .hud-actions {
-        display: inline-flex;
-        align-items: center;
-        gap: 4px;
-        margin-left: 4px;
-        padding-left: 6px;
-        border-left: 1px solid rgba(255, 255, 255, 0.15);
-      }
-      .hud-btn {
-        background: transparent;
-        border: none;
-        cursor: pointer;
-        color: var(--text-muted);
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        padding: 4px 6px;
-        border-radius: 8px;
-        font-size: 11px;
-        font-weight: 600;
-        gap: 3px;
-        transition: all 0.15s ease;
-      }
-      .hud-btn:hover { color: var(--text-main); background: rgba(255, 255, 255, 0.1); }
-      
-      /* Botão Cafezinho Afiliado (Monocromático exceto 15h-17h colorido) */
-      .hud-btn-coffee {
-        position: relative;
-        text-decoration: none;
-        font-size: 13px;
-        line-height: 1;
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        padding: 3px 5px;
-        border-radius: 6px;
-        border: 1px solid transparent;
-        cursor: pointer;
-        transition: transform 0.2s ease, filter 0.3s ease, background 0.3s ease, border-color 0.3s ease;
-      }
-      .hud-btn-coffee.is-coffee-mono {
-        filter: grayscale(100%) opacity(0.65);
-      }
-      .hud-btn-coffee.is-coffee-mono:hover {
-        filter: grayscale(60%) opacity(0.95);
-        background: rgba(255, 255, 255, 0.08);
-        transform: scale(1.12);
-      }
-      .hud-btn-coffee.is-coffee-time {
-        filter: none;
-        background: rgba(245, 158, 11, 0.18);
-        border-color: rgba(245, 158, 11, 0.45);
-        animation: coffeeGlow 2.5s infinite alternate ease-in-out;
-      }
-      .hud-btn-coffee.is-coffee-time:hover {
-        transform: scale(1.18) rotate(6deg);
-        background: rgba(245, 158, 11, 0.3);
-        box-shadow: 0 0 10px rgba(245, 158, 11, 0.5);
-      }
-      @keyframes coffeeGlow {
-        0% { box-shadow: 0 0 4px rgba(245, 158, 11, 0.25); border-color: rgba(245, 158, 11, 0.35); }
-        100% { box-shadow: 0 0 12px rgba(245, 158, 11, 0.65); border-color: rgba(245, 158, 11, 0.8); }
-      }
-      .hud-btn-coffee:hover::after {
-        content: "Que tal um cafezinho? Link afiliado";
-        position: absolute;
-        bottom: calc(100% + 7px);
-        right: 0;
-        white-space: nowrap;
-        background: #0f172a;
-        color: #f8fafc;
-        font-size: 11px;
-        font-weight: 600;
-        padding: 5px 9px;
-        border-radius: 6px;
-        border: 1px solid rgba(245, 158, 11, 0.4);
-        box-shadow: 0 4px 14px rgba(0,0,0,0.45);
-        pointer-events: none;
-        z-index: 2147483647;
-      }
-
-      .hud-btn-copy {
-        background: rgba(var(--accent-rgb), 0.15);
-        color: var(--accent);
-        border: 1px solid rgba(var(--accent-rgb), 0.3);
-        padding: 3px 6px;
-        font-size: 12px;
-        line-height: 1;
-      }
-      .hud-btn-copy:hover { background: rgba(var(--accent-rgb), 0.25); color: #ffffff; transform: scale(1.08); }
-
-      /* Botão da Seta (Unfold) */
-      .hud-btn-unfold {
-        color: var(--accent);
-        font-size: 13px;
-        padding: 2px 6px;
-        border-radius: 6px;
-        line-height: 1;
-        border: 1px solid transparent;
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-      }
-      .hud-btn-unfold:hover {
-        background: rgba(var(--accent-rgb), 0.2);
-        border-color: rgba(var(--accent-rgb), 0.35);
-        color: #fff;
-        transform: scale(1.1);
-      }
-      .hud-btn-unfold.active {
-        background: rgba(var(--accent-rgb), 0.22);
-        border-color: rgba(var(--accent-rgb), 0.4);
-        color: #fff;
-      }
-      .hud-unfold-arrow {
-        display: inline-block;
-        font-weight: 800;
-        transition: transform 0.2s ease;
-      }
-
-      .seo-minimized-pill {
-        position: fixed;
-        bottom: 20px;
-        right: 20px;
-        z-index: 2147483647;
-        background: var(--bg-hud);
-        backdrop-filter: blur(12px);
-        border: 1px solid var(--border-hud);
-        border-radius: 20px;
-        padding: 6px 12px;
-        color: var(--accent);
-        cursor: pointer;
-        box-shadow: 0 4px 15px rgba(0,0,0,0.4);
-        font-size: 11px;
-        font-weight: 700;
-        display: flex;
-        align-items: center;
-        gap: 6px;
-      }
-
-      .seo-toast {
-        position: fixed;
-        bottom: 60px;
-        left: 50%;
-        transform: translateX(-50%) translateY(20px);
-        background: #0f172a;
-        border: 1px solid #10b981;
-        color: #f8fafc;
-        padding: 8px 18px;
-        border-radius: 30px;
-        font-size: 13px;
-        font-weight: 600;
-        box-shadow: 0 10px 25px rgba(0,0,0,0.6);
-        z-index: 2147483647;
-        opacity: 0;
-        pointer-events: none;
-        transition: all 0.25s ease;
-        display: flex;
-        align-items: center;
-        gap: 8px;
-      }
-      .seo-toast.show { transform: translateX(-50%) translateY(0); opacity: 1; }
-
-      .seo-modal-overlay {
-        position: fixed;
-        inset: 0;
-        background: rgba(0, 0, 0, 0.7);
-        backdrop-filter: blur(8px);
-        z-index: 2147483647;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        padding: 20px;
-        opacity: 0;
-        pointer-events: none;
-        transition: opacity 0.2s ease;
-      }
-      .seo-modal-overlay.open { opacity: 1; pointer-events: auto; }
-
-      .seo-modal {
-        background: var(--modal-bg);
-        border: 1px solid var(--modal-border);
-        box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.7);
-        border-radius: 16px;
-        width: 100%;
-        max-width: 980px;
-        max-height: 88vh;
-        display: flex;
-        flex-direction: column;
-        overflow: hidden;
-        color: var(--text-main);
-        animation: modalPop 0.25s cubic-bezier(0.16, 1, 0.3, 1);
-      }
-      @keyframes modalPop {
-        0% { transform: scale(0.96) translateY(10px); opacity: 0; }
-        100% { transform: scale(1) translateY(0); opacity: 1; }
-      }
-
-      .modal-header {
-        padding: 16px 20px;
-        background: rgba(255, 255, 255, 0.02);
-        border-bottom: 1px solid var(--modal-border);
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-      }
-      .modal-title-wrap { display: flex; align-items: center; gap: 10px; }
-      .modal-title { font-size: 17px; font-weight: 700; color: var(--text-main); display: flex; align-items: center; gap: 8px; }
-      .modal-subtitle { font-size: 12px; color: var(--text-muted); max-width: 500px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      .modal-close-btn {
-        background: rgba(255, 255, 255, 0.06);
-        border: 1px solid rgba(255, 255, 255, 0.1);
-        color: var(--text-muted);
-        font-size: 16px;
-        width: 32px;
-        height: 32px;
-        border-radius: 50%;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        cursor: pointer;
-      }
-      .modal-close-btn:hover { background: rgba(255, 255, 255, 0.15); color: #fff; }
-
-      .modal-action-bar {
-        padding: 10px 20px;
-        background: rgba(0, 0, 0, 0.2);
-        border-bottom: 1px solid var(--modal-border);
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        flex-wrap: wrap;
-        gap: 8px;
-      }
-      .action-buttons-group { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-      .action-btn {
-        background: var(--modal-card);
-        border: 1px solid var(--modal-border);
-        color: var(--text-main);
-        padding: 6px 12px;
-        border-radius: 8px;
-        font-size: 12px;
-        font-weight: 600;
-        display: inline-flex;
-        align-items: center;
-        gap: 6px;
-        cursor: pointer;
-      }
-      .action-btn:hover { border-color: var(--accent); background: rgba(255, 255, 255, 0.08); }
-      .action-btn-primary { background: var(--accent); color: #0f172a; border-color: var(--accent); }
-      .action-btn-primary:hover { filter: brightness(1.1); color: #000; }
-
-      .modal-tabs {
-        display: flex;
-        border-bottom: 1px solid var(--modal-border);
-        background: rgba(0, 0, 0, 0.1);
-        overflow-x: auto;
-        scrollbar-width: none;
-      }
-      .modal-tab {
-        padding: 10px 16px;
-        border: none;
-        background: transparent;
-        color: var(--text-muted);
-        font-size: 13px;
-        font-weight: 600;
-        cursor: pointer;
-        border-bottom: 2px solid transparent;
-        white-space: nowrap;
-      }
-      .modal-tab:hover { color: var(--text-main); }
-      .modal-tab.active { color: var(--accent); border-bottom-color: var(--accent); background: rgba(255, 255, 255, 0.02); }
-
-      .modal-body { padding: 20px; overflow-y: auto; flex: 1; }
-      .tab-pane { display: none; }
-      .tab-pane.active { display: block; }
-
-      .audit-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; margin-bottom: 16px; }
-      .audit-card { background: var(--modal-card); border: 1px solid var(--modal-border); border-radius: 10px; padding: 14px; }
-      .audit-card-title { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; color: var(--text-muted); margin-bottom: 8px; display: flex; align-items: center; justify-content: space-between; }
-      .audit-card-value { font-size: 14px; color: var(--text-main); word-break: break-word; line-height: 1.4; }
-      .audit-counter { font-size: 11px; padding: 2px 6px; border-radius: 10px; font-weight: 700; }
-      .counter-good { background: rgba(16, 185, 129, 0.2); color: var(--good); }
-      .counter-warn { background: rgba(245, 158, 11, 0.2); color: var(--warn); }
-      .counter-danger { background: rgba(239, 68, 68, 0.2); color: var(--danger); }
-
-      .audit-table { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 6px; }
-      .audit-table th { text-align: left; padding: 8px 10px; background: rgba(0, 0, 0, 0.25); color: var(--text-muted); font-weight: 600; border-bottom: 1px solid var(--modal-border); }
-      .audit-table td { padding: 8px 10px; border-bottom: 1px solid rgba(255, 255, 255, 0.05); color: var(--text-main); vertical-align: middle; }
-      .audit-table tr:hover td { background: rgba(255, 255, 255, 0.02); }
-      .url-truncate { max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; vertical-align: middle; }
-
-      .badge-status { display: inline-block; padding: 2px 7px; border-radius: 6px; font-size: 11px; font-weight: 700; }
-      .badge-200 { background: rgba(16, 185, 129, 0.2); color: var(--good); border: 1px solid rgba(16, 185, 129, 0.4); }
-      .badge-300 { background: rgba(245, 158, 11, 0.2); color: var(--warn); border: 1px solid rgba(245, 158, 11, 0.4); }
-      .badge-400, .badge-500 { background: rgba(239, 68, 68, 0.2); color: var(--danger); border: 1px solid rgba(239, 68, 68, 0.4); }
-
-      .vitals-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
-      .vital-card { background: var(--modal-card); border: 1px solid var(--modal-border); border-radius: 10px; padding: 12px; text-align: center; }
-      .vital-metric { font-size: 20px; font-weight: 800; margin: 6px 0; }
-      .vital-name { font-size: 12px; font-weight: 700; color: var(--text-muted); }
-      .vital-desc { font-size: 10px; color: var(--text-muted); }
-
-      .settings-section-title { font-size: 13px; font-weight: 700; margin: 14px 0 8px; color: var(--accent); }
-      .settings-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; margin-bottom: 14px; }
-      .settings-label { display: flex; align-items: center; gap: 8px; font-size: 12px; cursor: pointer; background: var(--modal-card); padding: 8px 12px; border-radius: 8px; border: 1px solid var(--modal-border); }
-      .settings-label:hover { border-color: var(--accent); }
-      .settings-label input[type="checkbox"], .settings-label input[type="radio"] { accent-color: var(--accent); width: 15px; height: 15px; cursor: pointer; }
-      .settings-select { background: var(--modal-card); color: var(--text-main); border: 1px solid var(--modal-border); padding: 6px 10px; border-radius: 8px; font-size: 12px; outline: none; cursor: pointer; }
-
-      /* Google Alerts & Apps Bar inline CSS */
-      .hud-alerts-slot { display: inline-flex; align-items: center; gap: 4px; }
-      .hud-alerts-slot:empty { display: none; }
-      .hud-apps-checkbox-label { display: inline-flex; align-items: center; gap: 4px; background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 10px; padding: 2px 7px; font-size: 10px; font-weight: 700; letter-spacing: 0.3px; color: var(--text-muted); cursor: pointer; transition: all 0.15s ease; user-select: none; }
-      .hud-apps-checkbox-label:hover { background: rgba(255, 255, 255, 0.12); color: var(--text-main); border-color: rgba(var(--accent-rgb), 0.4); }
-      .hud-apps-checkbox-label.is-active, .hud-apps-checkbox-label:has(input:checked) { background: rgba(var(--accent-rgb), 0.15); border-color: rgba(var(--accent-rgb), 0.45); color: var(--accent); }
-      .hud-apps-checkbox-label input[type="checkbox"] { accent-color: var(--accent); cursor: pointer; width: 12px; height: 12px; margin: 0; }
-      .apps-label-text { line-height: 1; white-space: nowrap; }
-
-      .google-alerts-group { margin-right: 4px; }
-      .hud-alert-btn { background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.15); border-radius: 12px; padding: 2px 6px; display: inline-flex; align-items: center; justify-content: center; gap: 0; cursor: pointer; color: #fff; transition: all 0.2s ease; }
-      .hud-alert-btn:hover { transform: scale(1.1); }
-      .alert-bomb { border-color: rgba(239, 68, 68, 0.5); background: rgba(239, 68, 68, 0.15); }
-      .alert-gold { border-color: rgba(250, 204, 21, 0.5); background: rgba(250, 204, 21, 0.15); }
-      .alert-badge-text { font-size: 10px; letter-spacing: 0.3px; }
-      .pulse-danger { display: inline-block; animation: bombPulse 1.5s infinite ease-in-out; }
-      @keyframes bombPulse { 0% { transform: scale(1); filter: drop-shadow(0 0 2px #ef4444); } 50% { transform: scale(1.15); filter: drop-shadow(0 0 8px #ef4444); } 100% { transform: scale(1); filter: drop-shadow(0 0 2px #ef4444); } }
-      .sparkle-shine { display: inline-block; animation: goldShine 2s infinite ease-in-out; }
-      @keyframes goldShine { 0% { filter: brightness(1) drop-shadow(0 0 1px #facc15); } 50% { filter: brightness(1.3) drop-shadow(0 0 8px #facc15); } 100% { filter: brightness(1) drop-shadow(0 0 1px #facc15); } }
-
-      .seo-apps-bar { margin-bottom: 6px; background: var(--bg-hud); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border: 1px solid var(--border-hud); border-radius: 20px; padding: 4px 10px; display: inline-flex; align-items: center; gap: 6px; font-size: 11px; box-shadow: 0 4px 15px rgba(0, 0, 0, 0.4); pointer-events: auto; }
-      .apps-bar-label { font-size: 9px; font-weight: 800; letter-spacing: 0.5px; color: var(--accent); padding-right: 4px; border-right: 1px solid rgba(255, 255, 255, 0.15); }
-      .app-btn { background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 8px; padding: 3px 7px; color: var(--text-main); text-decoration: none; font-size: 11px; font-weight: 600; display: inline-flex; align-items: center; gap: 4px; cursor: pointer; transition: all 0.15s ease; }
-      .app-btn:hover { background: rgba(255, 255, 255, 0.12); border-color: var(--accent); }
-      .app-btn-active { background: rgba(16, 185, 129, 0.15); border-color: rgba(16, 185, 129, 0.4); color: #34d399; }
-      .app-btn-frog { background: rgba(34, 197, 94, 0.1); border-color: rgba(34, 197, 94, 0.3); }
-      .app-btn-group { display: inline-flex; align-items: center; }
-      .app-btn-group .app-btn:first-child { border-top-right-radius: 0; border-bottom-right-radius: 0; border-right: none; }
-      .app-btn-gear { padding: 3px 6px; font-size: 10px; border-top-left-radius: 0; border-bottom-left-radius: 0; opacity: 0.8; cursor: pointer; }
-      .app-btn-gear:hover { opacity: 1; }
-      .app-dropdown-wrap { position: relative; display: inline-block; }
-      .app-dropdown-menu { position: absolute; bottom: 110%; left: 0; background: #0f172a; border: 1px solid #334155; border-radius: 8px; box-shadow: 0 10px 25px rgba(0,0,0,0.7); min-width: 220px; padding: 6px; display: none; z-index: 2147483647; }
-      .app-dropdown-menu.show { display: block; }
-      .dropdown-header { font-size: 10px; font-weight: 700; text-transform: uppercase; color: #64748b; padding: 4px 8px; }
-      .dropdown-item { display: block; width: 100%; text-align: left; background: transparent; border: none; padding: 6px 8px; color: #f1f5f9; font-size: 11px; border-radius: 4px; cursor: pointer; text-decoration: none; }
-      .dropdown-item:hover { background: #1e293b; color: #facc15; }
-      .dropdown-divider { height: 1px; background: #1e293b; margin: 4px 0; }
-
-      .headings-tree-list { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
-      .heading-tree-item { display: flex; align-items: center; gap: 8px; background: var(--modal-card); border: 1px solid var(--modal-border); padding: 6px 12px; border-radius: 8px; font-size: 12px; }
-      .heading-has-issue { border-color: rgba(239, 68, 68, 0.4); background: rgba(239, 68, 68, 0.05); }
-      .heading-tag-pill { font-weight: 800; font-size: 11px; padding: 2px 6px; border: 1px solid; border-radius: 4px; }
-      .heading-text-content { flex: 1; color: var(--text-main); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-      .heading-empty { color: var(--danger); font-style: italic; }
-      .heading-char-count { font-size: 10px; color: var(--text-muted); }
-      .heading-issue-badge { font-size: 10px; font-weight: 700; color: #f87171; background: rgba(239, 68, 68, 0.15); padding: 2px 6px; border-radius: 4px; }
-
-      /* Tabela de Interações INP e Exportação */
-      .inp-table-wrap {
-        max-height: 280px;
-        overflow-y: auto;
-        overflow-x: auto;
-        border: 1px solid var(--modal-border);
-        border-radius: 8px;
-        background: rgba(0, 0, 0, 0.2);
-      }
-      .inp-table {
-        width: 100%;
-        border-collapse: collapse;
-        font-size: 11px;
-        text-align: left;
-      }
-      .inp-table th {
-        background: var(--modal-card);
-        color: var(--text-muted);
-        padding: 6px 8px;
-        font-weight: 700;
-        border-bottom: 1px solid var(--modal-border);
-        position: sticky;
-        top: 0;
-        z-index: 2;
-        white-space: nowrap;
-      }
-      .inp-table td {
-        padding: 6px 8px;
-        border-bottom: 1px solid rgba(255, 255, 255, 0.05);
-        white-space: nowrap;
-        font-variant-numeric: tabular-nums;
-      }
-      .inp-table tr:hover td {
-        background: rgba(255, 255, 255, 0.04);
-      }
-      .inp-code-pill {
-        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-        font-size: 10px;
-        background: rgba(255, 255, 255, 0.08);
-        padding: 2px 5px;
-        border-radius: 4px;
-        color: #38bdf8;
-      }
-    `;
+:host{all:initial;position:static;z-index:2147483647;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}:host,:root{--font-ui:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;--font-mono:ui-monospace,"Cascadia Mono","SF Mono",Consolas,"Liberation Mono",monospace;--fs-bar:14px;--fs-small:14px;--fs-body:16px;--fs-h2:18px;--fs-h1:20px;--lh-body:1.5;--lh-title:1.25;--lh-bar:1.25;--fw-regular:400;--fw-strong:600;--sp-1:4px;--sp-2:8px;--sp-3:12px;--sp-4:16px;--sp-5:24px;--sp-6:32px;--radius:6px;--target-primary:44px;--target-secondary:32px;--focus-ring:2px;--font-base:var(--fs-bar);--font-badge:var(--fs-small);font-family:var(--font-ui)}:host,:host([data-theme="dark"]),:root[data-theme="dark"],[data-theme="dark"]{--bg:#0f1724;--surface:#182233;--chip:rgba(255,255,255,0.08);--text:#e8edf4;--text-2:#aab6c7;--neutral:#c3ccd8;--ok:#6ee7b7;--warn:#fcd34d;--err:#fca5a5;--info:#93c5fd;--border:#3a4a63;--focus:#93c5fd;--bg-hud:rgba(15,23,36,0.78);--border-hud:#3a4a63;--text-main:#e8edf4;--text-muted:#aab6c7;--accent:#93c5fd;--accent-rgb:147,197,253;--chip-bg:#1f2a3d;--good:#6ee7b7;--danger:#fca5a5;--modal-bg:#0f1724;--modal-card:#182233;--modal-border:#3a4a63;--accent-contrast:#0f172a}:host([data-theme="light"]),:root[data-theme="light"],[data-theme="light"]{--bg:#f3f5f8;--surface:#ffffff;--chip:rgba(0,0,0,0.05);--text:#111827;--text-2:#4b5563;--neutral:#374151;--ok:#064e3b;--warn:#713f12;--err:#991b1b;--info:#1e40af;--border:#8a94a3;--focus:#1e40af;--bg-hud:rgba(255,255,255,0.72);--border-hud:#8a94a3;--text-main:#111827;--text-muted:#4b5563;--accent:#1e40af;--accent-rgb:30,64,175;--chip-bg:#eef1f5;--good:#064e3b;--danger:#991b1b;--modal-bg:#f3f5f8;--modal-card:#ffffff;--modal-border:#8a94a3;--accent-contrast:#ffffff}:focus-visible{outline:var(--focus-ring) solid var(--focus) !important;outline-offset:2px !important}.seo-subtitle-wrapper{position:fixed;z-index:2147483647;pointer-events:none;transition:all 0.25s cubic-bezier(0.16,1,0.3,1);display:flex;justify-content:center;align-items:center}.pos-bottom-center{bottom:16px;left:0;right:0;margin:0 auto}.pos-bottom-bar{bottom:0;left:0;right:0;width:100%}.pos-bottom-bar .hud-chip,.hud-btn,.hud-brand,.app-btn,.hud-chip-vitals{flex-shrink:0;white-space:nowrap}.hud-chip:hover{border-color:var(--focus);background:var(--surface)}.chip-label{color:var(--text-muted);font-size:var(--fs-bar);text-transform:uppercase;letter-spacing:0.4px;line-height:1}.chip-val{font-weight:600;font-variant-numeric:tabular-nums;line-height:1;display:inline-block;white-space:nowrap}.chip-good{color:var(--good)}.chip-warn{color:var(--warn)}.chip-danger{color:var(--danger)}.hud-btn{background:var(--chip);border:1px solid var(--border);border-radius:var(--radius);color:var(--text);display:inline-flex;align-items:center;justify-content:center;padding:var(--sp-1) var(--sp-2);font-size:var(--fs-bar);font-weight:var(--fw-regular);min-height:var(--target-secondary);min-width:var(--target-secondary);gap:var(--sp-1);cursor:pointer;box-sizing:border-box;backdrop-filter:none;-webkit-backdrop-filter:none;transition:all 0.15s ease}.hud-btn:hover{color:var(--text-main);background:rgba(25,25,35,0.9);border-color:rgba(var(--accent-rgb),0.45);transform:translateY(-1px)}.hud-btn-copy{background:rgba(var(--accent-rgb),0.15);color:var(--accent);border:1px solid rgba(var(--accent-rgb),0.3);padding:3px 6px;font-size:var(--fs-bar);line-height:1}.hud-btn-copy:hover{background:rgba(var(--accent-rgb),0.25);color:#ffffff;transform:scale(1.08)}.hud-btn-unfold{color:var(--accent);font-size:var(--fs-bar);padding:2px 6px;border-radius:6px;line-height:1;border:1px solid transparent;display:inline-flex;align-items:center;justify-content:center}.hud-btn-unfold:hover{background:rgba(var(--accent-rgb),0.2);border-color:rgba(var(--accent-rgb),0.35);color:#fff;transform:scale(1.1)}.hud-btn-unfold.active{background:rgba(var(--accent-rgb),0.22);border-color:rgba(var(--accent-rgb),0.4);color:#fff}.hud-unfold-arrow{display:inline-block;font-weight:800;transition:transform 0.2s ease}.seo-minimized-pill{position:fixed;bottom:20px;right:20px;z-index:2147483647;pointer-events:auto !important;background:var(--bg-hud);backdrop-filter:blur(12px);border:1px solid var(--border-hud);border-radius:20px;padding:6px 12px;color:var(--accent);cursor:pointer !important;box-shadow:0 4px 15px rgba(0,0,0,0.4);font-size:var(--fs-bar);font-weight:700;display:flex;align-items:center;gap:6px;transition:transform 0.2s ease}.seo-minimized-pill:hover{transform:scale(1.05)}.seo-toast{position:fixed;bottom:60px;left:50%;transform:translateX(-50%) translateY(20px);background:#0f172a;border:1px solid #10b981;color:#f8fafc;padding:8px 18px;border-radius:30px;font-size:var(--fs-bar);font-weight:600;box-shadow:0 10px 25px rgba(0,0,0,0.6);z-index:2147483647;opacity:0;pointer-events:none;transition:all 0.25s ease;display:flex;align-items:center;gap:8px}.seo-toast.show{transform:translateX(-50%) translateY(0);opacity:1}.seo-modal-overlay{position:fixed;inset:0;background:rgba(0,0,0,0.7);backdrop-filter:blur(8px);z-index:2147483647;display:flex;align-items:center;justify-content:center;padding:20px;opacity:0;pointer-events:none;transition:opacity 0.2s ease}.seo-modal-overlay.open{opacity:1;pointer-events:auto}.seo-modal{background:var(--modal-bg);border:1px solid var(--modal-border);box-shadow:0 25px 50px -12px rgba(0,0,0,0.7);border-radius:16px;width:100%;max-width:960px;max-height:88vh;display:flex;flex-direction:column;overflow:hidden;color:var(--text-main);animation:modalPop 0.25s cubic-bezier(0.16,1,0.3,1)}@keyframes modalPop{0%{transform:scale(0.96) translateY(10px);opacity:0}100%{transform:scale(1) translateY(0);opacity:1}}.modal-header{flex-shrink:0;padding:16px 20px;background:rgba(255,255,255,0.02);border-bottom:1px solid var(--modal-border);display:flex;align-items:center;justify-content:space-between}.modal-title-wrap{display:flex;align-items:center;gap:10px}.modal-title{font-size:17px;font-weight:700;color:var(--text-main);display:flex;align-items:center;gap:8px}.modal-subtitle{font-size:var(--fs-bar);color:var(--text-muted);max-width:500px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.modal-close-btn{background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.1);color:var(--text-muted);font-size:16px;width:32px;height:32px;border-radius:50%;display:flex;align-items:center;justify-content:center;cursor:pointer;transition:all 0.15s ease}.modal-close-btn:hover{background:rgba(255,255,255,0.15);color:#fff}.modal-action-bar{flex-shrink:0;padding:10px 20px;background:rgba(0,0,0,0.2);border-bottom:1px solid var(--modal-border);display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px}.action-buttons-group{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.action-btn{background:var(--modal-card);border:1px solid var(--modal-border);color:var(--text-main);padding:6px 12px;border-radius:8px;font-size:var(--fs-bar);font-weight:600;display:inline-flex;align-items:center;gap:6px;cursor:pointer;transition:all 0.15s ease}.action-btn:hover{border-color:var(--accent);background:rgba(255,255,255,0.08)}.action-btn-primary{background:var(--accent);color:var(--accent-contrast) !important;border-color:var(--accent);font-weight:700;box-shadow:0 2px 8px rgba(var(--accent-rgb),0.25);transition:all 0.18s ease}.action-btn-primary:hover{filter:brightness(1.1);color:var(--accent-contrast) !important;transform:translateY(-1px);box-shadow:0 4px 12px rgba(var(--accent-rgb),0.35)}.csv-delim-bar-widget{display:inline-flex;align-items:center;gap:5px;background:rgba(255,255,255,0.04);border:1px solid var(--modal-border);padding:3px 8px;border-radius:8px;font-size:var(--fs-bar)}.delim-tag{color:var(--text-muted);font-weight:600;font-size:var(--fs-bar);user-select:none}.delim-pills-group{display:inline-flex;background:rgba(0,0,0,0.35);border-radius:6px;padding:2px;gap:2px}.delim-pill{background:transparent;border:none;color:var(--text-muted);font-size:var(--fs-bar);font-weight:700;padding:2px 8px;border-radius:4px;cursor:pointer;transition:all 0.15s ease;line-height:1.2}.delim-pill:hover{color:var(--text-main);background:rgba(255,255,255,0.08)}.delim-pill.is-active{background:var(--accent);color:#0f172a;box-shadow:0 1px 4px rgba(var(--accent-rgb),0.3)}.modal-body{padding:24px 24px 32px 24px;overflow-y:auto;flex:1}.tab-pane{display:none;padding-top:2px}.tab-pane.active{display:block}.audit-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px;margin-top:4px;margin-bottom:20px}.audit-card{background:var(--modal-card);border:1px solid var(--modal-border);border-radius:10px;padding:14px}.audit-card-title{font-size:var(--fs-bar);font-weight:700;text-transform:uppercase;letter-spacing:0.5px;color:var(--text-muted);margin-bottom:8px;display:flex;align-items:center;justify-content:space-between}.audit-card-value{font-size:14px;color:var(--text-main);word-break:break-word;line-height:1.4}.audit-counter{font-size:var(--fs-bar);padding:2px 6px;border-radius:10px;font-weight:700}.counter-good{background:rgba(16,185,129,0.2);color:var(--good)}.counter-warn{background:rgba(245,158,11,0.2);color:var(--warn)}.counter-danger{background:rgba(239,68,68,0.2);color:var(--danger)}.audit-table{width:100%;border-collapse:collapse;font-size:var(--fs-bar);margin-top:6px}.audit-table th{text-align:left;padding:8px 10px;background:rgba(0,0,0,0.25);color:var(--text-muted);font-weight:600;border-bottom:1px solid var(--modal-border)}.audit-table td{padding:8px 10px;border-bottom:1px solid rgba(255,255,255,0.05);color:var(--text-main);vertical-align:middle}.audit-table tr:hover td{background:rgba(255,255,255,0.02)}.url-truncate{max-width:320px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:inline-block;vertical-align:middle}.badge-status{display:inline-block;padding:2px 7px;border-radius:6px;font-size:var(--fs-bar);font-weight:700}.badge-200{background:rgba(16,185,129,0.2);color:var(--good);border:1px solid rgba(16,185,129,0.4)}.badge-300{background:rgba(245,158,11,0.2);color:var(--warn);border:1px solid rgba(245,158,11,0.4)}.badge-400,.badge-500{background:rgba(239,68,68,0.2);color:var(--danger);border:1px solid rgba(239,68,68,0.4)}.vitals-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px}.vital-card{background:var(--modal-card);border:1px solid var(--modal-border);border-radius:10px;padding:12px;text-align:center}.vital-metric{font-size:20px;font-weight:800;margin:6px 0}.vital-name{font-size:var(--fs-bar);font-weight:700;color:var(--text-muted)}.vital-desc{font-size:var(--fs-bar);color:var(--text-muted)}.settings-section-title{font-size:var(--fs-bar);font-weight:700;margin:14px 0 8px;color:var(--accent)}.settings-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px;margin-bottom:14px}.settings-label{display:flex;align-items:center;gap:8px;font-size:var(--fs-bar);cursor:pointer;background:var(--modal-card);padding:8px 12px;border-radius:8px;border:1px solid var(--modal-border);transition:all 0.15s ease}.settings-label:hover{border-color:var(--accent)}.settings-label input[type="checkbox"]{accent-color:var(--accent);width:15px;height:15px;cursor:pointer}.settings-select{background:var(--modal-card);color:var(--text-main);border:1px solid var(--modal-border);padding:6px 10px;border-radius:8px;font-size:var(--fs-bar);outline:none;cursor:pointer}.hud-alerts-slot{display:inline-flex;align-items:center;gap:4px}.hud-alerts-slot:empty{display:none}.hud-apps-checkbox-label{display:inline-flex;align-items:center;gap:4px;background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.12);border-radius:10px;padding:2px 7px;font-size:var(--fs-bar);font-weight:700;letter-spacing:0.3px;color:var(--text-muted);cursor:pointer;transition:all 0.15s ease;user-select:none}.hud-apps-checkbox-label:hover{background:rgba(255,255,255,0.12);color:var(--text-main);border-color:rgba(var(--accent-rgb),0.4)}.hud-apps-checkbox-label.is-active,.hud-apps-checkbox-label:has(input:checked){background:rgba(var(--accent-rgb),0.15);border-color:rgba(var(--accent-rgb),0.45);color:var(--accent)}.hud-apps-checkbox-label input[type="checkbox"]{accent-color:var(--accent);cursor:pointer;width:12px;height:12px;margin:0}.apps-label-text{line-height:1;white-space:nowrap}.google-alerts-group{margin-right:4px}.hud-alert-btn{background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.15);border-radius:12px;padding:2px 6px;display:inline-flex;align-items:center;justify-content:center;gap:0;cursor:pointer;color:#fff;transition:all 0.2s ease}.hud-alert-btn:hover{transform:scale(1.1)}.alert-bomb{border-color:rgba(239,68,68,0.5);background:rgba(239,68,68,0.15)}.alert-bomb:hover{background:rgba(239,68,68,0.3);box-shadow:0 0 10px rgba(239,68,68,0.4)}.alert-gold{border-color:rgba(250,204,21,0.5);background:rgba(250,204,21,0.15)}.alert-gold:hover{background:rgba(250,204,21,0.3);box-shadow:0 0 12px rgba(250,204,21,0.4)}.alert-badge-text{font-size:var(--fs-bar);letter-spacing:0.3px}.pulse-danger{display:inline-block;animation:bombPulse 1.5s infinite ease-in-out}@keyframes bombPulse{0%{transform:scale(1);filter:drop-shadow(0 0 2px #ef4444)}50%{transform:scale(1.15);filter:drop-shadow(0 0 8px #ef4444)}100%{transform:scale(1);filter:drop-shadow(0 0 2px #ef4444)}}.sparkle-shine{display:inline-block;animation:goldShine 2s infinite ease-in-out}@keyframes goldShine{0%{filter:brightness(1) drop-shadow(0 0 1px #facc15)}50%{filter:brightness(1.3) drop-shadow(0 0 8px #facc15)}100%{filter:brightness(1) drop-shadow(0 0 1px #facc15)}}.seo-alert-card{position:fixed;bottom:60px;left:50%;transform:translateX(-50%);background:#0f172a;border:1px solid #334155;box-shadow:0 20px 40px rgba(0,0,0,0.8);border-radius:12px;padding:14px;width:90vw;max-width:440px;z-index:2147483647;color:#f8fafc;animation:modalPop 0.2s ease}.seo-alert-card .card-header{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #1e293b;padding-bottom:8px;margin-bottom:10px}.card-close-x{background:transparent;border:none;color:#94a3b8;font-size:14px;cursor:pointer}.card-btn-dismiss{background:#1e293b;border:1px solid #334155;color:#94a3b8;padding:5px 10px;border-radius:6px;font-size:var(--fs-bar);cursor:pointer}.card-btn-dismiss:hover{background:#334155;color:#fff}.card-btn-action{background:#facc15;color:#0f172a;padding:5px 12px;border-radius:6px;font-size:var(--fs-bar);font-weight:700;text-decoration:none;display:inline-flex;align-items:center}.card-btn-action:hover{background:#fde047}.seo-apps-bar{margin-bottom:var(--sp-1) !important;background:var(--bg-hud) !important;backdrop-filter:blur(14px) !important;-webkit-backdrop-filter:blur(14px) !important;border:1px solid var(--border) !important;border-radius:var(--radius) !important;padding:var(--sp-1) var(--sp-2) !important;display:inline-flex !important;align-items:center !important;gap:var(--sp-1) !important;font-size:var(--fs-bar) !important;font-family:var(--font-ui) !important;box-shadow:0 4px 12px rgba(0,0,0,0.25) !important;pointer-events:auto !important;opacity:0.55 !important;transition:opacity 0.25s ease,background 0.25s ease,border-color 0.25s ease,box-shadow 0.25s ease !important}.seo-apps-bar:hover,.seo-apps-bar:focus-within,.seo-subtitle-wrapper:hover .seo-apps-bar{opacity:1 !important;background:var(--surface) !important;border:1px solid var(--border) !important;box-shadow:0 6px 16px rgba(0,0,0,0.35) !important}.apps-bar-label{font-size:var(--fs-bar);font-weight:var(--fw-strong);color:var(--text-2);padding:var(--sp-1) var(--sp-2);border-radius:var(--radius);background:var(--chip);border:1px solid var(--border)}.app-btn{background:var(--chip);border:1px solid var(--border);border-radius:var(--radius);padding:var(--sp-1) var(--sp-2);color:var(--text);text-decoration:none;font-size:var(--fs-bar);font-weight:var(--fw-regular);min-height:var(--target-secondary);min-width:var(--target-secondary);display:inline-flex;align-items:center;justify-content:center;gap:var(--sp-1);cursor:pointer;box-sizing:border-box;backdrop-filter:none;-webkit-backdrop-filter:none;box-sizing:border-box;backdrop-filter:none;-webkit-backdrop-filter:none;box-sizing:border-box;backdrop-filter:none;-webkit-backdrop-filter:none;transition:all 0.15s ease}.app-btn:hover{background:var(--surface);border-color:var(--focus)}.app-btn-active{background:rgba(16,185,129,0.15);border-color:rgba(16,185,129,0.4);color:#34d399}.app-btn-frog{background:rgba(34,197,94,0.1);border-color:rgba(34,197,94,0.3)}.app-btn-group{display:inline-flex;align-items:center}.app-btn-group .app-btn:first-child{border-top-right-radius:0;border-bottom-right-radius:0;border-right:none}.app-btn-gear{background:var(--chip);color:var(--text);border:1px solid var(--border);border-left:none;border-top-right-radius:var(--radius);border-bottom-right-radius:var(--radius);border-top-left-radius:0;border-bottom-left-radius:0;padding:var(--sp-1) var(--sp-2);font-size:var(--fs-bar);min-height:var(--target-secondary);min-width:var(--target-secondary);display:inline-flex;align-items:center;justify-content:center;cursor:pointer}.app-btn-gear:hover{opacity:1}.app-dropdown-wrap{position:relative;display:inline-block}.app-dropdown-menu{position:absolute;bottom:110%;left:0;background:#0f172a;border:1px solid #334155;border-radius:8px;box-shadow:0 10px 25px rgba(0,0,0,0.7);min-width:220px;padding:6px;display:none;z-index:2147483647}.app-dropdown-menu.show{display:block}.dropdown-header{font-size:var(--fs-bar);font-weight:700;text-transform:uppercase;color:#64748b;padding:4px 8px}.dropdown-item{display:block;width:100%;text-align:left;background:transparent;border:none;padding:6px 8px;color:#f1f5f9;font-size:var(--fs-bar);border-radius:4px;cursor:pointer;text-decoration:none;transition:background 0.15s ease}.dropdown-item:hover{background:#1e293b;color:#facc15}.dropdown-divider{height:1px;background:#1e293b;margin:4px 0}.headings-tree-list{display:flex;flex-direction:column;gap:6px;margin-top:10px}.heading-tree-item{display:flex;align-items:center;gap:8px;background:var(--modal-card);border:1px solid var(--modal-border);padding:6px 12px;border-radius:8px;font-size:var(--fs-bar);transition:border-color 0.15s ease}.heading-has-issue{border-color:rgba(239,68,68,0.4);background:rgba(239,68,68,0.05)}.heading-tag-pill{font-weight:800;font-size:var(--fs-bar);padding:2px 6px;border:1px solid;border-radius:4px}.heading-text-content{flex:1;color:var(--text-main);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.heading-empty{color:var(--danger);font-style:italic}.heading-char-count{font-size:var(--fs-bar);color:var(--text-muted)}.heading-issue-badge{font-size:var(--fs-bar);font-weight:700;color:#f87171;background:rgba(239,68,68,0.15);padding:2px 6px;border-radius:4px}.hud-persist-checkbox-label{padding:2px 6px !important}.hud-persist-checkbox-label.is-active{background:rgba(16,185,129,0.2) !important;border-color:rgba(16,185,129,0.55) !important;color:#34d399 !important}.app-btn-pro{border-color:rgba(250,204,21,0.35) !important;color:#fde047 !important}.app-btn-pro:hover{background:rgba(250,204,21,0.2) !important;border-color:rgba(250,204,21,0.7) !important;color:#ffffff !important}.app-btn-throttle-active{background:rgba(239,68,68,0.25) !important;border-color:rgba(239,68,68,0.8) !important;color:#fca5a5 !important;animation:hudPulseThrottle 1.6s infinite ease-in-out}@keyframes hudPulseThrottle{0%,100%{box-shadow:0 0 0 0 rgba(239,68,68,0.4)}50%{box-shadow:0 0 10px 2px rgba(239,68,68,0.65)}}#hud-open-details,.hud-btn-details,#hud-minimize-btn,#hud-toggle-unfold,.modal-close-btn,#btn-export-excel,.action-btn-primary{min-height:var(--target-primary) !important;min-width:var(--target-primary) !important;box-sizing:border-box}.hud-chip,.app-btn,.app-btn-gear,.hud-chip{background:var(--chip) !important;border:1px solid transparent !important;color:var(--text-2) !important;min-height:var(--target-secondary) !important;padding:var(--sp-1) var(--sp-2) !important;gap:var(--sp-1) !important;display:inline-flex !important;align-items:center !important;box-sizing:border-box !important;font-family:var(--font-ui) !important;font-size:var(--fs-bar) !important;font-weight:var(--fw-regular) !important;cursor:pointer !important;border-radius:var(--radius) !important;text-decoration:none !important;line-height:var(--lh-bar) !important}.hud-chip:focus-visible{outline:var(--focus-ring) solid var(--focus) !important;outline-offset:2px !important}.hud-chip[data-state="loading"]{border:1px solid transparent !important}.hud-chip[data-state="loading"] .chip-label,.hud-chip[data-state="loading"] .chip-val{color:var(--text-2) !important;font-weight:var(--fw-regular) !important}.hud-chip[data-state="ok"]{border:1px solid transparent !important}.hud-chip[data-state="ok"] .chip-label,.hud-chip[data-state="ok"] .chip-val{color:var(--text-2) !important;font-weight:var(--fw-regular) !important}.hud-chip[data-state="warn"]{border:1px solid var(--warn) !important}.hud-chip[data-state="warn"] .chip-label{color:var(--text) !important;font-weight:var(--fw-regular) !important}.hud-chip[data-state="warn"] .chip-val{color:var(--warn) !important;font-weight:var(--fw-strong) !important}.hud-chip[data-state="err"]{border:1px solid var(--err) !important}.hud-chip[data-state="err"] .chip-label{color:var(--text) !important;font-weight:var(--fw-regular) !important}.hud-chip[data-state="err"] .chip-val{color:var(--err) !important;font-weight:var(--fw-strong) !important}.hud-chip[data-state="not_detected"]{border:1px dashed var(--neutral) !important}.hud-chip[data-state="not_detected"] .chip-label,.hud-chip[data-state="not_detected"] .chip-val{color:var(--neutral) !important;font-weight:var(--fw-regular) !important}.hud-chip[data-state="not_verified"]{border:1px dashed var(--neutral) !important}.hud-chip[data-state="not_verified"] .chip-label,.hud-chip[data-state="not_verified"] .chip-val{color:var(--neutral) !important;font-weight:var(--fw-regular) !important}.chip-state-icon{display:inline-block;margin-left:var(--sp-1);font-family:var(--font-ui);font-weight:var(--fw-strong);line-height:1}.hud-chip[data-state="warn"] .chip-state-icon{color:var(--warn)}.hud-chip[data-state="err"] .chip-state-icon{color:var(--err)}.hud-chip[data-state="not_detected"] .chip-state-icon,.hud-chip[data-state="not_verified"] .chip-state-icon{color:var(--neutral)}.chip-val{font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:inline-block;vertical-align:middle}.chip-val-status{min-width:120px;text-align:center}.chip-val-ssl{min-width:110px;text-align:center}.chip-val-doctype{min-width:95px;text-align:center}.chip-val-lang{min-width:105px;text-align:center}.chip-val-content-type{min-width:65px;text-align:center}.chip-val-social{min-width:105px;text-align:center}.chip-val-ttfb{min-width:55px;text-align:right}.chip-val-fcp{min-width:45px;text-align:right}.chip-val-lcp{min-width:45px;text-align:right}.chip-val-cls{min-width:40px;text-align:right}.chip-val-inp{min-width:55px;text-align:right}.chip-val-canon{min-width:115px;text-align:center}.chip-val-sitemap{min-width:115px;text-align:center}.chip-val-desc{min-width:65px;text-align:right}.chip-val-title{min-width:65px;text-align:right}.chip-val-robots{min-width:75px;text-align:center}.chip-val-robots-txt{min-width:115px;text-align:center}.chip-val-headings{min-width:80px;text-align:center}.chip-val-schema{min-width:85px;text-align:center}.chip-val-breadcrumb{min-width:115px;text-align:center}.chip-val-editorial{min-width:95px;text-align:center}.chip-val-tags{min-width:95px;text-align:center}.chip-val-html{min-width:85px;text-align:right}.chip-val-heavy{min-width:45px;text-align:center}.chip-val-variants{min-width:85px;text-align:center}.hud-findings-counter{background:var(--chip);border:1px solid var(--border);border-radius:var(--radius);color:var(--text-2);padding:var(--sp-1) var(--sp-2);font-size:var(--fs-bar);font-family:var(--font-ui);min-height:var(--target-secondary);display:inline-flex;align-items:center;justify-content:center;white-space:nowrap;font-variant-numeric:tabular-nums;cursor:pointer;margin-right:var(--sp-1);box-sizing:border-box}.hud-findings-counter.has-findings{color:var(--text);border-color:var(--border)}.hud-findings-counter.has-findings .counter-err{color:var(--err);font-weight:var(--fw-strong)}.hud-findings-counter.has-findings .counter-warn{color:var(--warn);font-weight:var(--fw-strong)}.hud-findings-counter:hover{background:var(--surface);border-color:var(--focus)}.hud-findings-counter:focus-visible{outline:var(--focus-ring) solid var(--focus) !important;outline-offset:2px !important}.modal-header{background:var(--surface) !important;border-bottom:1px solid var(--border) !important;padding:var(--sp-3) var(--sp-4) !important;display:flex !important;align-items:center !important;justify-content:space-between !important;gap:var(--sp-2) !important}.modal-title{font-size:var(--fs-h1) !important;font-weight:var(--fw-strong) !important;line-height:var(--lh-title) !important;color:var(--text) !important}.modal-subtitle,#modal-url-subtitle{font-family:var(--font-mono) !important;font-size:var(--fs-small) !important;color:var(--text-2) !important;overflow-wrap:anywhere !important;word-break:break-word !important;line-height:var(--lh-body) !important}.modal-action-bar{background:var(--surface) !important;border-bottom:1px solid var(--border) !important;padding:var(--sp-2) var(--sp-4) !important;display:flex !important;align-items:center !important;justify-content:space-between !important;gap:var(--sp-2) !important;flex-wrap:wrap !important}.export-dropdown-wrap{position:relative;display:inline-block}.export-dropdown-menu{display:none;position:absolute;top:calc(100%+var(--sp-1));left:0;background:var(--surface) !important;border:1px solid var(--border) !important;border-radius:var(--radius) !important;box-shadow:0 8px 24px rgba(0,0,0,0.35) !important;min-width:220px;padding:var(--sp-2);z-index:100;flex-direction:column;gap:var(--sp-1)}.export-dropdown-wrap.is-open .export-dropdown-menu{display:flex !important}.export-menu-item{display:flex;align-items:center;width:100%;min-height:var(--target-secondary);padding:var(--sp-1) var(--sp-2);background:transparent;border:1px solid transparent;border-radius:var(--radius);color:var(--text);font-family:var(--font-ui);font-size:var(--fs-small);text-align:left;cursor:pointer;box-sizing:border-box}.export-menu-item:hover{background:var(--chip);border-color:var(--border)}.export-menu-item:focus-visible{outline:var(--focus-ring) solid var(--focus) !important;outline-offset:2px !important}.export-menu-divider{height:1px;background:var(--border);margin:var(--sp-1) 0}.export-delim-group{padding:var(--sp-1) var(--sp-2)}.modal-body-layout{display:flex !important;flex:1 !important;min-height:0 !important;overflow:hidden !important}.modal-nav-sidebar{width:200px !important;flex-shrink:0 !important;background:var(--surface) !important;border-right:1px solid var(--border) !important;display:flex !important;flex-direction:column !important;overflow-y:auto !important;padding:var(--sp-2) var(--sp-1) !important;gap:2px !important;box-sizing:border-box !important}.modal-nav-divider{font-size:var(--fs-small) !important;color:var(--text-2) !important;font-weight:var(--fw-strong) !important;padding:var(--sp-2) var(--sp-2) var(--sp-1) !important;user-select:none !important;text-transform:none !important}.modal-nav-item{display:flex !important;align-items:center !important;justify-content:space-between !important;width:100% !important;min-height:var(--target-secondary) !important;padding:var(--sp-1) var(--sp-2) !important;background:transparent !important;border:1px solid transparent !important;border-radius:var(--radius) !important;color:var(--text) !important;font-family:var(--font-ui) !important;font-size:var(--fs-small) !important;font-weight:var(--fw-regular) !important;text-align:left !important;cursor:pointer !important;text-decoration:none !important;box-sizing:border-box !important;gap:var(--sp-1) !important}.modal-nav-item:hover{background:var(--chip) !important;border-color:var(--border) !important}.modal-nav-item.active{background:var(--chip) !important;border-color:var(--focus) !important;color:var(--text) !important;font-weight:var(--fw-strong) !important}.modal-nav-item:focus-visible{outline:var(--focus-ring) solid var(--focus) !important;outline-offset:2px !important}.nav-item-title{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.nav-item-counter{font-size:var(--fs-small);font-variant-numeric:tabular-nums;white-space:nowrap;flex-shrink:0}.nav-count-err{color:var(--err) !important;font-weight:var(--fw-strong) !important}.nav-count-warn{color:var(--warn) !important;font-weight:var(--fw-strong) !important}.modal-content-area{flex:1 !important;min-width:0 !important;overflow-y:auto !important;padding:var(--sp-4) !important;background:var(--bg) !important}@media (max-width:720px){.modal-body-layout{flex-direction:column !important}.modal-nav-sidebar{width:100% !important;border-right:none !important;border-bottom:1px solid var(--border) !important;flex-direction:row !important;flex-wrap:wrap !important;max-height:180px !important;gap:var(--sp-1) !important}.modal-nav-divider{width:100% !important;padding:var(--sp-1) var(--sp-2) !important}.modal-nav-item{width:auto !important;flex-grow:1 !important}}.audit-card{background:var(--surface) !important;border:1px solid var(--border) !important;border-radius:var(--radius) !important;padding:var(--sp-3) var(--sp-4) !important;margin-bottom:var(--sp-3) !important;color:var(--text) !important;display:flex !important;flex-direction:column !important;gap:var(--sp-2) !important}.card-title,.audit-card-title{font-size:var(--fs-h2) !important;font-weight:var(--fw-strong) !important;line-height:var(--lh-title) !important;color:var(--text) !important;text-transform:none !important;margin:0 !important}.card-verdict{display:flex !important;align-items:center !important;gap:var(--sp-2) !important;flex-wrap:wrap !important;font-size:var(--fs-body) !important}.card-verdict-badge{display:inline-flex !important;align-items:center !important;padding:var(--sp-1) var(--sp-2) !important;border-radius:var(--radius) !important;border:1px solid !important;background:var(--chip) !important;font-size:var(--fs-small) !important;font-weight:var(--fw-strong) !important;line-height:1 !important}.card-verdict-text{font-size:var(--fs-body) !important;font-weight:var(--fw-regular) !important;color:var(--text) !important}.card-evidence{font-size:var(--fs-body) !important;color:var(--text) !important;line-height:var(--lh-body) !important}.card-explanation-wrap{border-top:1px solid var(--border) !important;padding-top:var(--sp-2) !important;margin-top:var(--sp-1) !important}.why-matters-btn{background:transparent !important;border:1px solid var(--border) !important;border-radius:var(--radius) !important;color:var(--text-2) !important;font-family:var(--font-ui) !important;font-size:var(--fs-small) !important;padding:var(--sp-1) var(--sp-2) !important;min-height:var(--target-secondary) !important;cursor:pointer !important;display:inline-flex !important;align-items:center !important;gap:var(--sp-1) !important}.why-matters-btn:hover{background:var(--chip) !important;color:var(--text) !important}.why-matters-btn:focus-visible{outline:var(--focus-ring) solid var(--focus) !important;outline-offset:2px !important}.card-explanation-content{margin-top:var(--sp-2) !important;padding:var(--sp-2) var(--sp-3) !important;background:var(--chip) !important;border-radius:var(--radius) !important;font-size:var(--fs-small) !important;color:var(--text-2) !important;line-height:var(--lh-body) !important}.finding-badge{display:inline-block !important;padding:2px 8px !important;border-radius:var(--radius) !important;font-size:var(--fs-small) !important;font-weight:var(--fw-strong) !important}.badge-err{background:var(--chip) !important;color:var(--err) !important;border:1px solid var(--err) !important}.badge-warn{background:var(--chip) !important;color:var(--warn) !important;border:1px solid var(--warn) !important}.modal-nav-sidebar[role="tablist"]{outline:none}.modal-nav-item[role="tab"]{outline-offset:2px}.tab-pane[role="tabpanel"]{outline:none}@media (max-width:900px),(max-height:600px){.seo-modal{width:98vw !important;max-height:96vh !important}.modal-header{padding:var(--sp-2) var(--sp-3) !important}.modal-action-bar{padding:var(--sp-1) var(--sp-3) !important}.modal-content-area{padding:var(--sp-2) !important}}.seo-subtitle-bar{pointer-events:auto !important;background:var(--bg-hud) !important;backdrop-filter:blur(14px) !important;-webkit-backdrop-filter:blur(14px) !important;border:1px solid var(--border) !important;box-shadow:0 10px 30px -5px rgba(0,0,0,0.25) !important;border-radius:30px !important;padding:6px 14px !important;display:inline-flex !important;flex-direction:column !important;gap:var(--sp-1) !important;font-size:var(--fs-bar) !important;font-family:var(--font-ui) !important;line-height:var(--lh-bar) !important;color:var(--text) !important;width:auto !important;max-width:95vw !important;user-select:none !important;box-sizing:border-box !important;opacity:0.55 !important;transition:opacity 0.25s ease,box-shadow 0.25s ease,border-color 0.25s ease,border-radius 0.2s ease !important}.seo-subtitle-bar:hover,.seo-subtitle-bar:focus-within{opacity:1 !important;background:var(--surface) !important;}.seo-subtitle-bar.is-unfolded{border-radius:18px !important;padding:6px 14px 8px !important}.pos-bottom-bar .seo-subtitle-bar,.pos-top-bar .seo-subtitle-bar{border-radius:0 !important;max-width:100% !important;width:100% !important}.hud-main-row{display:flex !important;align-items:center !important;gap:var(--sp-2) !important;width:auto !important;max-width:100% !important;flex-wrap:nowrap !important;box-sizing:border-box !important}.hud-chips-primary{display:inline-flex !important;align-items:center !important;gap:var(--sp-1) !important;flex-wrap:nowrap !important;overflow-x:auto !important;scrollbar-width:none !important;box-sizing:border-box !important;flex-shrink:1 !important;min-width:0 !important}.hud-chips-primary::-webkit-scrollbar{display:none !important}.hud-actions{display:inline-flex !important;align-items:center !important;gap:var(--sp-1) !important;margin-left:var(--sp-1) !important;flex-shrink:0 !important}.hud-secondary-row{display:flex !important;align-items:center !important;justify-content:flex-start !important;flex-wrap:wrap !important;gap:var(--sp-1) !important;width:100% !important;padding-top:var(--sp-1) !important;margin-top:var(--sp-1) !important;border-top:1px solid var(--border) !important;box-sizing:border-box !important}.audit-code-pre{max-height:260px;overflow:auto;background:#090d16 !important;border:1px solid var(--border) !important;border-radius:6px;padding:12px;font-size:14px !important;color:#7dd3fc !important;font-family:var(--font-mono) !important;line-height:1.45}
+`;
   }
 
-  // ---------------------------------------------------------------------------
-  // 9. INITIALIZATION v2.0
-  // ---------------------------------------------------------------------------
-
   function init() {
-    analyzeMetatags();
-    analyzeStructuredData();
-    analyzeResources();
+    if (document.contentType && !document.contentType.includes('html')) return;
+    if (document.documentElement && document.documentElement.nodeName.toLowerCase() !== 'html') return;
+    try { analyzeMetatags(); } catch (e) { console.warn('[Maciota SEO] analyzeMetatags:', e); }
+    try { analyzeStructuredData(); } catch (e) { console.warn('[Maciota SEO] analyzeStructuredData:', e); }
+    try { analyzeEditorial(); } catch (e) { console.warn('[Maciota SEO] analyzeEditorial:', e); }
+    try { analyzeBreadcrumbs(); } catch (e) { console.warn('[Maciota SEO] analyzeBreadcrumbs:', e); }
+    try { analyzeResources(); } catch (e) { console.warn('[Maciota SEO] analyzeResources:', e); }
 
-    initShadowDom();
-    loadSettings();
+    try {
+      initShadowDom();
+      updateHudView();
+      loadSettings();
+    } catch (e) {
+      console.error('[Maciota SEO] init error:', e);
+    }
 
-    // Modern Web Resilience (SPAs, Hydration, Web Components)
-    setupSpaRouteListener();
-    setupDomMutationObserver();
+    try { setupSpaRouteListener(); } catch (e) { }
+    try { setupDomMutationObserver(); } catch (e) { }
 
-    // Async Non-blocking tasks
-    setupPerformanceObservers();
-    requestUrlVariants();
-    fetchGoogleAlertsState();
-    checkSitemap();
-    checkRobotsTxt();
+    try { setupPerformanceObservers(); } catch (e) { }
+    try { requestUrlVariants(); } catch (e) { }
+    try { fetchGoogleAlertsState(); } catch (e) { }
+    try { checkSitemap(); } catch (e) { }
+    try { checkLlmsTxt(); } catch (e) { }
+    try { checkRobotsTxt(); } catch (e) { }
+    try { checkSslCertificate(); } catch (e) { }
+    try { scheduleTechDetection(); } catch (e) { }
+    try { scheduleDiffCheck(); } catch (e) { }
+
+    window.addEventListener('pagehide', () => {
+      try {
+        const count = state.vitals?.interactions?.length || 0;
+        if (isContextValid() && !isCurrentUrlExcluded() && isPersistentEnabledForCurrentSite() && currentSettings.persistentSaveInp !== false && count > lastSavedInpCount) {
+          lastSavedInpCount = count;
+          const csv = buildInpCsvStringSync();
+          const filename = buildStandardExportFilename('inp', 'csv');
+          chrome.runtime.sendMessage({
+            action: 'SAVE_PERSISTENT_FILE',
+            folder: currentSettings.persistentFolder || 'MaciotaSEO',
+            domain: getCurrentCleanDomain(),
+            filename,
+            content: csv
+          }).catch(() => {});
+        }
+      } catch (_) {}
+    });
 
     setTimeout(() => {
-      analyzeResources();
-      updateHudView();
+      try {
+        analyzeResources();
+        updateHudView();
+        scheduleTechDetection();
+      } catch (e) { }
     }, 2500);
+
+    window.addEventListener('load', () => {
+      try {
+        scheduleTechDetection();
+      } catch (_) { }
+    });
+
+    console.log('%c[Maciota Technical SEO v2.6.3] Barra inicializada. Pressione Alt+S para alternar exibição.', 'color:#facc15; font-weight:bold;');
   }
 
   if (document.readyState === 'complete' || document.readyState === 'interactive') {

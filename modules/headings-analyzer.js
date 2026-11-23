@@ -45,7 +45,7 @@ export function analyzeHeadings() {
     counts[tagName.toLowerCase()]++;
 
     const isShadowDom = Boolean(el.getRootNode() && el.getRootNode() !== document);
-    const rawText = (el.textContent || '').trim().replace(/\s+/g, ' ');
+    const rawText = (el.textContent || '').replace(/[\t\r\n]+/g, ' ').replace(/\s+/g, ' ').trim();
     const isEmpty = rawText.length === 0;
     const isTooLong = rawText.length > 80;
 
@@ -82,6 +82,7 @@ export function analyzeHeadings() {
     items.push({
       index: index + 1,
       tag: tagName,
+      tagName,
       level,
       text: isEmpty ? '(Vazio)' : rawText,
       length: rawText.length,
@@ -141,18 +142,23 @@ export function renderHeadingsHtml(analysis) {
         <span class="audit-counter" style="background:rgba(255,255,255,0.08);">H6: ${counts.h6}</span>
         ${shadowCount > 0 ? `<span class="audit-counter" style="background:rgba(168,85,247,0.2); color:#c084fc; border:1px solid rgba(168,85,247,0.4);" title="Encapsulados em Web Components / Shadow DOM">🔮 ${shadowCount} Shadow DOM</span>` : ''}
       </div>
-      <div style="font-size:12px; font-weight:700;">
-        Total: ${items.length} Headings | 
-        ${issues.length === 0 
-          ? '<span style="color:var(--good)">✓ Hierarquia Perfeita</span>' 
-          : `<span style="color:var(--warn)">⚠️ ${issues.length} Problema(s) Detectado(s)</span>`}
+      <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+        <button type="button" class="action-btn action-btn-secondary" id="btn-toggle-headings-hl" style="font-size:14px; padding:4px 10px; cursor:pointer;" title="Destacar tags H1-H6 com contornos e badges coloridos diretamente na página">
+          🎨 Destacar Headings na Página
+        </button>
+        <div style="font-size:14px; font-weight:700;">
+          Total: ${items.length} Headings | 
+          ${issues.length === 0 
+            ? '<span style="color:var(--good)">✓ Hierarquia Perfeita</span>' 
+            : `<span style="color:var(--warn)">⚠️ ${issues.length} Problema(s) Detectado(s)</span>`}
+        </div>
       </div>
     </div>
   `;
 
   if (issues.length > 0) {
     html += `
-      <div style="background:rgba(239,68,68,0.1); border:1px solid rgba(239,68,68,0.3); border-radius:8px; padding:10px 14px; margin-bottom:14px; font-size:12px; color:#fca5a5;">
+      <div style="background:rgba(239,68,68,0.1); border:1px solid var(--danger); border-radius:8px; padding:10px 14px; margin-bottom:14px; font-size:14px; color:var(--danger);">
         <strong>Problemas Encontrados na Hierarquia:</strong>
         <ul style="margin:4px 0 0 16px; line-height:1.4;">
           ${issues.map(iss => `<li>${iss}</li>`).join('')}
@@ -162,7 +168,7 @@ export function renderHeadingsHtml(analysis) {
   }
 
   if (items.length === 0) {
-    return html + '<div style="color:var(--danger); font-size:13px;">Nenhuma tag de cabeçalho (H1 a H6) foi encontrada no DOM desta página.</div>';
+    return html + '<div style="color:var(--danger); font-size:14px;">Nenhuma tag de cabeçalho (H1 a H6) foi encontrada no DOM desta página.</div>';
   }
 
   html += '<div class="headings-tree-list">';
@@ -174,7 +180,7 @@ export function renderHeadingsHtml(analysis) {
       <div class="heading-tree-item ${item.hasIssue ? 'heading-has-issue' : ''}" style="margin-left:${indentPx}px;">
         <span class="heading-tag-pill" style="border-color:${badgeColor}; color:${badgeColor};">[${item.tag}]</span>
         <span class="heading-text-content ${item.text === '(Vazio)' ? 'heading-empty' : ''}">${escapeHtml(item.text)}</span>
-        ${item.isShadowDom ? '<span style="font-size:9px; background:rgba(168,85,247,0.2); color:#c084fc; border:1px solid rgba(168,85,247,0.4); padding:1px 4px; border-radius:3px; margin-right:4px;" title="Heading encapsulado em Web Component / Shadow DOM">Shadow DOM</span>' : ''}
+        ${item.isShadowDom ? '<span style="font-size:14px; background:rgba(168,85,247,0.2); color:#c084fc; border:1px solid rgba(168,85,247,0.4); padding:1px 4px; border-radius:3px; margin-right:4px;" title="Heading encapsulado em Web Component / Shadow DOM">Shadow DOM</span>' : ''}
         <span class="heading-char-count">${item.length}ch</span>
         ${item.hasIssue ? `<span class="heading-issue-badge" title="${item.issues.join(' | ')}">⚠️ ${item.issues[0]}</span>` : ''}
       </div>

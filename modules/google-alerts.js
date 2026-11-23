@@ -117,14 +117,14 @@ function showIncidentModal(incident, isOngoing, onDismiss) {
       <button class="card-close-x" id="btn-close-card">✕</button>
     </div>
     <div class="card-body">
-      <div style="display:inline-block; margin-bottom:8px; padding:3px 8px; border-radius:6px; font-size:11px; font-weight:700; ${isOngoing ? 'background:rgba(239,68,68,0.2); color:#ef4444;' : 'background:rgba(16,185,129,0.2); color:#10b981;'}">
+      <div style="display:inline-block; margin-bottom:8px; padding:3px 8px; border-radius:6px; font-size:14px; font-weight:700; ${isOngoing ? 'background:rgba(239,68,68,0.2); color:#ef4444;' : 'background:rgba(16,185,129,0.2); color:#10b981;'}">
         ${isOngoing ? '⚠️ ROLLOUT EM ANDAMENTO' : '✓ CONCLUÍDO RECENTEMENTE'}
       </div>
       <h4 style="margin:4px 0 8px; font-size:14px; color:#f8fafc;">${incident.title}</h4>
-      <p style="font-size:12px; color:#94a3b8; line-height:1.4; margin-bottom:10px;">
+      <p style="font-size:14px; color:#94a3b8; line-height:1.4; margin-bottom:10px;">
         ${incident.latestUpdateText || 'Atualização oficial confirmada pelo Google no Search Status Dashboard.'}
       </p>
-      <div style="font-size:11px; color:#64748b; margin-bottom:12px;">
+      <div style="font-size:14px; color:#64748b; margin-bottom:12px;">
         Início: ${incident.begin ? new Date(incident.begin).toLocaleDateString() : 'Recente'} 
         ${incident.end ? `| Fim: ${new Date(incident.end).toLocaleDateString()}` : ''}
       </div>
@@ -162,14 +162,14 @@ function showFeedModal(article, onDismiss) {
       <button class="card-close-x" id="btn-close-card">✕</button>
     </div>
     <div class="card-body">
-      <div style="display:inline-block; margin-bottom:8px; padding:3px 8px; border-radius:6px; font-size:11px; font-weight:700; background:rgba(250,204,21,0.2); color:#facc15;">
+      <div style="display:inline-block; margin-bottom:8px; padding:3px 8px; border-radius:6px; font-size:14px; font-weight:700; background:rgba(250,204,21,0.2); color:#facc15;">
         📰 NOVIDADE OFICIAL
       </div>
       <h4 style="margin:4px 0 8px; font-size:14px; color:#f8fafc;">${article.title}</h4>
-      <p style="font-size:12px; color:#94a3b8; line-height:1.4; margin-bottom:10px;">
+      <p style="font-size:14px; color:#94a3b8; line-height:1.4; margin-bottom:10px;">
         ${article.excerpt}
       </p>
-      <div style="font-size:11px; color:#64748b; margin-bottom:12px;">
+      <div style="font-size:14px; color:#64748b; margin-bottom:12px;">
         Publicado: ${article.pubDate ? new Date(article.pubDate).toLocaleDateString() : 'Recentemente'}
       </div>
       <div style="display:flex; gap:8px; justify-content:flex-end;">

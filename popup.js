@@ -1,9 +1,13 @@
-// SEO Subtitles v2.0 - Popup Controller
+// Maciota Technical SEO v2.6.7 - Popup Controller
 
 document.addEventListener('DOMContentLoaded', () => {
   const DEFAULT_SETTINGS = {
     visible: true,
+    language: 'auto',
     showAppsBar: false,
+    persistentGlobal: false,
+    persistentSamePageFreq: '24h',
+    persistentCooldownMin: 2,
     position: 'bottom-center',
     fontSize: 'medium',
     theme: 'cinema',
@@ -11,6 +15,11 @@ document.addEventListener('DOMContentLoaded', () => {
     excludedUrls: ['google.com', 'facebook.com', 'instagram.com', 'linkedin.com', 'twitter.com', 'x.com'],
     chips: {
       status: true,
+      ssl: true,
+      doctype: true,
+      lang: true,
+      contentType: true,
+      social: true,
       ttfb: true,
       vitals: true,
       title: true,
@@ -23,7 +32,9 @@ document.addEventListener('DOMContentLoaded', () => {
       schema: true,
       htmlSize: true,
       heavyAssets: true,
-      variants: true
+      variants: true,
+      breadcrumbs: true,
+      editorial: true
     }
   };
 
@@ -32,15 +43,22 @@ document.addEventListener('DOMContentLoaded', () => {
   // Elements
   const toggleVisible = document.getElementById('toggle-visible');
   const toggleAppsBar = document.getElementById('toggle-apps-bar');
+  const togglePersistGlobal = document.getElementById('toggle-persist-global');
   const selectPosition = document.getElementById('select-position');
   const selectTheme = document.getElementById('select-theme');
   const selectFont = document.getElementById('select-font');
+  const selectLanguage = document.getElementById('select-language');
   const toastEl = document.getElementById('toast-popup');
   const btnRefreshAlerts = document.getElementById('btn-refresh-alerts');
   const txtExcludedUrls = document.getElementById('txt-excluded-urls');
   const btnSaveExcluded = document.getElementById('btn-save-excluded');
 
-  const chipKeys = ['status', 'ttfb', 'vitals', 'title', 'desc', 'canonical', 'robots', 'robotsTxt', 'headings', 'sitemap', 'schema', 'htmlSize', 'heavyAssets', 'variants'];
+  const chipKeys = [
+    'status', 'ssl', 'doctype', 'lang', 'contentType', 'social',
+    'ttfb', 'vitals', 'title', 'desc', 'canonical', 'robots',
+    'robotsTxt', 'headings', 'sitemap', 'schema', 'htmlSize',
+    'heavyAssets', 'variants', 'breadcrumbs', 'editorial'
+  ];
   const chipInputs = {};
   chipKeys.forEach(k => {
     chipInputs[k] = document.getElementById(`chip-${k}`);
@@ -78,9 +96,13 @@ document.addEventListener('DOMContentLoaded', () => {
     // Apply values to UI
     toggleVisible.checked = currentSettings.visible !== false;
     if (toggleAppsBar) toggleAppsBar.checked = !!currentSettings.showAppsBar;
+    if (togglePersistGlobal) togglePersistGlobal.checked = !!currentSettings.persistentGlobal;
     selectPosition.value = currentSettings.position || 'bottom-center';
     selectTheme.value = currentSettings.theme || 'cinema';
     selectFont.value = currentSettings.fontSize || 'medium';
+    if (selectLanguage) {
+      selectLanguage.value = currentSettings.language || 'auto';
+    }
 
     if (txtExcludedUrls) {
       txtExcludedUrls.value = (currentSettings.excludedUrls || []).join(', ');
@@ -110,7 +132,7 @@ document.addEventListener('DOMContentLoaded', () => {
           chrome.tabs.sendMessage(tabs[0].id, {
             action: 'SETTINGS_UPDATED',
             settings: currentSettings
-          }).catch(() => {});
+          }).catch(() => { });
         }
       });
     });
@@ -126,6 +148,14 @@ document.addEventListener('DOMContentLoaded', () => {
     toggleAppsBar.addEventListener('change', () => {
       currentSettings.showAppsBar = toggleAppsBar.checked;
       saveAndNotify();
+    });
+  }
+
+  if (togglePersistGlobal) {
+    togglePersistGlobal.addEventListener('change', () => {
+      currentSettings.persistentGlobal = togglePersistGlobal.checked;
+      saveAndNotify();
+      showToast(togglePersistGlobal.checked ? 'Persistência Global ATIVA!' : 'Persistência Global desativada');
     });
   }
 

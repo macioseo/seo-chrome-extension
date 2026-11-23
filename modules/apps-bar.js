@@ -1,9 +1,9 @@
-// SEO Subtitles v2.4 - Apps Bar Module
+// SEO Subtitles v2.6 - Apps Bar Module
 // Renders the secondary floating toolbar for fast SEO Apps integration:
-// GSC, GA4, Ahrefs, Semrush, Botify, and Screaming Frog CLI.
+// GSC, GA4, PSI, Ahrefs, Semrush, Botify, Screaming Frog CLI, INP Throttling (4G+CPU) & 1-Click Lighthouse.
 // Loaded ONLY when user has enabled "showAppsBar".
 
-export function renderAppsBar(targetWrapper, currentUrl, showToast) {
+export function renderAppsBar(targetWrapper, currentUrl, showToast, toolCallbacks = {}) {
   if (!targetWrapper) return;
 
   // Impede rigorosamente duplicação da barra de aplicativos
@@ -27,6 +27,7 @@ export function renderAppsBar(targetWrapper, currentUrl, showToast) {
 
     const linkedGsc = gscMap[cleanDomain] || gscMap[hostname];
     const linkedGa4 = ga4Map[cleanDomain] || ga4Map[hostname];
+    const isThrottleOn = Boolean(toolCallbacks.isThrottleActive && toolCallbacks.isThrottleActive());
 
     appsBar.innerHTML = `
       <div class="apps-bar-label">APPS:</div>
@@ -59,7 +60,7 @@ export function renderAppsBar(targetWrapper, currentUrl, showToast) {
               🗑️ Desvincular GSC deste site
             </button>
           ` : `
-            <div style="font-size:11px; color:#94a3b8; padding:4px 8px;">Nenhuma propriedade vinculada:</div>
+            <div style="font-size:var(--fs-small); color:var(--text-2); padding:4px 8px;">Nenhuma propriedade vinculada:</div>
             <button class="dropdown-item btn-link-action" id="btn-bind-gsc-prompt">
               📋 Colar URL da Propriedade GSC
             </button>
@@ -95,7 +96,7 @@ export function renderAppsBar(targetWrapper, currentUrl, showToast) {
               🗑️ Desvincular GA4 deste site
             </button>
           ` : `
-            <div style="font-size:11px; color:#94a3b8; padding:4px 8px;">Nenhuma propriedade vinculada:</div>
+            <div style="font-size:var(--fs-small); color:var(--text-2); padding:4px 8px;">Nenhuma propriedade vinculada:</div>
             <button class="dropdown-item btn-link-action" id="btn-bind-ga4-prompt">
               📋 Colar URL ou ID da Propriedade GA4
             </button>
@@ -103,7 +104,33 @@ export function renderAppsBar(targetWrapper, currentUrl, showToast) {
         </div>
       </div>
 
-      <!-- 3. AHREFS -->
+      <!-- 3. GOOGLE PAGESPEED INSIGHTS (PSI) -->
+      <div class="app-dropdown-wrap">
+        <div class="app-btn-group">
+          <a class="app-btn" id="btn-app-psi-main" href="https://pagespeed.web.dev/analysis?url=${encodeURIComponent(currentUrl)}&hl=pt-br&form_factor=mobile" target="_blank" rel="noopener" title="Abrir e analisar no PageSpeed Insights (Mobile)">
+            <span class="app-icon" style="color:#38bdf8;">⚡</span>
+            <span>PSI</span>
+          </a>
+          <button class="app-btn app-btn-gear" id="btn-app-psi-options" title="Opções do PageSpeed Insights (Mobile / Desktop)">
+            ⚙️
+          </button>
+        </div>
+        <div class="app-dropdown-menu" id="menu-app-psi">
+          <div class="dropdown-header">PageSpeed Insights</div>
+          <button class="dropdown-item btn-link-action" id="btn-psi-mobile">
+            📱 Testar no Celular (Mobile) ↗
+          </button>
+          <button class="dropdown-item btn-link-action" id="btn-psi-desktop">
+            💻 Testar no Computador (Desktop) ↗
+          </button>
+          <div class="dropdown-divider"></div>
+          <a class="dropdown-item" href="https://pagespeed.web.dev/?hl=pt-br" target="_blank" rel="noopener">
+            🏠 Página Inicial do PSI ↗
+          </a>
+        </div>
+      </div>
+
+      <!-- 4. AHREFS -->
       <a class="app-btn" href="https://app.ahrefs.com/site-explorer/overview?target=${encodeURIComponent(currentUrl)}" target="_blank" rel="noopener" title="Abrir no Ahrefs Site Explorer">
         <span class="app-icon" style="color:#f97316;">▲</span>
         <span>Ahrefs</span>
@@ -136,15 +163,134 @@ export function renderAppsBar(targetWrapper, currentUrl, showToast) {
             💾 Baixar Script de Execução (.bat)
           </button>
           <div class="dropdown-divider"></div>
-          <div style="font-size:10px; color:#64748b; padding:4px 8px; line-height:1.3;">
+          <div style="font-size:var(--fs-small); color:var(--text-2); padding:4px 8px; line-height:1.3;">
             Comando pré-configurado pronto para terminal ou agendamento.
           </div>
+        </div>
+      </div>
+
+      <!-- 7. INP SIMULADO (CPU 4x + 4G LENTO VIA DEVTOOLS CDP) -->
+      <div class="app-dropdown-wrap">
+        <div class="app-btn-group">
+          <button class="app-btn ${isThrottleOn ? 'app-btn-throttle-active' : 'app-btn-pro'}" id="btn-app-inp-throttle" title="${isThrottleOn ? 'Throttling ATIVO (CPU 4x + 4G Lento). Clique para desativar.' : '1-Clique: ativa CPU 4x + Rede 4G Lento + Captura de Cliques INP (DevTools)'}">
+            <span class="app-icon">${isThrottleOn ? '🔴' : '🐢'}</span>
+            <span>${isThrottleOn ? '4G+CPU 4x ON' : 'INP 4G+CPU'}</span>
+          </button>
+          <button class="app-btn app-btn-gear" id="btn-app-inp-options" title="Opções de INP Simulado e Extração">
+            ⚙️
+          </button>
+        </div>
+        <div class="app-dropdown-menu" id="menu-app-inp">
+          <div class="dropdown-header">INP Simulado — DevTools</div>
+          <button class="dropdown-item btn-link-action" id="btn-inp-preset-4x">
+            🐢 CPU 4x (Recomendado) + 4G Lento
+          </button>
+          <button class="dropdown-item btn-link-action" id="btn-inp-preset-6x">
+            🔥 CPU 6x (Mobile Básico) + 4G Lento
+          </button>
+          <div class="dropdown-divider"></div>
+          <button class="dropdown-item btn-link-action" id="btn-inp-open-log">
+            📊 Ver Cliques &amp; Scripts (INP Log)
+          </button>
+          <button class="dropdown-item btn-link-action" id="btn-inp-export-csv">
+            📥 Baixar CSV INP (dominio+data+hora)
+          </button>
+        </div>
+      </div>
+
+      <!-- 8. LIGHTHOUSE 1-CLIQUE (MOBILE & DESKTOP PRÉ-CONFIGURADOS) -->
+      <div class="app-dropdown-wrap">
+        <div class="app-btn-group">
+          <button class="app-btn app-btn-pro" id="btn-app-lh-mobile" title="Disparar Lighthouse Mobile (Pré-configurado) em 1 clique">
+            <span class="app-icon">🔦</span>
+            <span>LH 📱</span>
+          </button>
+          <button class="app-btn app-btn-pro" id="btn-app-lh-desktop" title="Disparar Lighthouse Desktop (Pré-configurado) em 1 clique" style="border-left:1px solid rgba(255,255,255,0.12);">
+            <span>💻</span>
+          </button>
+          <button class="app-btn app-btn-gear" id="btn-app-lh-options" title="Opções do Lighthouse (Modo Local / API Key)">
+            ⚙️
+          </button>
+        </div>
+        <div class="app-dropdown-menu" id="menu-app-lh">
+          <div class="dropdown-header">Lighthouse 1-Clique</div>
+          <button class="dropdown-item btn-link-action" id="btn-lh-run-mobile">
+            📱 Lighthouse Mobile (Cloud PSI)
+          </button>
+          <button class="dropdown-item btn-link-action" id="btn-lh-run-desktop">
+            💻 Lighthouse Desktop (Cloud PSI)
+          </button>
+          <div class="dropdown-divider"></div>
+          <button class="dropdown-item btn-link-action" id="btn-lh-run-local">
+            ⚡ Auditoria Local Rápida (Localhost/Intranet)
+          </button>
+          <button class="dropdown-item btn-link-action" id="btn-lh-api-key">
+            🔑 Configurar Chave API PSI (Opcional)
+          </button>
+        </div>
+      </div>
+
+      <!-- 9. WAYBACK MACHINE (ARCHIVE.ORG) -->
+      <a class="app-btn" href="https://web.archive.org/web/*/${encodeURIComponent(currentUrl)}" target="_blank" rel="noopener" title="Consultar histórico desta URL no Wayback Machine (Archive.org)">
+        <span class="app-icon" style="color:#a78bfa;">⏳</span>
+        <span>Archive</span>
+      </a>
+
+      <!-- 10. ON-PAGE HIGHLIGHTS -->
+      <div class="app-dropdown-wrap">
+        <button class="app-btn app-btn-pro" id="btn-app-highlights" title="Destacar elementos visuais (Headings e Links) na página">
+          <span class="app-icon">🎨</span>
+          <span>Highlights ▾</span>
+        </button>
+        <div class="app-dropdown-menu" id="menu-app-highlights">
+          <div class="dropdown-header">On-Page Highlighters</div>
+          <button class="dropdown-item btn-link-action" id="btn-hl-headings">
+            🏷️ Destacar Headings (H1–H6)
+          </button>
+          <button class="dropdown-item btn-link-action" id="btn-hl-links">
+            🔗 Destacar Links (Internos/Subdomínios/Externos)
+          </button>
+          <div class="dropdown-divider"></div>
+          <button class="dropdown-item btn-link-action" id="btn-hl-clear">
+            🧹 Limpar Todos os Destaques
+          </button>
+        </div>
+      </div>
+
+      <!-- 11. DEVTOOLS (JS / CSS / USER-AGENT) -->
+      <div class="app-dropdown-wrap">
+        <button class="app-btn app-btn-pro" id="btn-app-devtools" title="Ações Rápidas de DevTools: Desativar JS, CSS ou alterar User-Agent">
+          <span class="app-icon">🛠️</span>
+          <span>DevTools ▾</span>
+        </button>
+        <div class="app-dropdown-menu" id="menu-app-devtools">
+          <div class="dropdown-header">Ferramentas de Renderização</div>
+          <button class="dropdown-item btn-link-action" id="btn-devtools-toggle-js">
+            🚫 Desativar JavaScript (1 clique)
+          </button>
+          <button class="dropdown-item btn-link-action" id="btn-devtools-toggle-css">
+            🎨 Desativar CSS (1 clique)
+          </button>
+          <div class="dropdown-divider"></div>
+          <div class="dropdown-header">Simular User-Agent (Bot)</div>
+          <button class="dropdown-item btn-link-action" id="btn-ua-googlebot-mobile">
+            📱 Googlebot Smartphone
+          </button>
+          <button class="dropdown-item btn-link-action" id="btn-ua-googlebot-desktop">
+            💻 Googlebot Desktop
+          </button>
+          <button class="dropdown-item btn-link-action" id="btn-ua-bingbot">
+            🔍 Bingbot
+          </button>
+          <button class="dropdown-item btn-link-action" id="btn-ua-reset">
+            🔄 Restaurar Padrão (Navegador)
+          </button>
         </div>
       </div>
     `;
 
     targetWrapper.prepend(appsBar);
-    setupAppListeners(appsBar, targetWrapper, cleanDomain, origin, currentUrl, linkedGsc, linkedGa4, sfTemplate, showToast);
+    setupAppListeners(appsBar, targetWrapper, cleanDomain, origin, currentUrl, linkedGsc, linkedGa4, sfTemplate, showToast, toolCallbacks);
   });
 }
 
@@ -193,11 +339,11 @@ export function getGa4DirectUrl(savedGa4) {
   return 'https://analytics.google.com/analytics/web/';
 }
 
-function setupAppListeners(appsBar, targetWrapper, cleanDomain, origin, currentUrl, linkedGsc, linkedGa4, sfTemplate, showToast) {
-  // Dropdown toggles (for gear options buttons and frog)
+function setupAppListeners(appsBar, targetWrapper, cleanDomain, origin, currentUrl, linkedGsc, linkedGa4, sfTemplate, showToast, toolCallbacks = {}) {
+  // Dropdown toggles (for gear options buttons, frog, highlights and devtools)
   const dropdownWraps = appsBar.querySelectorAll('.app-dropdown-wrap');
   dropdownWraps.forEach((wrap) => {
-    const trigger = wrap.querySelector('.app-btn-gear, .app-btn-frog');
+    const trigger = wrap.querySelector('.app-btn-gear, .app-btn-frog, #btn-app-highlights, #btn-app-devtools');
     const menu = wrap.querySelector('.app-dropdown-menu');
     if (trigger && menu) {
       trigger.addEventListener('click', (e) => {
@@ -209,7 +355,13 @@ function setupAppListeners(appsBar, targetWrapper, cleanDomain, origin, currentU
     }
   });
 
-  document.addEventListener('click', () => closeAllDropdowns());
+  // Clean up any previous document click listener to prevent listener leaks on re-render
+  if (targetWrapper.__appsBarAbortController) {
+    try { targetWrapper.__appsBarAbortController.abort(); } catch (_) {}
+  }
+  const abortCtrl = new AbortController();
+  targetWrapper.__appsBarAbortController = abortCtrl;
+  document.addEventListener('click', () => closeAllDropdowns(), { signal: abortCtrl.signal });
 
   function closeAllDropdowns() {
     appsBar.querySelectorAll('.app-dropdown-menu').forEach(m => m.classList.remove('show'));
@@ -217,7 +369,7 @@ function setupAppListeners(appsBar, targetWrapper, cleanDomain, origin, currentU
 
   function reloadAppsBar() {
     targetWrapper.innerHTML = '';
-    renderAppsBar(targetWrapper, currentUrl, showToast);
+    renderAppsBar(targetWrapper, currentUrl, showToast, toolCallbacks);
   }
 
   function saveGscBinding(domainKey, propertyVal) {
@@ -351,6 +503,41 @@ function setupAppListeners(appsBar, targetWrapper, cleanDomain, origin, currentU
   const btnUnbindGa4 = appsBar.querySelector('#btn-unbind-ga4');
   if (btnUnbindGa4) btnUnbindGa4.addEventListener('click', () => unbindGa4(cleanDomain));
 
+  // PageSpeed Insights (PSI) Handlers
+  function openPsiAnalysis(formFactor = 'mobile') {
+    const activeUrl = window.location.href;
+    const psiUrl = `https://pagespeed.web.dev/analysis?url=${encodeURIComponent(activeUrl)}&hl=pt-br&form_factor=${formFactor}`;
+    window.open(psiUrl, '_blank', 'noopener,noreferrer');
+    if (showToast) showToast(`Abrindo PageSpeed Insights (${formFactor === 'mobile' ? 'Mobile' : 'Desktop'})...`);
+  }
+
+  const btnPsiMain = appsBar.querySelector('#btn-app-psi-main');
+  if (btnPsiMain) {
+    btnPsiMain.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      openPsiAnalysis('mobile');
+    });
+  }
+
+  const btnPsiMobile = appsBar.querySelector('#btn-psi-mobile');
+  if (btnPsiMobile) {
+    btnPsiMobile.addEventListener('click', (e) => {
+      e.preventDefault();
+      openPsiAnalysis('mobile');
+      closeAllDropdowns();
+    });
+  }
+
+  const btnPsiDesktop = appsBar.querySelector('#btn-psi-desktop');
+  if (btnPsiDesktop) {
+    btnPsiDesktop.addEventListener('click', (e) => {
+      e.preventDefault();
+      openPsiAnalysis('desktop');
+      closeAllDropdowns();
+    });
+  }
+
   // Screaming Frog CLI Handlers
   const btnCopyFrog = appsBar.querySelector('#btn-copy-frog-cli');
   if (btnCopyFrog) {
@@ -371,10 +558,172 @@ function setupAppListeners(appsBar, targetWrapper, cleanDomain, origin, currentU
       const blob = new Blob([batContent], { type: 'application/bat' });
       const a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
-      a.download = `crawl_${cleanDomain}_${new Date().toISOString().slice(0, 10)}.bat`;
+      const now = new Date();
+      const pad = (n) => String(n).padStart(2, '0');
+      const stamp = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}_${pad(now.getHours())}-${pad(now.getMinutes())}-${pad(now.getSeconds())}`;
+      a.download = `${cleanDomain}_${stamp}_sfrog_crawl.bat`;
       a.click();
       if (showToast) showToast('Script .bat baixado! Dê duplo clique para executar.');
       closeAllDropdowns();
     });
   }
+
+  // --- INP THROTTLING (CPU 4x + SLOW 4G VIA CDP) ---
+  const btnInpThrottle = appsBar.querySelector('#btn-app-inp-throttle');
+  if (btnInpThrottle) {
+    btnInpThrottle.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      if (toolCallbacks.onToggleThrottle) {
+        await toolCallbacks.onToggleThrottle(4, 'slow4g');
+        reloadAppsBar();
+      }
+    });
+  }
+
+  appsBar.querySelector('#btn-inp-preset-4x')?.addEventListener('click', async (e) => {
+    e.stopPropagation();
+    closeAllDropdowns();
+    if (toolCallbacks.onToggleThrottle) {
+      await toolCallbacks.onToggleThrottle(4, 'slow4g', true);
+      reloadAppsBar();
+    }
+  });
+
+  appsBar.querySelector('#btn-inp-preset-6x')?.addEventListener('click', async (e) => {
+    e.stopPropagation();
+    closeAllDropdowns();
+    if (toolCallbacks.onToggleThrottle) {
+      await toolCallbacks.onToggleThrottle(6, 'slow4g', true);
+      reloadAppsBar();
+    }
+  });
+
+  appsBar.querySelector('#btn-inp-open-log')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    closeAllDropdowns();
+    if (toolCallbacks.onOpenInpLog) toolCallbacks.onOpenInpLog();
+  });
+
+  appsBar.querySelector('#btn-inp-export-csv')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    closeAllDropdowns();
+    if (toolCallbacks.onExportInpCsv) toolCallbacks.onExportInpCsv();
+  });
+
+  // --- 1-CLICK LIGHTHOUSE (MOBILE & DESKTOP) ---
+  appsBar.querySelector('#btn-app-lh-mobile')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (toolCallbacks.onRunLighthouse) toolCallbacks.onRunLighthouse('mobile', false);
+  });
+
+  appsBar.querySelector('#btn-app-lh-desktop')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (toolCallbacks.onRunLighthouse) toolCallbacks.onRunLighthouse('desktop', false);
+  });
+
+  appsBar.querySelector('#btn-lh-run-mobile')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    closeAllDropdowns();
+    if (toolCallbacks.onRunLighthouse) toolCallbacks.onRunLighthouse('mobile', false);
+  });
+
+  appsBar.querySelector('#btn-lh-run-desktop')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    closeAllDropdowns();
+    if (toolCallbacks.onRunLighthouse) toolCallbacks.onRunLighthouse('desktop', false);
+  });
+
+  appsBar.querySelector('#btn-lh-run-local')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    closeAllDropdowns();
+    if (toolCallbacks.onRunLighthouse) toolCallbacks.onRunLighthouse('mobile', true);
+  });
+
+  appsBar.querySelector('#btn-lh-api-key')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    closeAllDropdowns();
+    if (toolCallbacks.onConfigurePsiKey) toolCallbacks.onConfigurePsiKey();
+  });
+
+  // --- ON-PAGE HIGHLIGHTS (HEADINGS & LINKS) ---
+  appsBar.querySelector('#btn-hl-headings')?.addEventListener('click', async (e) => {
+    e.stopPropagation();
+    closeAllDropdowns();
+    if (toolCallbacks.onToggleHeadingsHighlight) {
+      const active = await toolCallbacks.onToggleHeadingsHighlight();
+      if (showToast) showToast(active ? '🏷️ Headings (H1–H6) destacados na página!' : 'Destaques de Headings removidos.');
+    }
+  });
+
+  appsBar.querySelector('#btn-hl-links')?.addEventListener('click', async (e) => {
+    e.stopPropagation();
+    closeAllDropdowns();
+    if (toolCallbacks.onToggleLinksHighlight) {
+      const active = await toolCallbacks.onToggleLinksHighlight();
+      if (showToast) showToast(active ? '🔗 Links destacados na página (Internos, Subdomínios, Externos, Nofollow)!' : 'Destaques de Links removidos.');
+    }
+  });
+
+  appsBar.querySelector('#btn-hl-clear')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    closeAllDropdowns();
+    if (toolCallbacks.onClearAllHighlights) {
+      toolCallbacks.onClearAllHighlights();
+      if (showToast) showToast('🧹 Todos os destaques visuais foram limpos da página.');
+    }
+  });
+
+  // --- DEVTOOLS: DISABLE JS & DISABLE CSS ---
+  appsBar.querySelector('#btn-devtools-toggle-js')?.addEventListener('click', async (e) => {
+    e.stopPropagation();
+    closeAllDropdowns();
+    if (toolCallbacks.onToggleDisableJs) {
+      await toolCallbacks.onToggleDisableJs();
+    }
+  });
+
+  appsBar.querySelector('#btn-devtools-toggle-css')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    closeAllDropdowns();
+    if (toolCallbacks.onToggleDisableCss) {
+      toolCallbacks.onToggleDisableCss();
+    }
+  });
+
+  // --- DEVTOOLS: USER-AGENT OVERRIDE ---
+  const GOOGLEBOT_MOBILE = 'Mozilla/5.0 (Linux; Android 6.0.1; Nexus 5X Build/MMB29P) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.6723.116 Mobile Safari/537.36 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)';
+  const GOOGLEBOT_DESKTOP = 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)';
+  const BINGBOT = 'Mozilla/5.0 (compatible; bingbot/2.0; +http://www.bing.com/bingbot.htm)';
+
+  appsBar.querySelector('#btn-ua-googlebot-mobile')?.addEventListener('click', async (e) => {
+    e.stopPropagation();
+    closeAllDropdowns();
+    if (toolCallbacks.onSetUserAgent) {
+      await toolCallbacks.onSetUserAgent(GOOGLEBOT_MOBILE, 'Googlebot Smartphone');
+    }
+  });
+
+  appsBar.querySelector('#btn-ua-googlebot-desktop')?.addEventListener('click', async (e) => {
+    e.stopPropagation();
+    closeAllDropdowns();
+    if (toolCallbacks.onSetUserAgent) {
+      await toolCallbacks.onSetUserAgent(GOOGLEBOT_DESKTOP, 'Googlebot Desktop');
+    }
+  });
+
+  appsBar.querySelector('#btn-ua-bingbot')?.addEventListener('click', async (e) => {
+    e.stopPropagation();
+    closeAllDropdowns();
+    if (toolCallbacks.onSetUserAgent) {
+      await toolCallbacks.onSetUserAgent(BINGBOT, 'Bingbot');
+    }
+  });
+
+  appsBar.querySelector('#btn-ua-reset')?.addEventListener('click', async (e) => {
+    e.stopPropagation();
+    closeAllDropdowns();
+    if (toolCallbacks.onSetUserAgent) {
+      await toolCallbacks.onSetUserAgent('default', 'Padrão (Navegador)');
+    }
+  });
 }
