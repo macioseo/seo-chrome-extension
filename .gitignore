@@ -1,0 +1,11 @@
+# Build packages and archives
+*.zip
+*.tar.gz
+*.crx
+
+# OS and editor files
+.DS_Store
+Thumbs.db
+*.log
+.vscode/
+.idea/
