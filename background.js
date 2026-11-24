@@ -1,4 +1,4 @@
-// Maciota Technical SEO v2.6.7 - Service Worker (Background)
+// Maciota Technical SEO v2.6.8 - Service Worker (Background)
 // Manages Google Algorithm Updates, Search Central RSS, Sitemap verification,
 // URL variant probes, and keyboard commands with Manifest V3 ephemeral persistence.
 
@@ -339,6 +339,7 @@ async function checkRobotsTxt(targetUrl) {
         exists: true,
         status: 200,
         robotsUrl,
+        rawText: text,
         matchedRule: bestMatch.raw,
         pattern: bestMatch.pattern,
         reason: `BLOQUEADA: A URL corresponde à regra "${bestMatch.raw}" no robots.txt.`
@@ -351,6 +352,7 @@ async function checkRobotsTxt(targetUrl) {
         exists: true,
         status: 200,
         robotsUrl,
+        rawText: text,
         matchedRule: bestMatch.raw,
         pattern: bestMatch.pattern,
         reason: `LIBERADA: A URL foi permitida pela regra "${bestMatch.raw}".`
@@ -362,6 +364,7 @@ async function checkRobotsTxt(targetUrl) {
       exists: true,
       status: 200,
       robotsUrl,
+      rawText: text,
       matchedRule: null,
       reason: 'Nenhuma regra Disallow correspondente. Rastreamento liberado.'
     };
@@ -651,6 +654,96 @@ async function validateHreflangReturns(currentUrl, hreflangs) {
   }
 
   return { success: true, items: results };
+}
+
+// ---------------------------------------------------------------------------
+// 4.7. BATCH LINK STATUS CODE CHECKER (HTTP 200, 3xx, 4xx, 5xx)
+// ---------------------------------------------------------------------------
+
+async function checkLinksStatusBatch(urls) {
+  if (!Array.isArray(urls) || urls.length === 0) {
+    return { success: true, results: {} };
+  }
+
+  // Deduplicate and filter out javascript:, mailto:, tel:, #
+  const validUrls = Array.from(new Set(
+    urls.filter(u => typeof u === 'string' && (u.startsWith('http://') || u.startsWith('https://')))
+  ));
+
+  const results = {};
+  const concurrency = 6;
+  let index = 0;
+
+  async function probeWorker() {
+    while (index < validUrls.length) {
+      const i = index++;
+      const targetUrl = validUrls[i];
+      try {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 4000);
+
+        let res = null;
+        try {
+          // Attempt lightweight HEAD probe first
+          res = await fetch(targetUrl, {
+            method: 'HEAD',
+            signal: controller.signal,
+            cache: 'no-store',
+            redirect: 'follow'
+          });
+        } catch (headErr) {
+          // If HEAD fails (e.g. 405 Method Not Allowed), retry with lightweight GET
+          clearTimeout(timer);
+          const getCtrl = new AbortController();
+          const getTimer = setTimeout(() => getCtrl.abort(), 4000);
+          try {
+            res = await fetch(targetUrl, {
+              method: 'GET',
+              headers: { 'Range': 'bytes=0-0' },
+              signal: getCtrl.signal,
+              cache: 'no-store',
+              redirect: 'follow'
+            });
+          } finally {
+            clearTimeout(getTimer);
+          }
+        } finally {
+          clearTimeout(timer);
+        }
+
+        if (res) {
+          results[targetUrl] = {
+            status: res.status,
+            statusText: res.statusText || (res.status === 200 ? 'OK' : ''),
+            redirected: Boolean(res.redirected),
+            finalUrl: res.url || targetUrl,
+            ok: res.ok
+          };
+        } else {
+          results[targetUrl] = {
+            status: 0,
+            statusText: 'Erro de conexão',
+            ok: false
+          };
+        }
+      } catch (err) {
+        results[targetUrl] = {
+          status: 0,
+          statusText: err.name === 'AbortError' ? 'Timeout' : 'Erro',
+          error: err.message,
+          ok: false
+        };
+      }
+    }
+  }
+
+  const workers = [];
+  for (let w = 0; w < Math.min(concurrency, validUrls.length); w++) {
+    workers.push(probeWorker());
+  }
+  await Promise.all(workers);
+
+  return { success: true, results };
 }
 
 // ---------------------------------------------------------------------------
@@ -1099,6 +1192,7 @@ async function checkSslCertificate(targetUrl, nextHopProtocol = '', metaCsp = ''
   let expiresHeader = null;
   let ageHeader = null;
   let varyHeader = null;
+  let xRobotsTagHeader = null;
   let handshakeOk = true;
   let detectedTls = null;
   let tlsCipher = null;
@@ -1137,6 +1231,7 @@ async function checkSslCertificate(targetUrl, nextHopProtocol = '', metaCsp = ''
     expiresHeader = probeRes.headers.get('expires');
     ageHeader = probeRes.headers.get('age');
     varyHeader = probeRes.headers.get('vary');
+    xRobotsTagHeader = probeRes.headers.get('x-robots-tag');
 
     const altSvc = probeRes.headers.get('alt-svc') || '';
     if (altSvc.includes('h3')) {
@@ -1270,6 +1365,7 @@ async function checkSslCertificate(targetUrl, nextHopProtocol = '', metaCsp = ''
     tlsRecommendation: tlsEval.tlsRecommendation,
     tlsCipher: tlsCipher || null,
     securityHeaders: secHeaders,
+    xRobotsTag: xRobotsTagHeader || null,
     networkHeaders: {
       contentEncoding: contentEncodingHeader || null,
       lastModified: lastModifiedHeader || null,
@@ -2051,6 +2147,13 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   if (request.action === 'VALIDATE_HREFLANG_RETURNS') {
     validateHreflangReturns(request.currentUrl, request.hreflangs).then(sendResponse).catch((err) => {
       sendResponse({ success: false, items: [], error: err.message });
+    });
+    return true;
+  }
+
+  if (request.action === 'CHECK_LINKS_STATUS_BATCH') {
+    checkLinksStatusBatch(request.urls).then(sendResponse).catch((err) => {
+      sendResponse({ success: false, results: {}, error: err.message });
     });
     return true;
   }

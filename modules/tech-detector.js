@@ -566,7 +566,7 @@ export function renderTechHtml(analysis) {
               <div style="display:flex; align-items:center; justify-content:space-between; padding:6px 10px; background:var(--chip-bg); border:1px solid var(--border); border-radius:6px;">
                 <div>
                   <span style="font-weight:700; color:var(--text-main); font-size:14px;">${escapeHtml(item.name)}</span>
-                  ${item.version ? `<span style="font-size:14px; font-weight:700; padding:1px 6px; margin-left:6px; background:rgba(var(--accent-rgb),0.12); color:var(--accent); border:1px solid rgba(var(--accent-rgb),0.35); border-radius:4px;">v${escapeHtml(item.version)}</span>` : ''}
+                  ${item.version ? `<span style="font-size:14px; font-weight:800; padding:2px 8px; margin-left:6px; background:#0369a1; color:#ffffff; border-radius:4px; letter-spacing:0.3px;">v${escapeHtml(item.version)}</span>` : ''}
                   <div style="font-size:14px; color:var(--text-muted); margin-top:2px;">
                     ${escapeHtml(item.evidence)}
                   </div>

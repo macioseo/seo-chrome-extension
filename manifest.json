@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Maciota Technical SEO",
-  "version": "2.6.7",
+  "version": "2.6.8",
   "description": "Auditoria técnica de SEO e Core Web Vitals em tempo real. Metatags, performance, tags LGPD e diagnósticos para especialistas.",
   "permissions": [
     "storage",
@@ -9,7 +9,8 @@
     "alarms",
     "downloads",
     "debugger",
-    "tabs"
+    "tabs",
+    "clipboardWrite"
   ],
   "host_permissions": [
     "https://*/*",

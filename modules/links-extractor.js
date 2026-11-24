@@ -183,8 +183,24 @@ export function extractLinks() {
   return { counts, links, pageHeight, viewportHeight };
 }
 
-export function renderLinksHtml(data) {
+export function renderLinksHtml(data, statusMap = {}, isChecking = false) {
   const { counts, links, pageHeight } = data;
+
+  const totalChecked = Object.keys(statusMap).length;
+  let count200 = 0;
+  let count3xx = 0;
+  let countBroken = 0;
+  let countError = 0;
+
+  if (totalChecked > 0) {
+    Object.values(statusMap).forEach(r => {
+      if (!r) return;
+      if (r.status === 200) count200++;
+      else if (r.status >= 300 && r.status < 400) count3xx++;
+      else if (r.status >= 400) countBroken++;
+      else countError++;
+    });
+  }
 
   let html = `
     <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
@@ -226,22 +242,54 @@ export function renderLinksHtml(data) {
       </div>
     </div>
 
-    <!-- Tabela de Links Filtrável -->
-    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; flex-wrap:wrap; gap:6px;">
-      <div style="font-size:14px; font-weight:700; color:var(--text-main);">Listagem de Links Extraídos:</div>
-      <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
-        <button type="button" class="action-btn action-btn-secondary" id="btn-toggle-links-hl" style="font-size:14px; padding:3px 8px; cursor:pointer;" title="Destacar links com contornos coloridos diretamente na página (Interno, Subdomínio, Externo, Nofollow)">
+    ${totalChecked > 0 ? `
+      <!-- Resumo da Auditoria HTTP -->
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px; padding:10px 14px; background:var(--chip-bg); border:1px solid var(--border); border-radius:8px; font-size:14px;">
+        <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+          <strong style="color:var(--text-main);">📡 Auditoria de Status HTTP (${totalChecked} URLs):</strong>
+          <span class="audit-counter counter-good">✓ 200 OK: ${count200}</span>
+          <span class="audit-counter counter-warn">↗ 3xx Redir: ${count3xx}</span>
+          <span class="audit-counter ${countBroken > 0 ? 'counter-danger' : 'counter-good'}">✕ 4xx/5xx Quebrados: ${countBroken}</span>
+          ${countError > 0 ? `<span class="audit-counter" style="background:rgba(239,68,68,0.15); color:var(--danger); border:1px solid var(--danger);">⏱️ Erros/Timeout: ${countError}</span>` : ''}
+        </div>
+      </div>
+      ${countBroken > 0 ? `
+        <div style="background:rgba(239,68,68,0.1); border:1px solid var(--danger); border-radius:8px; padding:10px 14px; margin-bottom:12px; font-size:14px; color:var(--danger); line-height:1.4;">
+          🚨 <strong>${countBroken} link(s) quebrado(s) (4xx/5xx) detectado(s)!</strong> Links quebrados prejudicam o fluxo de PageRank interno e geram frustração ao usuário. Filtre abaixo para inspecionar e corrigir.
+        </div>
+      ` : ''}
+    ` : ''}
+
+    <!-- Barra de Ferramentas e Filtros -->
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; flex-wrap:wrap; gap:8px;">
+      <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+        <span style="font-size:14px; font-weight:700; color:var(--text-main);">Listagem de Links:</span>
+        <button type="button" class="action-btn action-btn-primary" id="btn-check-links-status" style="font-size:14px; padding:5px 12px; cursor:pointer;" ${isChecking ? 'disabled' : ''} title="Verifica assincronamente o status HTTP real (200, 301, 404, 500) de cada URL encontrada na página">
+          ${isChecking ? '⏳ Verificando Status HTTP...' : (totalChecked > 0 ? '🔄 Rechecar Status HTTP' : '⚡ Verificar Status HTTP dos Links')}
+        </button>
+        <button type="button" class="action-btn action-btn-secondary" id="btn-toggle-links-hl" style="font-size:14px; padding:5px 10px; cursor:pointer;" title="Destacar links com contornos coloridos diretamente na página">
           🎨 Destacar na Página
         </button>
-        <input type="text" id="links-search-input" placeholder="Buscar âncora ou URL..." style="background:var(--modal-card); color:var(--text-main); border:1px solid var(--modal-border); border-radius:6px; padding:4px 8px; font-size:14px; outline:none; width:160px;">
-        <select id="links-type-filter" class="settings-select" style="padding:3px 6px;">
+      </div>
+
+      <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+        <input type="text" id="links-search-input" placeholder="Buscar âncora ou URL..." style="background:var(--modal-card); color:var(--text-main); border:1px solid var(--modal-border); border-radius:6px; padding:5px 10px; font-size:14px; outline:none; width:170px;">
+        <select id="links-status-filter" class="settings-select" style="padding:4px 8px; font-size:14px;">
+          <option value="ALL">Todos os Status HTTP</option>
+          <option value="200">🟢 200 OK</option>
+          <option value="3xx">🟡 3xx Redirecionamentos</option>
+          <option value="broken">🔴 4xx/5xx Quebrados</option>
+          <option value="error">⏱️ Erros / Timeout</option>
+          <option value="pending">⚪ Não verificados</option>
+        </select>
+        <select id="links-type-filter" class="settings-select" style="padding:4px 8px; font-size:14px;">
           <option value="ALL">Todos os Tipos</option>
           <option value="internal">Apenas Internos</option>
           <option value="subdomain">Apenas Subdomínios</option>
           <option value="external">Apenas Externos</option>
           <option value="nofollow">Apenas Nofollow</option>
         </select>
-        <select id="links-zone-filter" class="settings-select" style="padding:3px 6px;">
+        <select id="links-zone-filter" class="settings-select" style="padding:4px 8px; font-size:14px;">
           <option value="ALL">Todas as Zonas</option>
           <option value="Menu">Menu / Topo</option>
           <option value="1ª Dobra">1ª Dobra</option>
@@ -251,19 +299,19 @@ export function renderLinksHtml(data) {
       </div>
     </div>
 
-    <div style="max-height:340px; overflow-y:auto; border:1px solid var(--modal-border); border-radius:8px;">
+    <div style="max-height:360px; overflow-y:auto; border:1px solid var(--modal-border); border-radius:8px;">
       <table class="audit-table" id="table-extracted-links">
         <thead>
           <tr>
-            <th style="width:12%;">Zona</th>
-            <th style="width:10%;">Altura Y</th>
-            <th style="width:12%;">Tipo</th>
+            <th style="width:11%;">Zona</th>
+            <th style="width:13%;">Status HTTP</th>
+            <th style="width:11%;">Tipo</th>
             <th style="width:30%;">Texto Âncora</th>
-            <th style="width:36%;">URL de Destino</th>
+            <th style="width:35%;">URL de Destino</th>
           </tr>
         </thead>
         <tbody>
-          ${renderLinkRows(links)}
+          ${renderLinkRows(links, statusMap)}
         </tbody>
       </table>
     </div>
@@ -272,9 +320,9 @@ export function renderLinksHtml(data) {
   return html;
 }
 
-export function renderLinkRows(linksToRender) {
+export function renderLinkRows(linksToRender, statusMap = {}) {
   if (linksToRender.length === 0) {
-    return '<tr><td colspan="5" style="text-align:center; padding:12px; color:var(--text-muted);">Nenhum link encontrado.</td></tr>';
+    return '<tr><td colspan="5" style="text-align:center; padding:14px; color:var(--text-muted); font-size:14px;">Nenhum link encontrado para os filtros selecionados.</td></tr>';
   }
 
   return linksToRender.map(l => {
@@ -283,16 +331,36 @@ export function renderLinkRows(linksToRender) {
     else if (l.zone === '1ª Dobra') zoneColor = 'var(--accent)';
     else if (l.zone === 'Rodapé') zoneColor = 'var(--warn)';
 
+    const res = statusMap[l.url];
+    let statusBadge = '<span class="badge-status" style="background:var(--chip); color:var(--text-muted); font-size:14px; border:1px solid var(--border);" title="Status HTTP ainda não verificado">Pendente</span>';
+    let statusClass = 'pending';
+
+    if (res) {
+      if (res.status === 200) {
+        statusBadge = '<span class="badge-status badge-200" style="font-size:14px;">200 OK</span>';
+        statusClass = '200';
+      } else if (res.status >= 300 && res.status < 400) {
+        statusBadge = `<span class="badge-status badge-300" style="font-size:14px;" title="Redireciona para: ${escapeHtml(res.finalUrl || '')}">${res.status} Redir ↗</span>`;
+        statusClass = '3xx';
+      } else if (res.status >= 400) {
+        statusBadge = `<span class="badge-status badge-400" style="font-size:14px; font-weight:800;" title="Erro HTTP: ${res.status} ${escapeHtml(res.statusText || '')}">${res.status} Quebrado ✕</span>`;
+        statusClass = 'broken';
+      } else {
+        statusBadge = `<span class="badge-status" style="background:rgba(239,68,68,0.15); color:var(--danger); font-size:14px; border:1px solid var(--danger);" title="${escapeHtml(res.error || res.statusText || 'Erro de rede')}">Erro / Timeout</span>`;
+        statusClass = 'error';
+      }
+    }
+
     return `
-      <tr data-zone="${l.zone}" data-type="${l.linkType}" data-text="${escapeHtml(l.text.toLowerCase())}" data-url="${escapeHtml(l.url.toLowerCase())}">
+      <tr data-zone="${l.zone}" data-type="${l.linkType}" data-status="${statusClass}" data-text="${escapeHtml(l.text.toLowerCase())}" data-url="${escapeHtml(l.url.toLowerCase())}">
         <td><span class="badge-status" style="background:var(--chip); border:1px solid var(--border); color:${zoneColor}; font-weight:700;">${l.zone}</span></td>
-        <td style="color:var(--text-muted); font-size:14px;">${l.absY}px</td>
+        <td>${statusBadge}</td>
         <td>
           <span style="font-size:14px; font-weight:700; color:${l.isSubdomain ? 'var(--warn)' : (l.isInternal ? 'var(--accent)' : 'var(--info)')};">
             ${l.isSubdomain ? 'Subdomínio' : (l.isInternal ? 'Interno' : 'Externo')}
           </span>
           ${l.isNofollow ? '<span style="font-size:14px; color:#f59e0b; margin-left:3px;">(NF)</span>' : ''}
-          ${l.isShadowDom ? '<span style="font-size:14px; background:rgba(168,85,247,0.2); color:#c084fc; border:1px solid rgba(168,85,247,0.4); padding:1px 3px; border-radius:3px; margin-left:3px;" title="Link em Web Component / Shadow DOM">Shadow</span>' : ''}
+          ${l.isShadowDom ? '<span style="font-size:14px; background:rgba(147,51,234,0.15); color:var(--info); border:1px solid rgba(147,51,234,0.35); padding:1px 3px; border-radius:3px; margin-left:3px;" title="Link em Web Component / Shadow DOM">Shadow</span>' : ''}
         </td>
         <td>
           <span style="${l.isEmptyAnchor ? 'color:var(--danger); font-style:italic;' : 'font-weight:600;'}">
