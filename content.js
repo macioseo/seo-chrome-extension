@@ -9547,7 +9547,7 @@ function getModalSkeletonHtml() {
       } catch (_) { }
     });
 
-    console.log('%c[Maciota Technical SEO v2.6.3] Barra inicializada. Pressione Alt+S para alternar exibição.', 'color:#facc15; font-weight:bold;');
+    console.log('%c[Maciota Technical SEO v2.6.9] Barra inicializada. Pressione Alt+S para alternar exibição.', 'color:#facc15; font-weight:bold;');
   }
 
   if (document.readyState === 'complete' || document.readyState === 'interactive') {

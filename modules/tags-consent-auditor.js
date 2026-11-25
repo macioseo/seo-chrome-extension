@@ -161,6 +161,38 @@ export function detectVisibleConsentButtons() {
   };
 }
 
+function isBannerElementVisible(el, minW = 160, minH = 70) {
+  if (!el) return false;
+  try {
+    const style = window.getComputedStyle(el);
+    if (style.display === 'none' || style.visibility === 'hidden' || parseFloat(style.opacity || '1') <= 0) {
+      return false;
+    }
+    const rect = el.getBoundingClientRect();
+    return rect.width >= minW && rect.height >= minH;
+  } catch (_) {
+    return false;
+  }
+}
+
+function getCookieValue(rawCookies, name) {
+  if (!rawCookies) return null;
+  const parts = rawCookies.split(';');
+  const prefix = name + '=';
+  for (let i = 0; i < parts.length; i++) {
+    const item = parts[i].trim();
+    if (item.startsWith(prefix)) {
+      const raw = item.slice(prefix.length);
+      try {
+        return decodeURIComponent(raw);
+      } catch (_) {
+        return raw;
+      }
+    }
+  }
+  return null;
+}
+
 // Robust CMP and Consent Status Detector (Piercing Shadow DOM & Checking Stored Consent)
 export function detectCmpStatus() {
   let cmpName = null;
@@ -168,14 +200,15 @@ export function detectCmpStatus() {
   let hasStoredConsent = false;
   const rawCookies = document.cookie || '';
 
-  // 1. AdOpt (Highly prevalent in Brazil / OLX)
+  // 1. AdOpt (goadopt.io — e.g. OLX)
+  const adoptAcceptBtn = document.getElementById('adopt-accept-all-button');
   const adoptDom = document.querySelector('adopt-controller, #adopt-banner, .adopt-banner, [id*="adopt"], [class*="adopt"], adopt-website, adopt-tag, iframe[src*="goadopt.io"]');
   const hasAdoptScript = Boolean(document.querySelector('script[src*="goadopt.io"], script[src*="adopt"]') || (typeof window !== 'undefined' && (window.AdOpt || window.__adopt || window.adopt)));
 
-  if (adoptDom || hasAdoptScript) {
+  if (adoptAcceptBtn || adoptDom || hasAdoptScript) {
     cmpName = 'AdOpt (LGPD)';
 
-    if (/_?adopt_?consent|adopt_id|goadopt/i.test(rawCookies)) {
+    if (/_?adopt_?consent|adopt_id|goadopt|olx_analytics_consent=granted|olx_marketing_consent=granted/i.test(rawCookies)) {
       hasStoredConsent = true;
     }
     try {
@@ -193,49 +226,28 @@ export function detectCmpStatus() {
       }
     } catch (_) {}
 
-    // Check banner visibility in DOM / Shadow DOM (must have real modal/banner dimensions >= 160x70, ignoring 40x40 floating icon)
-    if (adoptDom) {
+    if (adoptAcceptBtn && isBannerElementVisible(adoptAcceptBtn, 12, 12)) {
+      isVisible = true;
+    } else if (adoptDom) {
       if (adoptDom.shadowRoot) {
-        const shadow = adoptDom.shadowRoot;
-        const candidates = Array.from(shadow.querySelectorAll('.adopt-banner, .adopt-card, [class*="banner"], [class*="modal"], [class*="disclaimer"], div, section'));
+        const candidates = adoptDom.shadowRoot.querySelectorAll('.adopt-banner, .adopt-card, [class*="banner"], [class*="modal"], [class*="disclaimer"], div, section');
         for (const el of candidates) {
-          const style = window.getComputedStyle(el);
-          const rect = el.getBoundingClientRect();
-          if (
-            style.display !== 'none' &&
-            style.visibility !== 'hidden' &&
-            parseFloat(style.opacity || '1') > 0 &&
-            rect.width >= 160 &&
-            rect.height >= 70
-          ) {
+          if (isBannerElementVisible(el, 160, 70)) {
             isVisible = true;
             break;
           }
         }
-      } else {
-        const rect = adoptDom.getBoundingClientRect();
-        const style = window.getComputedStyle(adoptDom);
-        if (
-          style.display !== 'none' &&
-          style.visibility !== 'hidden' &&
-          parseFloat(style.opacity || '1') > 0 &&
-          rect.width >= 160 &&
-          rect.height >= 70
-        ) {
-          isVisible = true;
-        }
+      } else if (isBannerElementVisible(adoptDom, 160, 70)) {
+        isVisible = true;
       }
     }
 
-    // Heuristic fallback: Text-based search for visible AdOpt banner card in body
     if (!isVisible && !hasStoredConsent) {
       try {
         const candidates = document.querySelectorAll('div, section, aside, dialog');
         for (const el of candidates) {
           if (el.innerText && (el.innerText.includes('Controle sua privacidade') || (el.innerText.includes('AdOpt') && el.innerText.includes('cookies')))) {
-            const style = window.getComputedStyle(el);
-            const rect = el.getBoundingClientRect();
-            if (style.display !== 'none' && style.visibility !== 'hidden' && parseFloat(style.opacity || '1') > 0 && rect.width >= 160 && rect.height >= 70) {
+            if (isBannerElementVisible(el, 160, 70)) {
               isVisible = true;
               break;
             }
@@ -244,138 +256,235 @@ export function detectCmpStatus() {
       } catch (_) {}
     }
 
-    // If AdOpt is present, banner is NOT visible on screen, and any adopt storage/cookie exists, consent was already stored
-    if (!isVisible && !hasStoredConsent) {
-      try {
-        if (/adopt/i.test(rawCookies)) hasStoredConsent = true;
-      } catch (_) {}
+    if (!isVisible && !hasStoredConsent && /adopt/i.test(rawCookies)) {
+      hasStoredConsent = true;
     }
   }
 
-  // 2. OneTrust
+  // 2. OneTrust (OptanonAlertBoxClosed / lastConsentTs)
   if (!cmpName) {
-    const ot = document.querySelector('#onetrust-banner-sdk, #onetrust-consent-sdk');
-    if (ot) {
+    const otBanner = document.querySelector('#onetrust-banner-sdk');
+    const otSdk = otBanner || document.querySelector('#onetrust-consent-sdk') || (rawCookies.includes('OptanonConsent=') ? document.body : null);
+    if (otSdk) {
       cmpName = 'OneTrust';
-      const style = window.getComputedStyle(ot);
-      const rect = ot.getBoundingClientRect();
-      if (style.display !== 'none' && style.visibility !== 'hidden' && rect.height > 20) {
+      if (otBanner && isBannerElementVisible(otBanner, 160, 40)) {
         isVisible = true;
       }
-      if (rawCookies.includes('OptanonAlertBoxClosed') || rawCookies.includes('OptanonConsent')) {
+      const optanonVal = getCookieValue(rawCookies, 'OptanonConsent') || '';
+      if (rawCookies.includes('OptanonAlertBoxClosed=') || optanonVal.includes('lastConsentTs=')) {
         hasStoredConsent = true;
       }
     }
   }
 
-  // 3. Cookiebot
+  // 3. Usercentrics (#usercentrics-cmp-ui Shadow DOM, ignoring 64x64 .privacyButton / .fingerprint)
   if (!cmpName) {
-    const cb = document.querySelector('#CybotCookiebotDialog, #CookiebotWidget');
-    if (cb) {
-      cmpName = 'Cookiebot';
-      const style = window.getComputedStyle(cb);
-      if (style.display !== 'none' && style.visibility !== 'hidden') {
-        isVisible = true;
-      }
-      if (rawCookies.includes('CookieConsent=')) {
-        hasStoredConsent = true;
-      }
-    }
-  }
-
-  // 4. Iubenda
-  if (!cmpName) {
-    const iub = document.querySelector('#iubenda-cs-banner, .iubenda-cs-banner');
-    if (iub) {
-      cmpName = 'Iubenda';
-      const style = window.getComputedStyle(iub);
-      if (style.display !== 'none' && style.visibility !== 'hidden') {
-        isVisible = true;
-      }
-      if (rawCookies.match(/_iub_cs-[0-9]+/)) {
-        hasStoredConsent = true;
-      }
-    }
-  }
-
-  // 5. Complianz
-  if (!cmpName) {
-    const cmplz = document.querySelector('.cmplz-cookiebanner, #cmplz-cookiebanner');
-    if (cmplz) {
-      cmpName = 'Complianz';
-      const style = window.getComputedStyle(cmplz);
-      if (style.display !== 'none' && style.visibility !== 'hidden') {
-        isVisible = true;
-      }
-      if (rawCookies.includes('cmplz_consent_status=')) {
-        hasStoredConsent = true;
-      }
-    }
-  }
-
-  // 6. Usercentrics
-  if (!cmpName) {
-    const uc = document.querySelector('#usercentrics-root, div[data-testid="uc-default-wall"]');
+    const uc = document.querySelector('#usercentrics-cmp-ui, #usercentrics-root, div[data-testid="uc-default-wall"]');
     if (uc) {
       cmpName = 'Usercentrics';
       const root = uc.shadowRoot || uc;
-      const wall = root.querySelector('div[data-testid="uc-default-wall"]') || uc;
-      const style = window.getComputedStyle(wall);
-      if (style.display !== 'none' && style.visibility !== 'hidden') {
+      const wall = root.querySelector('.cmp-wrapper, div[data-testid="uc-default-wall"], [class*="cmp "], .main-wrapper');
+      if (wall && isBannerElementVisible(wall, 160, 70)) {
         isVisible = true;
       }
       if (rawCookies.includes('uc_user_interaction') || rawCookies.includes('uc_settings')) {
         hasStoredConsent = true;
       }
+      if (!hasStoredConsent && typeof window !== 'undefined' && Array.isArray(window.dataLayer)) {
+        for (let i = window.dataLayer.length - 1; i >= 0; i--) {
+          const item = window.dataLayer[i];
+          if (item && item.event === 'consent_status' && (item.type === 'EXPLICIT' || item.action === 'onAcceptAllServices')) {
+            hasStoredConsent = true;
+            break;
+          }
+        }
+      }
     }
   }
 
-  // 7. Didomi
+  // 4. Cookiebot (ignoring floating #CookiebotWidget icon)
+  if (!cmpName) {
+    const cbDialog = document.querySelector('#CybotCookiebotDialog');
+    const cbCookie = getCookieValue(rawCookies, 'CookieConsent');
+    if (cbDialog || cbCookie) {
+      cmpName = 'Cookiebot';
+      if (cbDialog && isBannerElementVisible(cbDialog, 160, 70)) {
+        isVisible = true;
+      }
+      if (cbCookie && (cbCookie.includes('explicit') || cbCookie.includes('necessary:true'))) {
+        hasStoredConsent = true;
+      }
+    }
+  }
+
+  // 5. Ketch CMP (_swb_consent_ Base64 interactive flag)
+  if (!cmpName) {
+    let swbRaw = getCookieValue(rawCookies, '_swb_consent_');
+    if (!swbRaw) {
+      try { swbRaw = localStorage.getItem('_swb_consent_'); } catch (_) {}
+    }
+    if (swbRaw || rawCookies.includes('_ketch_consent_v1_')) {
+      cmpName = 'Ketch CMP';
+      if (swbRaw) {
+        try {
+          const decoded = JSON.parse(atob(swbRaw));
+          if (decoded && decoded.interactive === true) {
+            hasStoredConsent = true;
+          }
+        } catch (_) {}
+      }
+    }
+  }
+
+  // 6. Shopify Customer Privacy Native (_shopify_cmp: 3.amp = pending, 3PAM. = granted)
+  if (!cmpName) {
+    const shopifyCmp = getCookieValue(rawCookies, '_shopify_cmp');
+    const shopifyBanner = document.querySelector('#shopify-pc__banner, .shopify-pc__banner__dialog');
+    if (shopifyCmp || shopifyBanner) {
+      cmpName = 'Shopify Customer Privacy (Nativo)';
+      if (shopifyBanner && isBannerElementVisible(shopifyBanner, 160, 50)) {
+        isVisible = true;
+      }
+      if (shopifyCmp) {
+        const prefix = shopifyCmp.split('.')[0] || '';
+        if (/[PAM]/i.test(prefix)) {
+          hasStoredConsent = true;
+        }
+      }
+    }
+  }
+
+  // 7. Wix Native Consent Policy (temp: true = pending, !temp && ts = confirmed)
+  if (!cmpName) {
+    const wixPolicy = getCookieValue(rawCookies, 'consent-policy');
+    if (wixPolicy && (rawCookies.includes('_wixCIDX') || rawCookies.includes('_wix_browser_sess') || wixPolicy.includes('"ess"'))) {
+      cmpName = 'Wix Consent Policy (Nativo)';
+      try {
+        const parsed = JSON.parse(wixPolicy);
+        if (parsed && !parsed.temp && parsed.ts) {
+          hasStoredConsent = true;
+        }
+      } catch (_) {}
+    }
+  }
+
+  // 8. TrustArc / Squarespace (notice_behavior alone is NOT consent; cmapi_cookie_privacy / notice_gdpr_prefs IS)
+  if (!cmpName) {
+    const trusteBtn = document.querySelector('#truste-consent-button');
+    const trusteEl = document.querySelector('#truste-consent-track, .truste_box_overlay, #truste-banner, script[src*="truste.com"], script[src*="trustarc.com"]') ||
+                     (typeof window !== 'undefined' && (window.truste || window.TrustArc)) ||
+                     (rawCookies.includes('notice_behavior=') || rawCookies.includes('cmapi_cookie_privacy='));
+    if (trusteBtn || trusteEl) {
+      cmpName = 'TrustArc (TrustE)';
+      const banner = document.querySelector('#truste-consent-track, .truste_box_overlay, #truste-banner');
+      if ((banner && isBannerElementVisible(banner, 160, 50)) || (trusteBtn && isBannerElementVisible(trusteBtn, 12, 12))) {
+        isVisible = true;
+      }
+      if (
+        rawCookies.includes('cmapi_cookie_privacy=permit') ||
+        rawCookies.includes('notice_gdpr_prefs=') ||
+        rawCookies.includes('notice_preferences=')
+      ) {
+        hasStoredConsent = true;
+      } else {
+        try {
+          if (localStorage.getItem('truste.eu.cookie.cmapi_cookie_privacy') || localStorage.getItem('truste.eu.cookie.notice_gdpr_prefs')) {
+            hasStoredConsent = true;
+          }
+        } catch (_) {}
+      }
+    }
+  }
+
+  // 9. Iubenda
+  if (!cmpName) {
+    const iub = document.querySelector('#iubenda-cs-banner, .iubenda-cs-banner');
+    if (iub) {
+      cmpName = 'Iubenda';
+      if (isBannerElementVisible(iub, 160, 50)) isVisible = true;
+      if (/_iub_cs-[0-9]+/.test(rawCookies)) hasStoredConsent = true;
+    }
+  }
+
+  // 10. Complianz
+  if (!cmpName) {
+    const cmplz = document.querySelector('.cmplz-cookiebanner, #cmplz-cookiebanner');
+    if (cmplz) {
+      cmpName = 'Complianz';
+      if (isBannerElementVisible(cmplz, 160, 50)) isVisible = true;
+      if (rawCookies.includes('cmplz_consent_status=')) hasStoredConsent = true;
+    }
+  }
+
+  // 11. Didomi
   if (!cmpName) {
     const didomi = document.querySelector('#didomi-host, #didomi-notice');
     if (didomi) {
       cmpName = 'Didomi';
-      const style = window.getComputedStyle(didomi);
-      if (style.display !== 'none' && style.visibility !== 'hidden') {
-        isVisible = true;
-      }
-      if (rawCookies.includes('didomi_token')) {
-        hasStoredConsent = true;
-      }
+      if (isBannerElementVisible(didomi, 160, 50)) isVisible = true;
+      if (rawCookies.includes('didomi_token')) hasStoredConsent = true;
     }
   }
 
-  // 8. CookieYes
+  // 12. CookieYes
   if (!cmpName) {
     const cy = document.querySelector('.cky-consent-container, #cky-consent-banner');
     if (cy) {
       cmpName = 'CookieYes';
-      const style = window.getComputedStyle(cy);
-      if (style.display !== 'none' && style.visibility !== 'hidden') {
-        isVisible = true;
-      }
-      if (rawCookies.includes('cookieyes-consent')) {
-        hasStoredConsent = true;
-      }
+      if (isBannerElementVisible(cy, 160, 50)) isVisible = true;
+      if (rawCookies.includes('cookieyes-consent')) hasStoredConsent = true;
     }
   }
 
-  // 9. Axeptio
+  // 13. Axeptio
   if (!cmpName) {
     const ax = document.querySelector('#axeptio_overlay, .axeptio_mount');
     if (ax) {
       cmpName = 'Axeptio';
-      const style = window.getComputedStyle(ax);
-      if (style.display !== 'none' && style.visibility !== 'hidden') {
-        isVisible = true;
-      }
-      if (rawCookies.includes('axeptio_authorized_vendors')) {
+      if (isBannerElementVisible(ax, 160, 50)) isVisible = true;
+      if (rawCookies.includes('axeptio_authorized_vendors')) hasStoredConsent = true;
+    }
+  }
+
+  // 14. WordPress WP Consent API (wp_consent_*)
+  if (!cmpName && rawCookies.includes('wp_consent_')) {
+    cmpName = 'WP Consent API (WordPress)';
+    if (/wp_consent_(statistics|marketing|preferences)=(allow|deny)/.test(rawCookies)) {
+      hasStoredConsent = true;
+    }
+  }
+
+  // 15. Nuvemshop Native (cookie_consent=1 + tn_track)
+  if (!cmpName && (rawCookies.includes('tn_track=') || rawCookies.includes('cookie_consent='))) {
+    cmpName = 'Nuvemshop CMP (Nativo)';
+    if (/cookie_consent=(1|true)/.test(rawCookies)) {
+      hasStoredConsent = true;
+    }
+  }
+
+  // 16. Cookie Banner wpcb (BigCommerce / WP: wpcb=dismiss)
+  if (!cmpName && rawCookies.includes('wpcb=')) {
+    cmpName = 'Cookie Banner (wpcb)';
+    if (/wpcb=(dismiss|accept|1|true)/i.test(rawCookies)) {
+      hasStoredConsent = true;
+    }
+  }
+
+  // 17. VTEX IO / Custom CMP via localStorage['cookies_category'] or dataLayer cookies_consent
+  if (!cmpName) {
+    let cookiesCat = null;
+    try { cookiesCat = localStorage.getItem('cookies_category'); } catch (_) {}
+    const hasDlCookiesConsent = typeof window !== 'undefined' && Array.isArray(window.dataLayer) &&
+      window.dataLayer.some(e => e && e.eventCategory === 'cookies_consent');
+    if (cookiesCat || hasDlCookiesConsent) {
+      cmpName = 'CMP Custom (cookies_category)';
+      if ((cookiesCat && cookiesCat.length > 2) || hasDlCookiesConsent) {
         hasStoredConsent = true;
       }
     }
   }
 
-  // 10. Dell VCR (Visitor Consent & Rights / Dell Privacy Engine)
+  // 18. Dell VCR (Visitor Consent & Rights / Dell Privacy Engine)
   if (!cmpName) {
     const isDellVcr = Boolean(
       document.querySelector('script[src*="vcr.dell.com"], script[src*="vcr-sdk"]') ||
@@ -384,53 +493,22 @@ export function detectCmpStatus() {
     );
     if (isDellVcr) {
       cmpName = 'Dell VCR (Visitor Consent & Rights)';
-      const vcrBanner = document.querySelector('[id*="vcr"], [class*="vcr"], [id*="cookie"], [class*="cookie"], [id*="privacy"], [class*="privacy"]');
-      if (vcrBanner) {
-        const style = window.getComputedStyle(vcrBanner);
-        const rect = vcrBanner.getBoundingClientRect();
-        if (style.display !== 'none' && style.visibility !== 'hidden' && rect.height > 10) {
-          isVisible = true;
-        }
+      const vcrBanner = document.querySelector('[id*="vcr"], [class*="vcr"], #dell-privacy, #dell-cookie-banner');
+      if (vcrBanner && isBannerElementVisible(vcrBanner, 160, 50)) {
+        isVisible = true;
       }
       if (rawCookies.includes('dell_consent') || rawCookies.includes('vcr_consent') || rawCookies.includes('notice_gdpr_prefs')) {
         hasStoredConsent = true;
       }
-      if (!isVisible && !hasStoredConsent) {
-        isVisible = true;
-      }
     }
   }
 
-  // 11. TrustArc / TrustE (Used by Dell, IBM, Oracle, Intel, etc.)
-  if (!cmpName) {
-    const trusteEl = document.querySelector('#truste-consent-track, #truste-consent-button, .truste_box_overlay, #truste-banner, script[src*="truste.com"], script[src*="trustarc.com"]') ||
-                     (typeof window !== 'undefined' && (window.truste || window.TrustArc));
-    if (trusteEl) {
-      cmpName = 'TrustArc (TrustE)';
-      const banner = document.querySelector('#truste-consent-track, .truste_box_overlay, #truste-banner, div[class*="truste"]');
-      if (banner) {
-        const style = window.getComputedStyle(banner);
-        if (style.display !== 'none' && style.visibility !== 'hidden') {
-          isVisible = true;
-        }
-      }
-      if (rawCookies.includes('notice_gdpr_prefs') || rawCookies.includes('notice_preferences') || rawCookies.includes('truste.eu.cookie')) {
-        hasStoredConsent = true;
-      }
-      if (!isVisible && !hasStoredConsent) {
-        isVisible = true;
-      }
-    }
-  }
-
-  // 12. Generic CMP Detection (Fallback by ID / Class)
+  // 19. Generic CMP Detection (Fallback by ID / Class)
   if (!cmpName) {
     const generic = document.querySelector('[id*="cookie-banner"], [id*="cookie-consent"], [id*="cookie-notice"], [class*="cookie-banner"], [class*="cookie-consent"], [id*="privacy-banner"], [class*="privacy-banner"]');
     if (generic) {
       cmpName = 'Banner CMP Genérico';
-      const style = window.getComputedStyle(generic);
-      const rect = generic.getBoundingClientRect();
-      if (style.display !== 'none' && style.visibility !== 'hidden' && rect.height > 20) {
+      if (isBannerElementVisible(generic, 160, 40)) {
         isVisible = true;
       }
     }
