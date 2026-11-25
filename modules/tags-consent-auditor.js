@@ -125,15 +125,20 @@ export function detectVisibleConsentButtons() {
     }
   }
 
-  // Also check inside open shadow roots
+  // Also check inside open shadow roots (excluding our own extension host and hidden/0x0 elements)
   if (!foundAccept) {
     const customElements = document.querySelectorAll('*');
     for (const el of customElements) {
+      if (el.id && (el.id.includes('seo-subtitles') || el.id.includes('maciota'))) continue;
       if (el.shadowRoot) {
         const shadowButtons = Array.from(el.shadowRoot.querySelectorAll('button, a, div[role="button"]'));
         for (const btn of shadowButtons) {
           const text = (btn.textContent || '').trim().toLowerCase().replace(/\s+/g, ' ');
           if (!text || text.length > 45) continue;
+          const rect = btn.getBoundingClientRect();
+          const style = window.getComputedStyle(btn);
+          const isBtnVisible = style.display !== 'none' && style.visibility !== 'hidden' && parseFloat(style.opacity || '1') > 0 && rect.width > 12 && rect.height > 12;
+          if (!isBtnVisible) continue;
           if (acceptKeywords.some(k => text === k || (k.includes(' ') && text.includes(k)))) {
             foundAccept = true;
             sampleButtonText = (btn.textContent || '').trim();
@@ -170,45 +175,67 @@ export function detectCmpStatus() {
   if (adoptDom || hasAdoptScript) {
     cmpName = 'AdOpt (LGPD)';
 
-    if (rawCookies.includes('_adopt_consent') || rawCookies.includes('adopt_consent')) {
+    if (/_?adopt_?consent|adopt_id|goadopt/i.test(rawCookies)) {
       hasStoredConsent = true;
     }
     try {
-      if (localStorage.getItem('@adopt:consent') || localStorage.getItem('adopt_consent') || localStorage.getItem('adopt_preferences')) {
-        hasStoredConsent = true;
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i) || '';
+        if (/adopt/i.test(k)) {
+          const val = String(localStorage.getItem(k) || '');
+          if (val && val !== 'null' && val !== 'undefined' && !val.includes('"accepted":false')) {
+            if (/consent|pref|accept|disclaimer|visitor|status|id/i.test(k) || val.includes('consent')) {
+              hasStoredConsent = true;
+              break;
+            }
+          }
+        }
       }
     } catch (_) {}
 
-    // Check banner visibility in DOM / Shadow DOM / Text
+    // Check banner visibility in DOM / Shadow DOM (must have real modal/banner dimensions >= 160x70, ignoring 40x40 floating icon)
     if (adoptDom) {
       if (adoptDom.shadowRoot) {
         const shadow = adoptDom.shadowRoot;
-        const banner = shadow.querySelector('.adopt-banner, .adopt-card, [class*="banner"], [class*="modal"]') || shadow.firstElementChild;
-        if (banner) {
-          const style = window.getComputedStyle(banner);
-          if (style.display !== 'none' && style.visibility !== 'hidden' && style.opacity !== '0') {
+        const candidates = Array.from(shadow.querySelectorAll('.adopt-banner, .adopt-card, [class*="banner"], [class*="modal"], [class*="disclaimer"], div, section'));
+        for (const el of candidates) {
+          const style = window.getComputedStyle(el);
+          const rect = el.getBoundingClientRect();
+          if (
+            style.display !== 'none' &&
+            style.visibility !== 'hidden' &&
+            parseFloat(style.opacity || '1') > 0 &&
+            rect.width >= 160 &&
+            rect.height >= 70
+          ) {
             isVisible = true;
+            break;
           }
-        } else if (shadow.innerHTML && shadow.innerHTML.length > 30) {
-          isVisible = true;
         }
       } else {
         const rect = adoptDom.getBoundingClientRect();
         const style = window.getComputedStyle(adoptDom);
-        if (style.display !== 'none' && style.visibility !== 'hidden' && (rect.height > 10 || adoptDom.scrollHeight > 10 || adoptDom.children.length > 0)) {
+        if (
+          style.display !== 'none' &&
+          style.visibility !== 'hidden' &&
+          parseFloat(style.opacity || '1') > 0 &&
+          rect.width >= 160 &&
+          rect.height >= 70
+        ) {
           isVisible = true;
         }
       }
     }
 
-    // Heuristic fallback: Text-based search for AdOpt banner card in body
+    // Heuristic fallback: Text-based search for visible AdOpt banner card in body
     if (!isVisible && !hasStoredConsent) {
       try {
         const candidates = document.querySelectorAll('div, section, aside, dialog');
         for (const el of candidates) {
           if (el.innerText && (el.innerText.includes('Controle sua privacidade') || (el.innerText.includes('AdOpt') && el.innerText.includes('cookies')))) {
             const style = window.getComputedStyle(el);
-            if (style.display !== 'none' && style.visibility !== 'hidden') {
+            const rect = el.getBoundingClientRect();
+            if (style.display !== 'none' && style.visibility !== 'hidden' && parseFloat(style.opacity || '1') > 0 && rect.width >= 160 && rect.height >= 70) {
               isVisible = true;
               break;
             }
@@ -217,9 +244,11 @@ export function detectCmpStatus() {
       } catch (_) {}
     }
 
-    // If AdOpt script or tag exists and user never consented, banner is functionally active
-    if (!isVisible && !hasStoredConsent && (adoptDom || hasAdoptScript)) {
-      isVisible = true;
+    // If AdOpt is present, banner is NOT visible on screen, and any adopt storage/cookie exists, consent was already stored
+    if (!isVisible && !hasStoredConsent) {
+      try {
+        if (/adopt/i.test(rawCookies)) hasStoredConsent = true;
+      } catch (_) {}
     }
   }
 

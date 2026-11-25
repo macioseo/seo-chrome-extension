@@ -4517,7 +4517,13 @@ const state = {
     }
 
     if (cfg.tags !== false) {
-      const q = state.tagsQuick || quickScanTags();
+      const q = (state.tagsAnalysis && state.tagsAnalysis.summary)
+        ? {
+            count: state.tagsAnalysis.summary.tagsCount || 0,
+            hasIssue: (state.tagsAnalysis.summary.issuesCount || 0) > 0 || Boolean(state.tagsAnalysis.summary.gaHasFalseConsent),
+            hasMarketing: (state.tagsAnalysis.cookies || []).some(c => c.category === 'Marketing')
+          }
+        : quickScanTags();
       let tState = 'ok';
       let tVal = `${q.count} tag${q.count > 1 ? 's' : ''}`;
       if (q.hasIssue) {
