@@ -568,15 +568,27 @@ const state = {
   };
 
   function isCurrentUrlExcluded() {
-    const host = window.location.hostname ? window.location.hostname.toLowerCase() : '';
-    if (!host) return false;
+    const rawHost = window.location.hostname ? window.location.hostname.toLowerCase() : '';
+    if (!rawHost) return false;
+    const normHost = rawHost.replace(/^www\./i, '');
+    const currentPath = (window.location.pathname || '/').toLowerCase();
     const list = currentSettings.excludedUrls || [];
     return list.some((pattern) => {
-      let p = String(pattern || '').trim().toLowerCase();
+      let raw = String(pattern || '').trim().toLowerCase();
+      if (!raw) return false;
+      raw = raw.replace(/^https?:\/\//i, '').replace(/^\*\./, '').replace(/^www\./i, '').trim();
+      if (!raw) return false;
+      const slashIdx = raw.indexOf('/');
+      if (slashIdx !== -1) {
+        const pHost = raw.slice(0, slashIdx).trim();
+        const pPath = raw.slice(slashIdx).trim() || '/';
+        if (!pHost) return false;
+        const hostMatches = normHost === pHost || normHost.endsWith('.' + pHost);
+        return hostMatches && currentPath.startsWith(pPath);
+      }
+      const p = raw.replace(/\.+$/, '');
       if (!p) return false;
-      p = p.replace(/^https?:\/\//i, '').replace(/\/.*$/, '').trim();
-      if (!p) return false;
-      return host === p || host.endsWith('.' + p) || p.endsWith('.' + host) || (p.length > 3 && host.includes(p));
+      return normHost === p || normHost.endsWith('.' + p);
     });
   }
 

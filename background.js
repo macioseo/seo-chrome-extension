@@ -1417,9 +1417,11 @@ async function savePersistentFile({ folder, domain, filename, content, mimeType 
     const excludedUrls = settingsData?.seo_subtitles_settings?.excludedUrls || [];
     const safeDom = String(domain || '').toLowerCase().replace(/^www\./i, '');
     const isExcluded = excludedUrls.some((pattern) => {
-      let p = String(pattern || '').trim().toLowerCase().replace(/^https?:\/\//i, '').replace(/\/.*$/, '').trim();
+      let raw = String(pattern || '').trim().toLowerCase().replace(/^https?:\/\//i, '').replace(/^\*\./, '').replace(/^www\./i, '').trim();
+      if (!raw) return false;
+      const p = raw.split('/')[0].replace(/\.+$/, '');
       if (!p) return false;
-      return safeDom === p || safeDom.endsWith('.' + p) || p.endsWith('.' + safeDom) || (p.length > 3 && safeDom.includes(p));
+      return safeDom === p || safeDom.endsWith('.' + p);
     });
     if (isExcluded) {
       console.log('[Maciota SEO] Download persistente bloqueado para domínio excluído:', safeDom);

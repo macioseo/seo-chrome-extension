@@ -268,16 +268,30 @@ export function buildInpCsvData(state) {
   return { headers, rows };
 }
 
+function isDomainOrHostExcluded(rawHost, excludedList, rawPath = '/') {
+  const normHost = String(rawHost || '').toLowerCase().replace(/^www\./i, '');
+  if (!normHost || !Array.isArray(excludedList) || excludedList.length === 0) return false;
+  const normPath = String(rawPath || '/').toLowerCase();
+  return excludedList.some((pattern) => {
+    let raw = String(pattern || '').trim().toLowerCase().replace(/^https?:\/\//i, '').replace(/^\*\./, '').replace(/^www\./i, '').trim();
+    if (!raw) return false;
+    const slashIdx = raw.indexOf('/');
+    if (slashIdx !== -1) {
+      const pHost = raw.slice(0, slashIdx).trim();
+      const pPath = raw.slice(slashIdx).trim() || '/';
+      if (!pHost) return false;
+      return (normHost === pHost || normHost.endsWith('.' + pHost)) && normPath.startsWith(pPath);
+    }
+    const p = raw.replace(/\.+$/, '');
+    if (!p) return false;
+    return normHost === p || normHost.endsWith('.' + p);
+  });
+}
+
 export function isPersistentActiveForDomain(settings, domain = getCleanDomain()) {
   if (!settings) return false;
   const list = settings.excludedUrls || [];
-  const dom = String(domain || '').toLowerCase().replace(/^www\./i, '');
-  const isExcluded = list.some((pattern) => {
-    let p = String(pattern || '').trim().toLowerCase().replace(/^https?:\/\//i, '').replace(/\/.*$/, '').trim();
-    if (!p) return false;
-    return dom === p || dom.endsWith('.' + p) || p.endsWith('.' + dom) || (p.length > 3 && dom.includes(p));
-  });
-  if (isExcluded) return false;
+  if (isDomainOrHostExcluded(domain, list)) return false;
 
   if (settings.persistentGlobal) return true;
   const map = settings.persistentDomains || {};
@@ -346,15 +360,13 @@ export async function checkAutoSaveEligibility(rawUrl, settings = {}) {
   const excludedList = settings.excludedUrls || [];
   if (excludedList.length > 0) {
     let host = '';
+    let path = '/';
     try {
-      host = new URL(rawUrl || window.location.href).hostname.toLowerCase();
+      const parsed = new URL(rawUrl || window.location.href);
+      host = parsed.hostname.toLowerCase();
+      path = parsed.pathname.toLowerCase() || '/';
     } catch (_) {}
-    const isExcluded = excludedList.some((pattern) => {
-      let p = String(pattern || '').trim().toLowerCase().replace(/^https?:\/\//i, '').replace(/\/.*$/, '').trim();
-      if (!p) return false;
-      return host === p || host.endsWith('.' + p) || p.endsWith('.' + host) || (p.length > 3 && host.includes(p));
-    });
-    if (isExcluded) {
+    if (isDomainOrHostExcluded(host, excludedList, path)) {
       return {
         allowed: false,
         reason: 'url_excluded',
