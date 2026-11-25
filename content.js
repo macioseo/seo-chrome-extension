@@ -3705,12 +3705,14 @@ const state = {
       return;
     }
 
+    hudContainer.style.display = 'flex';
+
     if (state.isMinimized) {
       hudContainer.innerHTML = `
-        <div class="seo-minimized-pill" id="btn-maximize-hud" role="button" tabindex="0" title="Abrir Maciota Technical SEO [Alt+S]">
+        <div class="seo-minimized-pill" id="btn-maximize-hud" role="button" tabindex="0" title="Abrir Maciota Technical SEO [Alt+S]" style="background:var(--surface); color:var(--text); border:1px solid var(--border);">
           <span class="hud-radar-dot"></span>
-          <span>Maciota Technical SEO</span>
-          <span style="font-size:14px; opacity:0.7;">(Alt+S)</span>
+          <span>Maciota SEO</span>
+          <span style="font-size:13px; color:var(--text-2);">(Alt+S)</span>
         </div>
       `;
       const btnMax = shadowRoot.getElementById('btn-maximize-hud');
@@ -3733,7 +3735,8 @@ const state = {
       return;
     }
 
-    hudContainer.style.display = 'flex';
+    const oldMinPill = shadowRoot.getElementById('btn-maximize-hud');
+    if (oldMinPill) oldMinPill.remove();
 
     let appsBarSlot = shadowRoot.getElementById('hud-apps-bar-slot');
     if (!appsBarSlot) {
@@ -5860,11 +5863,47 @@ function getModalSkeletonHtml() {
       });
     });
 
+    let lastToggleShortcutTs = 0;
+    function handleToggleShortcut() {
+      const now = Date.now();
+      if (now - lastToggleShortcutTs < 250) return;
+      lastToggleShortcutTs = now;
+      if (isCurrentUrlExcluded()) return;
+
+      if (!currentSettings.visible) {
+        currentSettings.visible = true;
+        saveSettings({ visible: true });
+        setBarCollapsed(false);
+        return;
+      }
+
+      if (state.isModalOpen) {
+        closeAuditModal();
+      } else {
+        if (state.isMinimized) {
+          setBarCollapsed(false);
+        }
+        openAuditModal();
+      }
+    }
+    window.__maciotaHandleToggleShortcut = handleToggleShortcut;
+
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape' && state.isModalOpen) {
         closeAuditModal();
+        return;
       }
-    });
+      if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && (e.code === 'KeyS' || (e.key && e.key.toLowerCase() === 's'))) {
+        const active = document.activeElement;
+        const tag = active && active.tagName ? active.tagName.toUpperCase() : '';
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (active && active.isContentEditable)) {
+          return;
+        }
+        e.preventDefault();
+        e.stopPropagation();
+        handleToggleShortcut();
+      }
+    }, true);
 
     setupKeyboardAndFocusListeners();
     initCardHelpStates();
@@ -9228,6 +9267,7 @@ function getModalSkeletonHtml() {
       chrome.storage.local.get(['maciota.barCollapsed'], (bRes) => {
         if (bRes && typeof bRes['maciota.barCollapsed'] === 'boolean') {
           state.isMinimized = bRes['maciota.barCollapsed'];
+          updateHudView();
         }
       });
       storageArea.get(['seo_subtitles_settings', 'maciota.theme', 'maciota.csvSeparator'], (result) => {
@@ -9385,12 +9425,12 @@ function getModalSkeletonHtml() {
       return;
     }
     if (request.action === 'TOGGLE_SUBTITLES') {
-      if (state.isModalOpen) {
+      if (typeof window.__maciotaHandleToggleShortcut === 'function') {
+        window.__maciotaHandleToggleShortcut();
+      } else if (state.isModalOpen) {
         closeAuditModal();
       } else {
-        if (state.isMinimized) {
-          setBarCollapsed(false);
-        }
+        if (state.isMinimized) setBarCollapsed(false);
         openAuditModal();
       }
       sendResponse({ isModalOpen: state.isModalOpen });
