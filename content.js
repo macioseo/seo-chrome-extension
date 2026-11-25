@@ -1,5 +1,5 @@
 
-// Maciota Technical SEO v2.6.8 - Content Script
+// Maciota Technical SEO v2.6.9 - Content Script
 // Real-time, ultra-lightweight SEO Subtitle HUD & Full Audit Engine
 
 (function () {
