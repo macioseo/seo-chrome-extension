@@ -1,4 +1,4 @@
-// Maciota Technical SEO v2.6.9 - Service Worker (Background)
+// Maciota Technical SEO v2.7.0 - Service Worker (Background)
 // Manages Google Algorithm Updates, Search Central RSS, Sitemap verification,
 // URL variant probes, and keyboard commands with Manifest V3 ephemeral persistence.
 
