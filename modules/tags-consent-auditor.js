@@ -129,21 +129,21 @@ export function detectVisibleConsentButtons() {
   if (!foundAccept) {
     const customElements = document.querySelectorAll('*');
     for (const el of customElements) {
-      if (el.id && (el.id.includes('seo-subtitles') || el.id.includes('maciota'))) continue;
-      if (el.shadowRoot) {
-        const shadowButtons = Array.from(el.shadowRoot.querySelectorAll('button, a, div[role="button"]'));
-        for (const btn of shadowButtons) {
-          const text = (btn.textContent || '').trim().toLowerCase().replace(/\s+/g, ' ');
-          if (!text || text.length > 45) continue;
-          const rect = btn.getBoundingClientRect();
-          const style = window.getComputedStyle(btn);
-          const isBtnVisible = style.display !== 'none' && style.visibility !== 'hidden' && parseFloat(style.opacity || '1') > 0 && rect.width > 12 && rect.height > 12;
-          if (!isBtnVisible) continue;
-          if (acceptKeywords.some(k => text === k || (k.includes(' ') && text.includes(k)))) {
-            foundAccept = true;
-            sampleButtonText = (btn.textContent || '').trim();
-            break;
-          }
+      if (!el.shadowRoot) continue;
+      const elId = typeof el.id === 'string' ? el.id : (el.getAttribute?.('id') || '');
+      if (elId && (elId.includes('seo-subtitles') || elId.includes('maciota'))) continue;
+      const shadowButtons = Array.from(el.shadowRoot.querySelectorAll('button, a, div[role="button"]'));
+      for (const btn of shadowButtons) {
+        const text = (btn.textContent || '').trim().toLowerCase().replace(/\s+/g, ' ');
+        if (!text || text.length > 45) continue;
+        const rect = btn.getBoundingClientRect();
+        const style = window.getComputedStyle(btn);
+        const isBtnVisible = style.display !== 'none' && style.visibility !== 'hidden' && parseFloat(style.opacity || '1') > 0 && rect.width > 12 && rect.height > 12;
+        if (!isBtnVisible) continue;
+        if (acceptKeywords.some(k => text === k || (k.includes(' ') && text.includes(k)))) {
+          foundAccept = true;
+          sampleButtonText = (btn.textContent || '').trim();
+          break;
         }
       }
       if (foundAccept) break;
