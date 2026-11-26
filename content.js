@@ -727,8 +727,9 @@ const state = {
       state.canonicalText = 'Ausente';
     } else {
       try {
-        const canonicalUrl = new URL(state.canonical, window.location.href).href;
-        if (canonicalUrl === window.location.href) {
+        const canonicalUrl = new URL(state.canonical, window.location.href).href.split('#')[0];
+        const currentUrl = window.location.href.split('#')[0];
+        if (canonicalUrl === currentUrl) {
           state.canonicalStatus = 'good';
           state.canonicalText = 'Auto-referencial (OK)';
         } else {
@@ -4322,7 +4323,10 @@ const state = {
       if (!state.canonical) {
         cState = 'err';
         cVal = 'Não detectada';
-      } else if (state.canonicalStatus === 'warn' || state.canonical !== window.location.href.split('#')[0]) {
+      } else if (state.canonicalStatus === 'danger') {
+        cState = 'err';
+        cVal = 'Diverge';
+      } else if (state.canonicalStatus !== 'good') {
         cState = 'warn';
         cVal = 'Diverge';
       }
