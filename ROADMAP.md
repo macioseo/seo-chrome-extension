@@ -41,3 +41,17 @@ Este documento registra as especificações funcionais e técnicas planejadas pa
 - **Política Anti-Scraping (Risco Mínimo de Penalidade):**
   - A captura deve ocorrer **exclusivamente** sobre o DOM da página SERP que o usuário já abriu e está visualizando manualmente no navegador.
   - **Proibido** disparar requisições em background, *crawlers* automáticos ou consultas sequenciais à SERP, garantindo **risco mínimo de bloqueio ou penalidade por scraping**.
+
+---
+
+## 4. Rastreamento de Rota de Rede (Estilo `tracert` do Windows) — *Somente a partir da v5.0+*
+
+- **Horizonte:** Ideia estacionada para o futuro distante (**versão 5.0 em diante**).
+- **Objetivo Funcional:**
+  - Executar rastreamento automático de rota até o domínio da página acessada, exibindo os saltos (roteadores/hops), IPs/hostnames e tempo de resposta em ms (similar ao `tracert` do Windows 11).
+  - **Frequência por Domínio:** Executado automaticamente **1 vez por dia por domínio** por padrão (independentemente de quantas URLs diferentes desse domínio sejam visitadas no dia), com opção nas configurações para escolher **quantas vezes por dia** a varredura pode rodar.
+  - **Leveza & Ergonomia:** Execução assíncrona sem impactar a navegação ou a barra flutuante (HUD).
+- **Restrição Técnica de Arquitetura (Manifest V3):**
+  - Extensões do Chrome não possuem acesso a sockets *raw* (ICMP/UDP com manipulação de TTL). Portanto, na v5.0+ será necessário decidir entre:
+    1. **Modo Híbrido (`nativeMessaging` + Host local no Windows)** para executar o `tracert` real do sistema operacional com fallback web; ou
+    2. **Modo 100% Navegador** (sem saltos intermediários de roteador, focado em cadeia DNS/CNAME, IP/PoP de CDN e latência por etapa HTTP).
