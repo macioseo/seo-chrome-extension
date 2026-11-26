@@ -825,10 +825,123 @@ const state = {
     };
   }
 
+  const _bcp47LangNames = (() => { try { return new Intl.DisplayNames(['en'], { type: 'language', fallback: 'none' }); } catch (_) { return null; } })();
+  const _bcp47RegionNames = (() => { try { return new Intl.DisplayNames(['en'], { type: 'region', fallback: 'none' }); } catch (_) { return null; } })();
+  const _bcp47ScriptNames = (() => { try { return new Intl.DisplayNames(['en'], { type: 'script', fallback: 'none' }); } catch (_) { return null; } })();
+
+  function validateBcp47Tag(rawCode, allowXDefault = false) {
+    const code = (rawCode || '').trim();
+    if (!code) return { valid: false, status: 'danger', canonical: '', issue: 'Código vazio' };
+
+    if (code.toLowerCase() === 'x-default') {
+      if (!allowXDefault) {
+        return { valid: false, status: 'danger', canonical: '', issue: '"x-default" é válido apenas em hreflang, não em <html lang>' };
+      }
+      return code === 'x-default'
+        ? { valid: true, status: 'good', canonical: 'x-default', issue: '' }
+        : { valid: true, status: 'warn', canonical: 'x-default', issue: 'Use "x-default" em minúsculas (BCP 47)' };
+    }
+
+    if (code.includes('_') || /\s/.test(code)) {
+      return {
+        valid: false,
+        status: 'danger',
+        canonical: code.replace(/[_\s]+/g, '-'),
+        issue: `Formato inválido "${code}": use hífen "-" (ex: pt-BR)`
+      };
+    }
+
+    const parts = code.split('-');
+    const langPart = parts[0];
+    if (!/^[a-zA-Z]{2,3}$/.test(langPart)) {
+      return { valid: false, status: 'danger', canonical: code, issue: `Subtag de idioma inválida: "${langPart}"` };
+    }
+
+    const langLower = langPart.toLowerCase();
+    if (_bcp47LangNames) {
+      const langName = _bcp47LangNames.of(langLower);
+      if (!langName || langName === 'Unknown language' || langName === 'und') {
+        return { valid: false, status: 'danger', canonical: code, issue: `Idioma "${langPart}" não encontrado na ISO 639` };
+      }
+    }
+
+    let idx = 1;
+    let canonicalParts = [langLower];
+    let hasCaseIssue = langPart !== langLower;
+
+    // Optional Script subtag (ISO 15924: 4 letters, Title Case)
+    if (parts[idx] && /^[a-zA-Z]{4}$/.test(parts[idx])) {
+      const scriptRaw = parts[idx];
+      const scriptCanon = scriptRaw[0].toUpperCase() + scriptRaw.slice(1).toLowerCase();
+      if (_bcp47ScriptNames && !_bcp47ScriptNames.of(scriptCanon)) {
+        return { valid: false, status: 'danger', canonical: code, issue: `Script "${scriptRaw}" não encontrado na ISO 15924` };
+      }
+      if (scriptRaw !== scriptCanon) hasCaseIssue = true;
+      canonicalParts.push(scriptCanon);
+      idx++;
+    }
+
+    // Optional Region/Country subtag (ISO 3166-1 alpha-2 or UN M.49 3 digits)
+    if (parts[idx]) {
+      const regRaw = parts[idx];
+      if (/^[a-zA-Z]{2}$/.test(regRaw)) {
+        const regUpper = regRaw.toUpperCase();
+        if (regUpper === 'UK') {
+          return {
+            valid: false,
+            status: 'danger',
+            canonical: `${canonicalParts.join('-')}-GB`,
+            issue: '"UK" não é código ISO 3166-1 válido; use "GB" (Reino Unido)'
+          };
+        }
+        if (regUpper === 'ZZ') {
+          return { valid: false, status: 'danger', canonical: code, issue: '"ZZ" representa região desconhecida (inválido)' };
+        }
+        if (_bcp47RegionNames) {
+          const regName = _bcp47RegionNames.of(regUpper);
+          if (!regName || regName === 'Unknown Region') {
+            return { valid: false, status: 'danger', canonical: code, issue: `País "${regRaw}" não encontrado na ISO 3166-1` };
+          }
+        }
+        if (regRaw !== regUpper) hasCaseIssue = true;
+        canonicalParts.push(regUpper);
+        idx++;
+      } else if (/^[0-9]{3}$/.test(regRaw)) {
+        if (_bcp47RegionNames) {
+          const regName = _bcp47RegionNames.of(regRaw);
+          if (!regName || regName === 'Unknown Region') {
+            return { valid: false, status: 'danger', canonical: code, issue: `Região UN M.49 "${regRaw}" inválida` };
+          }
+        }
+        canonicalParts.push(regRaw);
+        idx++;
+      } else {
+        return { valid: false, status: 'danger', canonical: code, issue: `Subtag de região inválida: "${regRaw}"` };
+      }
+    }
+
+    if (idx < parts.length) {
+      canonicalParts = canonicalParts.concat(parts.slice(idx));
+    }
+
+    const canonical = canonicalParts.join('-');
+    if (hasCaseIssue) {
+      return {
+        valid: true,
+        status: 'warn',
+        canonical,
+        issue: `Aceito (case-insensitive), mas o padrão canônico BCP 47 / ISO 3166-1 é "${canonical}"`
+      };
+    }
+
+    return { valid: true, status: 'good', canonical, issue: '' };
+  }
+
   function analyzeLangAndHreflang() {
     const htmlEl = document.documentElement;
     const rawLang = htmlEl ? (htmlEl.getAttribute('lang') || htmlEl.lang || '').trim() : '';
     const hasLang = Boolean(rawLang);
+    const langValidation = hasLang ? validateBcp47Tag(rawLang, false) : { valid: false, status: 'danger', canonical: '', issue: 'Atributo lang ausente' };
 
     const hreflangElements = deepQuerySelectorAll('link[rel~="alternate"][hreflang]');
     const hreflangs = [];
@@ -840,18 +953,29 @@ const state = {
         const key = `${code.toLowerCase()}::${href}`;
         if (!seenHrefs.has(key)) {
           seenHrefs.add(key);
-          hreflangs.push({ code, href });
+          hreflangs.push({ code, href, validation: validateBcp47Tag(code, true) });
         }
       }
     });
 
     const hreflangCount = hreflangs.length;
+    const invalidHreflangs = hreflangs.filter(h => h.validation.status === 'danger');
+    const nonCanonicalHreflangs = hreflangs.filter(h => h.validation.status === 'warn');
+
     let status = 'good';
     let label = '';
 
     if (!hasLang) {
       status = 'danger';
       label = '✕ Falta';
+    } else if (langValidation.status === 'danger' || invalidHreflangs.length > 0) {
+      status = 'danger';
+      label = `${rawLang} (Código inválido)`;
+    } else if (langValidation.status === 'warn' || nonCanonicalHreflangs.length > 0) {
+      status = 'warn';
+      label = langValidation.status === 'warn'
+        ? `${rawLang} → ${langValidation.canonical}`
+        : `${rawLang} (${nonCanonicalHreflangs.length}x href não canônico)`;
     } else if (hreflangCount > 0) {
       status = 'good';
       label = `${rawLang} (${hreflangCount}x href)`;
@@ -868,6 +992,9 @@ const state = {
     state.lang = {
       code: rawLang,
       hasLang,
+      langValidation,
+      invalidHreflangs,
+      nonCanonicalHreflangs,
       status,
       label,
       hreflangs,
@@ -875,9 +1002,11 @@ const state = {
       hasCcTld,
       hasXDefault,
       genericMissingXDefault,
-      summary: hasLang
-        ? `HTML lang="${rawLang}" | ${hreflangCount > 0 ? `${hreflangCount} tags hreflang declaradas` : 'Sem tags hreflang'}`
-        : 'Atributo lang ausente na tag <html> (Crítico para SEO e acessibilidade)'
+      summary: !hasLang
+        ? 'Atributo lang ausente na tag <html> (Crítico para SEO e acessibilidade)'
+        : (langValidation.issue
+            ? `HTML lang="${rawLang}": ${langValidation.issue}`
+            : `HTML lang="${rawLang}" | ${hreflangCount > 0 ? `${hreflangCount} tags hreflang declaradas` : 'Sem tags hreflang'}`)
     };
   }
 
@@ -4776,24 +4905,32 @@ const state = {
     }
 
     if (state.lang?.status === 'danger') {
+      const issueText = !state.lang?.hasLang
+        ? 'Atributo lang ausente na tag <html>.'
+        : (state.lang?.langValidation?.status === 'danger'
+            ? `Idioma HTML inválido: ${state.lang.langValidation.issue}`
+            : `${state.lang?.invalidHreflangs?.length || 1} tag(s) hreflang com código ISO inválido.`);
       list.push({
         id: 'card-meta-lang',
         tabId: 'tab-meta',
-        name: 'Atributo Lang',
+        name: 'Atributo Lang & Hreflang',
         category: 'Documento',
         severity: 'err',
-        value: 'Ausente',
-        verdictText: 'Atributo lang ausente na tag <html>.'
+        value: state.lang?.hasLang ? state.lang.code : 'Ausente',
+        verdictText: issueText
       });
     } else if (state.lang?.status === 'warn') {
+      const warnText = state.lang?.langValidation?.status === 'warn'
+        ? state.lang.langValidation.issue
+        : `${state.lang?.nonCanonicalHreflangs?.length || 1} tag(s) hreflang fora do padrão canônico ISO/BCP 47 (ex: pt-BR).`;
       list.push({
         id: 'card-meta-lang',
         tabId: 'tab-meta',
-        name: 'Atributo Lang',
+        name: 'Atributo Lang & Hreflang',
         category: 'Documento',
         severity: 'warn',
-        value: state.lang?.label || 'Inválido',
-        verdictText: 'Atributo lang com formato incompatível.'
+        value: state.lang?.label || 'Não canônico',
+        verdictText: warnText
       });
     }
 
@@ -6861,15 +6998,25 @@ function getModalSkeletonHtml() {
                 </div>
               ` : `
                 <div style="display:flex; flex-direction:column; gap:4px; font-size:14px; line-height:1.4;">
-                  <div><strong>Idioma Principal:</strong> <span style="color:var(--good); font-weight:600;"><code>lang="${escapeHtml(state.lang.code)}"</code></span></div>
-                  <div><strong>Tags Hreflang:</strong> ${state.lang.hreflangCount > 0 ? `<span style="color:var(--good); font-weight:600;">${state.lang.hreflangCount} alternate hreflang(s) detectada(s)</span>` : '<span style="color:var(--text-muted)">Nenhuma tag hreflang (Típico em sites mono-idioma)</span>'}</div>
+                  <div>
+                    <strong>Idioma Principal:</strong>
+                    <span style="color:${state.lang.langValidation?.status === 'danger' ? 'var(--danger)' : (state.lang.langValidation?.status === 'warn' ? 'var(--warn)' : 'var(--good)')}; font-weight:600;">
+                      <code>lang="${escapeHtml(state.lang.code)}"</code>
+                    </span>
+                    ${state.lang.langValidation?.issue ? `<div style="font-size:13px; color:${state.lang.langValidation.status === 'danger' ? 'var(--danger)' : 'var(--warn)'}; margin-top:2px;">⚠️ ${escapeHtml(state.lang.langValidation.issue)}</div>` : ''}
+                  </div>
+                  <div><strong>Tags Hreflang:</strong> ${state.lang.hreflangCount > 0 ? `<span style="color:${(state.lang.invalidHreflangs?.length > 0) ? 'var(--danger)' : ((state.lang.nonCanonicalHreflangs?.length > 0) ? 'var(--warn)' : 'var(--good)')}; font-weight:600;">${state.lang.hreflangCount} alternate hreflang(s) detectada(s)</span>` : '<span style="color:var(--text-muted)">Nenhuma tag hreflang (Típico em sites mono-idioma)</span>'}</div>
                   ${state.lang.hreflangs.length > 0 ? `
-                    <div style="margin-top:6px; max-height:100px; overflow-y:auto; font-size:14px;">
-                      ${state.lang.hreflangs.map(h => `
-                        <div style="padding:2px 0; border-bottom:1px solid rgba(255,255,255,0.05); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
-                          <strong>[${escapeHtml(h.code)}]:</strong> <code>${escapeHtml(h.href)}</code>
-                        </div>
-                      `).join('')}
+                    <div style="margin-top:6px; max-height:140px; overflow-y:auto; font-size:14px;">
+                      ${state.lang.hreflangs.map(h => {
+                        const v = h.validation || { status: 'good', issue: '' };
+                        const badgeColor = v.status === 'danger' ? 'var(--danger)' : (v.status === 'warn' ? 'var(--warn)' : 'var(--good)');
+                        return `
+                        <div style="padding:3px 0; border-bottom:1px solid rgba(255,255,255,0.05); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
+                          <strong style="color:${badgeColor};">[${escapeHtml(h.code)}]</strong> <code>${escapeHtml(h.href)}</code>
+                          ${v.issue ? `<div style="font-size:12px; color:${badgeColor}; padding-left:8px;">↳ ${escapeHtml(v.issue)}</div>` : ''}
+                        </div>`;
+                      }).join('')}
                     </div>
                     <div style="margin-top:8px;">
                       <button type="button" class="action-btn action-btn-secondary" id="btn-validate-hreflang-returns" style="font-size:var(--fs-small); padding:6px 12px; min-height:var(--target-secondary); cursor:pointer; display:inline-flex; align-items:center; gap:6px;" title="Verificar se as páginas em outros idiomas possuem link de retorno confirmatório para esta URL (exigência oficial do Google)">
