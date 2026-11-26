@@ -27,33 +27,49 @@ export function buildCurrentSnapshot(state, currentUrl = window.location.href) {
   if (state.headingsAnalysis?.items && state.headingsAnalysis.items.length > 0) {
     const h1Item = state.headingsAnalysis.items.find(h => h.level === 1);
     firstH1 = h1Item ? h1Item.text : '';
+  } else if (Array.isArray(state.h1List) && state.h1List.length > 0) {
+    firstH1 = state.h1List[0] || '';
   } else {
     const domH1 = document.querySelector('h1');
     firstH1 = domH1 ? (domH1.textContent || '').trim().replace(/\s+/g, ' ') : '';
   }
 
+  const titleStr = typeof state.title === 'string' ? state.title : (state.title?.text || document.title || '');
+  const descStr = typeof state.description === 'string' ? state.description : (state.description?.text || '');
+  const canonicalStr = typeof state.canonical === 'string' ? state.canonical : (state.canonical?.url || '');
+
   const directives = state.metaRobots?.directives;
   const metaRobotsText = Array.isArray(directives) && directives.length > 0
     ? directives.join(', ')
-    : (state.metaRobots?.content || 'index, follow (padrão)');
+    : (state.robots || state.metaRobots?.content || 'index, follow (padrão)');
+
+  let wordCount = state.wordCountComp?.renderedWords ?? state.editorial?.wordCount ?? state.wordCount ?? null;
+  if (wordCount === null) {
+    const bodyText = (document.body?.innerText || '').trim();
+    wordCount = bodyText ? bodyText.split(/\s+/).filter(Boolean).length : 0;
+  }
+
+  const headingsTotal = state.headingsAnalysis?.items?.length ?? document.querySelectorAll('h1, h2, h3, h4, h5, h6').length;
+  const linksTotal = state.linksAnalysis?.counts?.total ?? document.querySelectorAll('a[href]').length;
+  const imagesMissingAlt = state.images?.missingAlt ?? document.querySelectorAll('img:not([alt]), img[alt=""]').length;
 
   return {
     url: currentUrl,
     timestamp: Date.now(),
     isoDate,
     fields: {
-      status: state.httpStatus || 200,
-      title: state.title?.text || '',
-      titleLength: state.title?.length || (state.title?.text || '').length,
-      description: state.description?.text || '',
-      descLength: state.description?.length || (state.description?.text || '').length,
-      canonical: state.canonical?.url || '',
+      status: state.status || state.httpStatus || 200,
+      title: titleStr,
+      titleLength: state.titleLength ?? state.title?.length ?? titleStr.length,
+      description: descStr,
+      descLength: state.descriptionLength ?? state.description?.length ?? descStr.length,
+      canonical: canonicalStr,
       metaRobots: metaRobotsText,
       firstH1: firstH1 || '(Sem H1)',
-      wordCount: state.editorial?.wordCount || state.wordCount || 0,
-      headingsTotal: state.headingsAnalysis?.items?.length || 0,
-      linksTotal: state.linksAnalysis?.counts?.total || 0,
-      imagesMissingAlt: state.images?.missingAlt || 0
+      wordCount,
+      headingsTotal,
+      linksTotal,
+      imagesMissingAlt
     }
   };
 }
@@ -335,14 +351,18 @@ export function renderDiffTabHtml(diffData) {
                   }
                 }
 
+                const formatDiffVal = (v) => (v !== undefined && v !== null && v !== '')
+                  ? escapeHtml(String(v))
+                  : '<em style="color:var(--text-2)">(Vazio)</em>';
+
                 return `
                   <tr style="${rowBg}">
                     <td><strong>${escapeHtml(d.label)}</strong></td>
                     <td style="word-break:break-word; font-size:var(--fs-small); color:${d.isDifferent ? 'var(--text-2)' : 'var(--text)'};">
-                      ${d.previous ? escapeHtml(String(d.previous)) : '<em style="color:var(--text-2)">(Vazio)</em>'}
+                      ${formatDiffVal(d.previous)}
                     </td>
                     <td style="word-break:break-word; font-size:var(--fs-small); font-weight:${d.isDifferent ? 'var(--fw-strong)' : 'var(--fw-regular)'}; color:${d.isDifferent ? 'var(--accent)' : 'var(--text)'};">
-                      ${d.current ? escapeHtml(String(d.current)) : '<em style="color:var(--text-2)">(Vazio)</em>'}
+                      ${formatDiffVal(d.current)}
                     </td>
                     <td>
                       <span class="audit-counter ${badgeClass}" style="white-space:nowrap; font-size:var(--fs-small);">
