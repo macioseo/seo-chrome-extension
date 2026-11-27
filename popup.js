@@ -1,4 +1,4 @@
-// Maciota Technical SEO v2.7.0 - Popup Controller
+// Maciota Technical SEO v2.7.1 - Popup Controller
 
 document.addEventListener('DOMContentLoaded', () => {
   const DEFAULT_SETTINGS = {
