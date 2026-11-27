@@ -161,7 +161,7 @@ export function renderHeadingsHtml(analysis) {
       <div style="background:rgba(239,68,68,0.1); border:1px solid var(--danger); border-radius:8px; padding:10px 14px; margin-bottom:14px; font-size:14px; color:var(--danger);">
         <strong>Problemas Encontrados na Hierarquia:</strong>
         <ul style="margin:4px 0 0 16px; line-height:1.4;">
-          ${issues.map(iss => `<li>${iss}</li>`).join('')}
+          ${issues.map(iss => `<li>${escapeHtml(iss)}</li>`).join('')}
         </ul>
       </div>
     `;
@@ -182,7 +182,7 @@ export function renderHeadingsHtml(analysis) {
         <span class="heading-text-content ${item.text === '(Vazio)' ? 'heading-empty' : ''}">${escapeHtml(item.text)}</span>
         ${item.isShadowDom ? '<span style="font-size:14px; background:rgba(168,85,247,0.2); color:#c084fc; border:1px solid rgba(168,85,247,0.4); padding:1px 4px; border-radius:3px; margin-right:4px;" title="Heading encapsulado em Web Component / Shadow DOM">Shadow DOM</span>' : ''}
         <span class="heading-char-count">${item.length}ch</span>
-        ${item.hasIssue ? `<span class="heading-issue-badge" title="${item.issues.join(' | ')}">⚠️ ${item.issues[0]}</span>` : ''}
+        ${item.hasIssue ? `<span class="heading-issue-badge" title="${escapeHtml(item.issues.join(' | '))}">⚠️ ${escapeHtml(item.issues[0])}</span>` : ''}
       </div>
     `;
   });

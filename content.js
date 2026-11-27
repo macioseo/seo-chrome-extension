@@ -1,5 +1,5 @@
 
-// Maciota Technical SEO v2.7.1 - Content Script
+// Maciota Technical SEO v2.7.2 - Content Script
 // Real-time, ultra-lightweight SEO Subtitle HUD & Full Audit Engine
 
 (function () {
@@ -1390,28 +1390,53 @@ const state = {
     }
   }
 
-  function getDomWordCount() {
+  function extractCleanWordCount(rootEl) {
+    if (!rootEl) return 0;
     try {
-      const clone = document.body ? document.body.cloneNode(true) : null;
-      if (!clone) return 0;
-      clone.querySelectorAll('script, style, noscript, svg, nav, footer, #maciota-seo-assistant-root').forEach(el => el.remove());
-      const text = clone.innerText || clone.textContent || '';
-      const words = text.trim().split(/\s+/).filter(w => w.length > 1);
-      return words.length;
+      const skipTags = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'SVG']);
+      const doc = rootEl.ownerDocument || document;
+      const walker = doc.createTreeWalker(rootEl, NodeFilter.SHOW_TEXT, {
+        acceptNode(node) {
+          let p = node.parentElement;
+          while (p && p !== rootEl) {
+            if (skipTags.has(p.tagName) || p.id === 'maciota-seo-assistant-root') {
+              return NodeFilter.FILTER_REJECT;
+            }
+            p = p.parentElement;
+          }
+          return NodeFilter.FILTER_ACCEPT;
+        }
+      });
+      const chunks = [];
+      let n;
+      while ((n = walker.nextNode())) {
+        const txt = (n.nodeValue || '').trim();
+        if (txt) chunks.push(txt);
+      }
+      const joined = chunks.join(' ');
+      const matches = joined.match(/[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*/gu);
+      return matches ? matches.length : 0;
     } catch (_) {
       return 0;
     }
   }
 
+  function getDomWordCount() {
+    return extractCleanWordCount(document.body);
+  }
+
   async function calculateWordCountComparison() {
     try {
       const renderedWords = getDomWordCount();
-      const res = await fetch(window.location.href, { cache: 'no-store' });
+      const res = await fetch(window.location.href, {
+        cache: 'no-store',
+        credentials: 'same-origin',
+        headers: { 'Accept': 'text/html,application/xhtml+xml' }
+      });
+      if (!res.ok) return null;
       const rawHtml = await res.text();
       const doc = new DOMParser().parseFromString(rawHtml, 'text/html');
-      doc.querySelectorAll('script, style, noscript, svg, nav, footer, #maciota-seo-assistant-root').forEach(el => el.remove());
-      const rawText = doc.body ? (doc.body.innerText || doc.body.textContent || '') : '';
-      const staticWords = rawText.trim().split(/\s+/).filter(w => w.length > 1).length;
+      const staticWords = extractCleanWordCount(doc.body);
 
       const diff = Math.max(0, renderedWords - staticWords);
       const jsPercent = renderedWords > 0 ? Math.min(100, Math.round((diff / renderedWords) * 100)) : 0;
@@ -1738,12 +1763,27 @@ const state = {
     const frontendSelectors = [
       'nav[aria-label*="breadcrumb" i]',
       'nav[aria-label*="migalhas" i]',
+      'nav[aria-label*="trilha" i]',
+      'nav[aria-label*="caminho" i]',
+      'nav[aria-label*="você está aqui" i]',
+      'nav[aria-label*="voce esta aqui" i]',
       '[class*="breadcrumb" i]',
       '[id*="breadcrumb" i]',
+      '[class~="bread" i]',
+      '[class^="bread-" i]',
+      '[class^="bread_" i]',
+      '[class$="-bread" i]',
+      '[class$="_bread" i]',
+      '[id~="bread" i]',
+      '[id^="bread-" i]',
+      '[id^="bread_" i]',
+      '[class*="crumb" i]',
+      '[id*="crumb" i]',
+      '[class*="trilha" i]',
+      '[id*="trilha" i]',
       'ol[class*="breadcrumb" i]',
       'ul[class*="breadcrumb" i]',
-      '.crumbs',
-      '.breadcrumbs',
+      'nav:has(ol [aria-current="page"])',
       '[itemtype*="BreadcrumbList"]'
     ];
 
@@ -5796,6 +5836,34 @@ function getModalSkeletonHtml() {
     modalOverlay.addEventListener('click', async (e) => {
       if (e.target === modalOverlay) closeAuditModal();
 
+      const jumpBtn = e.target.closest('.finding-jump-btn');
+      if (jumpBtn) {
+        e.preventDefault();
+        e.stopPropagation();
+        const targetTab = jumpBtn.getAttribute('data-target-tab');
+        const targetCard = jumpBtn.getAttribute('data-target-card');
+        if (targetTab) {
+          switchModalTab(targetTab);
+          setTimeout(() => {
+            const targetEl = shadowRoot.getElementById(targetCard) || shadowRoot.querySelector('.' + targetCard);
+            if (targetEl) {
+              targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+              if (typeof targetEl.focus === 'function') targetEl.focus();
+            }
+          }, 80);
+        }
+        return;
+      }
+
+      const whyBtn = e.target.closest('.why-matters-btn');
+      if (whyBtn) {
+        e.preventDefault();
+        e.stopPropagation();
+        const cardId = whyBtn.dataset.cardId;
+        if (cardId) toggleCardHelp(cardId, whyBtn);
+        return;
+      }
+
       // Exportar & Copiar: Delegação no modalOverlay para garantir funcionamento mesmo se DOM for re-renderizado
       const btnExcelDelegated = e.target.closest('#btn-export-excel');
       if (btnExcelDelegated) {
@@ -8790,7 +8858,7 @@ function getModalSkeletonHtml() {
     }
 
     if (currentTab === 'tab-links') {
-      const headers = ['Texto Âncora', 'URL de Destino', 'Tipo (Interno/Subdomínio/Externo)', 'Posição / Dobra', 'Rel (Dofollow/Nofollow)', 'Target'];
+      const headers = ['Texto Âncora', 'URL de Destino', 'Status HTTP', 'Tipo (Interno/Subdomínio/Externo)', 'Posição / Dobra', 'Rel (Dofollow/Nofollow)', 'Target'];
       const rows = [];
 
       let links = state.linksAnalysis?.links;
@@ -8832,10 +8900,20 @@ function getModalSkeletonHtml() {
       }
 
       if (links && links.length > 0) {
+        const statusMap = state.linksStatusMap || {};
         links.forEach(l => {
+          const st = statusMap[l.url];
+          let statusStr = 'Pendente';
+          if (st) {
+            if (st.status === 200) statusStr = '200 OK';
+            else if (st.status >= 300 && st.status < 400) statusStr = `${st.status} Redir`;
+            else if (st.status >= 400) statusStr = `${st.status} Quebrado`;
+            else statusStr = 'Erro / Timeout';
+          }
           rows.push([
             l.text || '(Sem texto âncora / Imagem)',
             l.url,
+            statusStr,
             l.isSubdomain ? 'Subdomínio' : (l.isInternal ? 'Interno' : 'Externo'),
             l.zone || 'BODY',
             l.isNofollow ? 'Nofollow' : 'Dofollow',
@@ -8843,7 +8921,7 @@ function getModalSkeletonHtml() {
           ]);
         });
       } else {
-        rows.push(['Links', 'Nenhum link encontrado nesta página', '-', '-', '-', '-']);
+        rows.push(['Links', 'Nenhum link encontrado nesta página', '-', '-', '-', '-', '-']);
       }
 
       return { title: tabName, headers, rows };
@@ -9694,7 +9772,7 @@ function getModalSkeletonHtml() {
       } catch (_) { }
     });
 
-    console.log('%c[Maciota Technical SEO v2.7.1] Barra inicializada. Pressione Alt+S para alternar exibição.', 'color:#facc15; font-weight:bold;');
+    console.log('%c[Maciota Technical SEO v2.7.2] Barra inicializada. Pressione Alt+S para alternar exibição.', 'color:#facc15; font-weight:bold;');
   }
 
   if (document.readyState === 'complete' || document.readyState === 'interactive') {
