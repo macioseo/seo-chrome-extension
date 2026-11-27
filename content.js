@@ -4207,7 +4207,7 @@ const state = {
   function setBarCollapsed(isCollapsed) {
     state.isMinimized = Boolean(isCollapsed);
     try {
-      chrome.storage.local.set({ 'maciota.barCollapsed': state.isMinimized });
+      sessionStorage.setItem('maciota.barCollapsed', state.isMinimized ? '1' : '0');
     } catch (_) {}
     updateHudView();
   }
@@ -9421,12 +9421,12 @@ function getModalSkeletonHtml() {
     }
     try {
       const storageArea = chrome.storage.sync || chrome.storage.local;
-      chrome.storage.local.get(['maciota.barCollapsed'], (bRes) => {
-        if (bRes && typeof bRes['maciota.barCollapsed'] === 'boolean') {
-          state.isMinimized = bRes['maciota.barCollapsed'];
-          updateHudView();
-        }
-      });
+      try {
+        state.isMinimized = sessionStorage.getItem('maciota.barCollapsed') === '1';
+      } catch (_) {}
+      try {
+        chrome.storage.local.remove(['maciota.barCollapsed']);
+      } catch (_) {}
       storageArea.get(['seo_subtitles_settings', 'maciota.theme', 'maciota.csvSeparator'], (result) => {
         if (result && result['maciota.csvSeparator']) {
           currentSettings.csvDelimiter = result['maciota.csvSeparator'];
@@ -9499,10 +9499,6 @@ function getModalSkeletonHtml() {
   if (chrome.storage && chrome.storage.onChanged) {
     chrome.storage.onChanged.addListener((changes, area) => {
       if (!isContextValid()) return;
-      if (changes['maciota.barCollapsed']) {
-        state.isMinimized = Boolean(changes['maciota.barCollapsed'].newValue);
-        updateHudView();
-      }
       if (changes['maciota.csvSeparator']) {
         currentSettings.csvDelimiter = changes['maciota.csvSeparator'].newValue || ',';
       }
