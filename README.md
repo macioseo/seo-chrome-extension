@@ -4,7 +4,7 @@ Uma extensão de SEO **absurdamente leve, rápida e intuitiva**, inspirada no fo
 
 **Criado por:** [José SEO Ayres](https://www.linkedin.com/in/joseseoayres/)  
 **Apoie o desenvolvedor:** [Buy Me a Coffee](https://buymeacoffee.com/joseayres)  
-**Versão:** 2.6.7 (Manifest V3)
+**Versão:** 2.8.0 (Manifest V3)
 
 ---
 
@@ -24,8 +24,14 @@ Uma extensão de SEO **absurdamente leve, rápida e intuitiva**, inspirada no fo
 - **Copiar para Excel / Google Sheets:** Exportação tabulada (TSV) pronta para colar com `Ctrl + V`.
 - **Downloads:** Exportação em CSV (delimitador configurável vírgula ou ponto e vírgula), Markdown estruturado e Impressão em PDF.
 
-### 4. ☕ Apoie o Criador
+### 4. 🔬 Modo Avançado: WebPerf Lab (Opcional, Lazy-Loaded)
+- **Ativação Sob Demanda:** Desativado por padrão (0 KB extras no Modo Padrão); quando ativado na aba *Core Web Vitals* ou em *Configurações*, exibe diagnósticos profundos de **LCP Subparts (4 fases)**, **Causadores de CLS (Session Windows)**, **Resource Hints / Speculation Rules**, **Fontes (`document.fonts`)**, **1st vs 3rd-Party** e **LoAF no carregamento**, sinalizando restrições de `Timing-Allow-Origin` (TAO).
+
+### 5. ☕ Apoie o Criador
 Apoie o desenvolvimento contínuo através do link: [https://buymeacoffee.com/joseayres](https://buymeacoffee.com/joseayres).
+
+### 6. 🏛️ Créditos & Licenças Open-Source
+- **WebPerf Snippets (Licença MIT):** Fórmulas oficiais de Core Web Vitals (`activationStart` em TTFB/LCP, *Session Windows* em CLS, `renderBlockingStatus === 'blocking'`, INP p98) e diagnósticos do **WebPerf Lab** são inspirados e referenciados no trabalho de **Joan León & time WebPerf** — [github.com/nucliweb/webperf-snippets](https://github.com/nucliweb/webperf-snippets).
 
 ---
 

@@ -1,5 +1,5 @@
 
-// Maciota Technical SEO v2.7.2 - Content Script
+// Maciota Technical SEO v2.8.0 - Content Script
 // Real-time, ultra-lightweight SEO Subtitle HUD & Full Audit Engine
 
 (function () {
@@ -19,6 +19,7 @@
     visible: true,
     language: 'auto',
     measureLiveInp: false,     // Desativado por padrão: mantém a extensão ultra-leve carregando apenas o INP da página
+    webperfLabEnabled: false,  // Modo Avançado (WebPerf Lab): carregado sob demanda (lazy) apenas quando ativado
     showAppsBar: false,        // Only loaded/rendered when enabled by user
     isBarUnfolded: false,      // Controlado pela seta de desdobrar (▾ / ▴)
     csvDelimiter: ',',         // v2.4.9: Delimitador CSV (',' para Excel/Sheets EN/US ou ';' para Excel PT/BR)
@@ -344,11 +345,18 @@ const state = {
       ttfb: null,
       fcp: null,
       lcp: null,
+      lcpElement: '',
+      lcpUrl: '',
+      lcpEntry: null,
       cls: 0,
+      clsShifts: [],
       inp: null,
+      lastInp: null,
+      p98Inp: null,
       worstInp: null,
       interactions: []
     },
+    webperfLabData: null,
     variants: [],
     variantsLoading: true,
     robotsTxt: {
@@ -2189,7 +2197,7 @@ const state = {
     resources.forEach(res => {
       const url = res.name || '';
       const lower = url.toLowerCase();
-      const isFont = res.initiatorType === 'font' || /\.(woff2?|ttf|otf|eot|svg)(\?.*)?$/i.test(lower);
+      const isFont = res.initiatorType === 'font' || /\.(woff2?|ttf|otf|eot)(\?.*)?$/i.test(lower);
 
       if (isFont) {
         const size = res.transferSize || res.decodedBodySize || res.encodedBodySize || 0;
@@ -2231,9 +2239,15 @@ const state = {
     });
 
     let declaredFacesCount = 0;
+    let loadedFacesCount = 0;
+    let unloadedFacesCount = 0;
     try {
-      if (document.fonts && document.fonts.size) {
-        declaredFacesCount = document.fonts.size;
+      if (document.fonts) {
+        declaredFacesCount = document.fonts.size || 0;
+        document.fonts.forEach(ff => {
+          if (ff.status === 'loaded') loadedFacesCount++;
+          else if (ff.status === 'unloaded') unloadedFacesCount++;
+        });
       }
     } catch (_) {}
 
@@ -2244,6 +2258,8 @@ const state = {
     return {
       totalCount,
       declaredFacesCount,
+      loadedFacesCount,
+      unloadedFacesCount,
       totalBytes,
       totalFormatted: formatBytes(totalBytes),
       woff2Count,
@@ -2263,25 +2279,69 @@ const state = {
     const blockingCss = [];
     const blockingJs = [];
     const cascadeIssues = [];
+    const seenBlockingUrls = new Set();
+
+    try {
+      const perfResources = performance.getEntriesByType('resource') || [];
+      perfResources.forEach(res => {
+        if (res.renderBlockingStatus !== 'blocking') return;
+        const href = res.name || '';
+        if (!href || seenBlockingUrls.has(href)) return;
+        seenBlockingUrls.add(href);
+        const size = res.transferSize || res.encodedBodySize || 0;
+        const isTaoRestricted = size === 0 && !href.startsWith(window.location.origin) && !href.startsWith('data:');
+        const fileName = href.split('/').pop()?.split('?')[0] || 'recurso';
+        if (res.initiatorType === 'link' || /\.css(\?|$)/i.test(href)) {
+          blockingCss.push({
+            href,
+            fileName,
+            size,
+            isTaoRestricted,
+            verifiedByBrowser: true,
+            formatted: size > 0 ? formatBytes(size) : (isTaoRestricted ? 'Restrito por TAO' : 'renderBlockingStatus'),
+            media: 'blocking'
+          });
+        } else if (res.initiatorType === 'script' || /\.js(\?|$)/i.test(href)) {
+          blockingJs.push({
+            src: href,
+            fileName,
+            size,
+            isTaoRestricted,
+            verifiedByBrowser: true,
+            formatted: size > 0 ? formatBytes(size) : (isTaoRestricted ? 'Restrito por TAO' : 'renderBlockingStatus'),
+            inHead: true
+          });
+        }
+      });
+    } catch (_) {}
 
     const headLinks = document.head ? Array.from(document.head.querySelectorAll('link[rel="stylesheet"]')) : [];
     headLinks.forEach(link => {
-      const media = link.getAttribute('media') || 'all';
+      const media = (link.getAttribute('media') || 'all').trim().toLowerCase();
       const isPrintOnly = media === 'print';
       const isAsync = link.getAttribute('rel') === 'preload' || link.hasAttribute('onload');
 
       if (!isPrintOnly && !isAsync) {
         const href = link.href || link.getAttribute('href') || '';
+        if (!href || seenBlockingUrls.has(href)) return;
+        try {
+          const match = performance.getEntriesByName(href)[0];
+          if (match && match.renderBlockingStatus && match.renderBlockingStatus !== 'blocking') return;
+        } catch (_) {}
+        seenBlockingUrls.add(href);
         let size = 0;
         try {
           const match = performance.getEntriesByName(href)[0];
           if (match) size = match.transferSize || match.encodedBodySize || 0;
         } catch (_) {}
+        const isTaoRestricted = size === 0 && !href.startsWith(window.location.origin) && !href.startsWith('data:');
         blockingCss.push({
           href,
           fileName: href.split('/').pop()?.split('?')[0] || 'stylesheet.css',
           size,
-          formatted: size > 0 ? formatBytes(size) : 'No <head>',
+          isTaoRestricted,
+          verifiedByBrowser: false,
+          formatted: size > 0 ? formatBytes(size) : (isTaoRestricted ? 'Restrito por TAO' : 'No <head>'),
           media
         });
       }
@@ -2295,16 +2355,25 @@ const state = {
 
       if (!isAsync && !isDefer && !isModule) {
         const src = script.src || script.getAttribute('src') || '';
+        if (!src || seenBlockingUrls.has(src)) return;
+        try {
+          const match = performance.getEntriesByName(src)[0];
+          if (match && match.renderBlockingStatus && match.renderBlockingStatus !== 'blocking') return;
+        } catch (_) {}
+        seenBlockingUrls.add(src);
         let size = 0;
         try {
           const match = performance.getEntriesByName(src)[0];
           if (match) size = match.transferSize || match.encodedBodySize || 0;
         } catch (_) {}
+        const isTaoRestricted = size === 0 && !src.startsWith(window.location.origin) && !src.startsWith('data:');
         blockingJs.push({
           src,
           fileName: src.split('/').pop()?.split('?')[0] || 'script.js',
           size,
-          formatted: size > 0 ? formatBytes(size) : 'Síncrono',
+          isTaoRestricted,
+          verifiedByBrowser: false,
+          formatted: size > 0 ? formatBytes(size) : (isTaoRestricted ? 'Restrito por TAO' : 'Síncrono'),
           inHead: true
         });
       }
@@ -2323,19 +2392,15 @@ const state = {
     }
 
     let totalBlockingBytes = 0;
-    const coverageItems = [];
+    const blockingItemsList = [];
     [...blockingCss, ...blockingJs].forEach(item => {
-      if (item.size > 0) {
-        totalBlockingBytes += item.size;
-        const estimatedUnused = Math.round(item.size * 0.65);
-        coverageItems.push({
-          name: item.fileName,
-          type: item.href ? 'CSS' : 'JS',
-          sizeFormatted: item.formatted,
-          estimatedUsedPercentage: '< 35% Utilizado',
-          unusedEstimatedFormatted: formatBytes(estimatedUnused)
-        });
-      }
+      if (item.size > 0) totalBlockingBytes += item.size;
+      blockingItemsList.push({
+        name: item.fileName,
+        type: item.href ? 'CSS' : 'JS',
+        sizeFormatted: item.formatted,
+        verifiedByBrowser: Boolean(item.verifiedByBrowser)
+      });
     });
 
     const status = blockingJs.length > 0 || cascadeIssues.length > 0 ? 'danger' : (blockingCss.length > 3 ? 'warn' : 'good');
@@ -2347,8 +2412,8 @@ const state = {
       blockingJs,
       cascadeIssuesCount: cascadeIssues.length,
       cascadeIssues,
-      totalBlockingFormatted: formatBytes(totalBlockingBytes),
-      coverageItems,
+      totalBlockingFormatted: totalBlockingBytes > 0 ? formatBytes(totalBlockingBytes) : (blockingItemsList.some(i => i.sizeFormatted === 'Restrito por TAO') ? 'Restrito por TAO' : '0 KB'),
+      coverageItems: blockingItemsList,
       status,
       recommendation: blockingJs.length > 0 
         ? 'Scripts síncronos no <head> paralisam a montagem do DOM e atrasam FCP e LCP. Adicione os atributos `defer` ou `async` nesses scripts.' 
@@ -2360,25 +2425,34 @@ const state = {
     const vpHeight = window.innerHeight || document.documentElement.clientHeight || 800;
     const vpWidth = window.innerWidth || document.documentElement.clientWidth || 1200;
 
-    const allImgs = Array.from(document.querySelectorAll('img, picture > img'));
+    const allImgs = deepQuerySelectorAll('img');
     const aboveFoldImages = [];
     const lazyAboveFoldImages = [];
+    const lazyHighPriorityConflicts = [];
 
     allImgs.forEach(img => {
       try {
+        if (hostElement && hostElement.contains(img)) return;
+        const loadingAttr = (img.getAttribute('loading') || '').toLowerCase();
+        const fetchPriority = (img.getAttribute('fetchpriority') || '').toLowerCase();
+        const src = img.currentSrc || img.src || img.getAttribute('src') || '';
+        const isLazy = loadingAttr === 'lazy';
+
+        let selector = img.tagName.toLowerCase();
+        if (img.id && typeof img.id === 'string') selector += '#' + img.id;
+        else if (img.className && typeof img.className === 'string') {
+          const fc = img.className.trim().split(/\s+/)[0];
+          if (fc) selector += '.' + fc;
+        }
+
+        if (isLazy && fetchPriority === 'high') {
+          lazyHighPriorityConflicts.push({ src: src.slice(0, 120), selector });
+        }
+
         const rect = img.getBoundingClientRect();
         const isAboveFold = rect.top < vpHeight && rect.bottom > 0 && rect.left < vpWidth && rect.right > 0 && rect.width > 25 && rect.height > 25;
 
         if (isAboveFold) {
-          const loadingAttr = (img.getAttribute('loading') || '').toLowerCase();
-          const fetchPriority = (img.getAttribute('fetchpriority') || '').toLowerCase();
-          const src = img.currentSrc || img.src || img.getAttribute('src') || '';
-          const isLazy = loadingAttr === 'lazy';
-
-          let selector = img.tagName.toLowerCase();
-          if (img.id) selector += '#' + img.id;
-          else if (img.className && typeof img.className === 'string') selector += '.' + img.className.trim().split(/\s+/)[0];
-
           const imgData = {
             src: src.slice(0, 120),
             selector,
@@ -2400,11 +2474,13 @@ const state = {
     const preloadLink = document.querySelector('link[rel="preload"][as="image"]');
     const lcpPreloadDetected = Boolean(preloadLink);
 
-    const status = lazyAboveFoldImages.length > 0 ? 'danger' : 'good';
+    const status = (lazyAboveFoldImages.length > 0 || lazyHighPriorityConflicts.length > 0) ? 'danger' : 'good';
 
     return {
       aboveFoldImagesCount: aboveFoldImages.length,
       lazyAboveFoldCount: lazyAboveFoldImages.length,
+      lazyHighPriorityConflictCount: lazyHighPriorityConflicts.length,
+      lazyHighPriorityConflicts,
       aboveFoldImages,
       lazyAboveFoldImages,
       lcpPreloadDetected,
@@ -2412,7 +2488,9 @@ const state = {
       status,
       recommendation: lazyAboveFoldImages.length > 0 
         ? '🚨 ERRO GRAVE DE LCP: Detectado loading="lazy" em imagens no topo da tela (Above the Fold)! O navegador atrasa o download até o cálculo completo de layout, aumentando o LCP em centenas de milissegundos. Remova o atributo loading="lazy" e adicione fetchpriority="high".' 
-        : (aboveFoldImages.length > 0 && !lcpPreloadDetected ? 'Dica de LCP: Se a imagem principal do topo for o elemento LCP, configure fetchpriority="high" ou declare <link rel="preload" as="image"> no <head>.' : 'Imagens no topo da tela sem lazy-loading incorreto.')
+        : (lazyHighPriorityConflicts.length > 0
+            ? '🚨 CONFLITO DE PRIORIDADE: Imagem(ns) usando loading="lazy" junto com fetchpriority="high". Remova loading="lazy" se o elemento for crítico.'
+            : (aboveFoldImages.length > 0 && !lcpPreloadDetected ? 'Dica de LCP: Se a imagem principal do topo for o elemento LCP, configure fetchpriority="high" ou declare <link rel="preload" as="image"> no <head>.' : 'Imagens no topo da tela sem lazy-loading incorreto.'))
     };
   }
 
@@ -2434,10 +2512,12 @@ const state = {
         const naturalHeight = img.naturalHeight || 0;
 
         // Imagens invisíveis ou com dimensões irrelevantes ignoradas
+        if (hostElement && hostElement.contains(img)) return;
         if (renderedWidth <= 5 && renderedHeight <= 5 && naturalWidth <= 5) return;
 
-        // Oversized: natural width > 2.5x rendered width quando o renderedWidth for significativo (> 50px)
-        const isOversized = naturalWidth > 0 && renderedWidth > 50 && naturalWidth > (renderedWidth * 2.5);
+        // Oversized: pondera devicePixelRatio (ex.: tela Retina 2x) antes de acusar desperdício
+        const dpr = Math.min(3, Math.max(1, window.devicePixelRatio || 1));
+        const isOversized = naturalWidth > 0 && renderedWidth > 50 && naturalWidth > (renderedWidth * dpr * 2.0);
 
         if (isMissingAttrs || isOversized) {
           if (isMissingAttrs) missingDimensionsCount++;
@@ -2611,26 +2691,32 @@ const state = {
     if (!shadowRoot) return;
     const inpValEl = shadowRoot.querySelector('.chip-val-inp');
     if (inpValEl) {
-      inpValEl.textContent = `${val}ms`;
-      inpValEl.className = `chip-val chip-val-inp ${val <= 200 ? 'chip-good' : (val <= 500 ? 'chip-warn' : 'chip-danger')}`;
-      const worst = state.vitals.worstInp || val;
+      const displayVal = state.vitals.inp !== null && state.vitals.inp !== undefined ? state.vitals.inp : val;
+      inpValEl.textContent = `${displayVal}ms`;
+      inpValEl.className = `chip-val chip-val-inp ${displayVal <= 200 ? 'chip-good' : (displayVal <= 500 ? 'chip-warn' : 'chip-danger')}`;
+      const worst = state.vitals.worstInp || displayVal;
+      const last = state.vitals.lastInp || val;
       const count = state.vitals.interactions.length;
       inpValEl.title = currentSettings.measureLiveInp
-        ? `INP: Último ${val}ms | Pior: ${worst}ms (${count} cliques medidos)`
-        : `INP: ${val}ms (Carregamento da página)`;
+        ? `INP (p98): ${displayVal}ms | Último: ${last}ms | Pior: ${worst}ms (${count} interações)`
+        : `INP: ${displayVal}ms (Carregamento da página)`;
     }
   }
 
   function updateModalVitalsLive() {
     if (!shadowRoot || !state.isModalOpen) return;
     const inpMetricEl = shadowRoot.querySelector('#modal-metric-inp');
-    if (inpMetricEl) {
+    if (inpMetricEl && state.vitals.inp !== null) {
       inpMetricEl.textContent = `${state.vitals.inp}ms`;
       inpMetricEl.className = `vital-metric ${getVitalClass(state.vitals.inp, 200, 500)}`;
     }
     const inpWorstEl = shadowRoot.querySelector('#modal-desc-inp-worst');
-    if (inpWorstEl && state.vitals.worstInp) {
-      inpWorstEl.textContent = `Pior da sessão: ${state.vitals.worstInp}ms`;
+    if (inpWorstEl) {
+      if (state.vitals.lastInp && state.vitals.worstInp) {
+        inpWorstEl.textContent = `INP p98 · Último: ${state.vitals.lastInp}ms | Pior: ${state.vitals.worstInp}ms`;
+      } else if (state.vitals.worstInp) {
+        inpWorstEl.textContent = `Pior da sessão: ${state.vitals.worstInp}ms`;
+      }
     }
     const tbody = shadowRoot.getElementById('inp-interactions-table-rows');
     if (tbody) {
@@ -2663,24 +2749,24 @@ const state = {
     }
 
     const navEntries = performance.getEntriesByType('navigation');
+    const navActivationStart = (navEntries && navEntries[0] && navEntries[0].activationStart) ? navEntries[0].activationStart : 0;
     if (navEntries && navEntries[0]) {
       const entry = navEntries[0];
-      const ttfb = entry.responseStart - entry.requestStart > 0
-        ? entry.responseStart - entry.requestStart
-        : entry.responseStart;
+      // Definição oficial W3C/CrUX/WebPerf Snippets: inclui rede + servidor a partir de activationStart
+      const ttfb = Math.max(0, entry.responseStart - navActivationStart);
       state.vitals.ttfb = Math.round(ttfb);
     }
 
     const paintEntries = performance.getEntriesByType('paint');
     const fcpEntry = paintEntries.find(p => p.name === 'first-contentful-paint');
     if (fcpEntry) {
-      state.vitals.fcp = Math.round(fcpEntry.startTime);
+      state.vitals.fcp = Math.max(0, Math.round(fcpEntry.startTime - navActivationStart));
     } else {
       try {
         const fcpObs = new PerformanceObserver((entryList, observer) => {
           for (const entry of entryList.getEntries()) {
             if (entry.name === 'first-contentful-paint') {
-              state.vitals.fcp = Math.round(entry.startTime);
+              state.vitals.fcp = Math.max(0, Math.round(entry.startTime - navActivationStart));
               observer.disconnect();
               updateHudView();
               break;
@@ -2697,7 +2783,29 @@ const state = {
         const entries = entryList.getEntries();
         const lastEntry = entries[entries.length - 1];
         if (lastEntry) {
-          state.vitals.lcp = Math.round(lastEntry.startTime);
+          const el = lastEntry.element;
+          if (el && hostElement && (el === hostElement || hostElement.contains(el))) return;
+          const adjustedStart = Math.max(0, lastEntry.startTime - navActivationStart);
+          state.vitals.lcp = Math.round(adjustedStart);
+          if (el && el.tagName) {
+            const idPart = typeof el.id === 'string' && el.id ? `#${el.id}` : '';
+            const clsPart = typeof el.className === 'string' && el.className.trim()
+              ? '.' + el.className.trim().split(/\s+/).slice(0, 2).join('.')
+              : '';
+            state.vitals.lcpElement = `<${el.tagName.toLowerCase()}${idPart}${clsPart}>`;
+          } else {
+            state.vitals.lcpElement = '';
+          }
+          state.vitals.lcpUrl = lastEntry.url || '';
+          state.vitals.lcpEntry = {
+            startTime: Math.max(0, lastEntry.startTime - navActivationStart),
+            renderTime: lastEntry.renderTime ? Math.max(0, lastEntry.renderTime - navActivationStart) : 0,
+            loadTime: lastEntry.loadTime ? Math.max(0, lastEntry.loadTime - navActivationStart) : 0,
+            size: lastEntry.size || 0,
+            url: lastEntry.url || '',
+            selector: state.vitals.lcpElement,
+            fetchPriority: el && el.getAttribute ? (el.getAttribute('fetchpriority') || 'auto') : 'auto'
+          };
           updateHudView();
         }
       });
@@ -2706,12 +2814,61 @@ const state = {
     } catch (e) { }
 
     try {
-      let clsValue = 0;
+      // CLS oficial via Session Windows (gap <= 1000ms, janela máx <= 5000ms)
+      let clsSessionMax = 0;
+      let sessionValue = 0;
+      let sessionEntries = [];
+      state.vitals.clsShifts = [];
+
       const clsObs = new PerformanceObserver((entryList) => {
         for (const entry of entryList.getEntries()) {
-          if (!entry.hadRecentInput) {
-            clsValue += entry.value;
-            state.vitals.cls = parseFloat(clsValue.toFixed(3));
+          if (entry.hadRecentInput) continue;
+
+          const rawSources = Array.isArray(entry.sources) ? entry.sources : [];
+          if (rawSources.length > 0 && hostElement) {
+            const allOwnHud = rawSources.every(s => s.node && (s.node === hostElement || hostElement.contains(s.node)));
+            if (allOwnHud) continue;
+          }
+
+          const firstEntry = sessionEntries[0];
+          const lastEntry = sessionEntries[sessionEntries.length - 1];
+          if (
+            sessionValue > 0 &&
+            firstEntry &&
+            lastEntry &&
+            (entry.startTime - lastEntry.startTime) <= 1000 &&
+            (entry.startTime - firstEntry.startTime) <= 5000
+          ) {
+            sessionValue += entry.value;
+            sessionEntries.push(entry);
+          } else {
+            sessionValue = entry.value;
+            sessionEntries = [entry];
+          }
+
+          if (sessionValue > clsSessionMax) {
+            clsSessionMax = sessionValue;
+            state.vitals.cls = parseFloat(clsSessionMax.toFixed(3));
+          }
+
+          if (entry.value >= 0.001) {
+            const parsedSources = rawSources
+              .filter(s => s.node && (!hostElement || !hostElement.contains(s.node)))
+              .slice(0, 3)
+              .map(s => ({
+                selector: getCssSelectorPath(s.node),
+                prevY: s.previousRect ? Math.round(s.previousRect.y) : 0,
+                currY: s.currentRect ? Math.round(s.currentRect.y) : 0
+              }));
+            state.vitals.clsShifts.push({
+              value: parseFloat(entry.value.toFixed(4)),
+              startTime: Math.round(entry.startTime),
+              sources: parsedSources
+            });
+            if (state.vitals.clsShifts.length > 25) {
+              state.vitals.clsShifts.sort((a, b) => b.value - a.value);
+              state.vitals.clsShifts.length = 25;
+            }
           }
         }
         updateHudView();
@@ -2814,7 +2971,7 @@ const state = {
           console.groupEnd();
         } catch (logErr) { }
 
-        state.vitals.inp = duration;
+        state.vitals.lastInp = duration;
         if (!state.vitals.worstInp || duration > state.vitals.worstInp) {
           state.vitals.worstInp = duration;
         }
@@ -2846,7 +3003,12 @@ const state = {
           state.vitals.interactions.shift();
         }
 
-        updateInpChipOnly(duration);
+        const sortedDurations = state.vitals.interactions.map(i => i.duration).sort((a, b) => b - a);
+        const p98Idx = Math.floor(sortedDurations.length / 50);
+        state.vitals.p98Inp = sortedDurations[p98Idx] || duration;
+        state.vitals.inp = state.vitals.p98Inp;
+
+        updateInpChipOnly(state.vitals.inp);
 
         if (state.isModalOpen && activeModalTabId === 'tab-vitals') {
           updateModalVitalsLive();
@@ -2876,9 +3038,10 @@ const state = {
             }
           }
 
-          const groupKey = (entry.interactionId && entry.interactionId > 0)
-            ? `int_${entry.interactionId}`
-            : `auto_${entry.target ? (entry.target.id || entry.target.tagName) : 'el'}_${Math.floor(entry.startTime / 120)}`;
+          if (!entry.interactionId || entry.interactionId === 0) {
+            continue;
+          }
+          const groupKey = `int_${entry.interactionId}`;
 
           let group = pendingInteractionGroups.get(groupKey);
           if (!group) {
@@ -4254,11 +4417,11 @@ const state = {
 
   function renderCompactVitalsChipHtml() {
     const lcpVal = state.vitals.lcp !== null ? `${(state.vitals.lcp / 1000).toFixed(1)}s` : '...';
-    const lcpState = state.vitals.lcp === null ? 'loading' : (state.vitals.lcp < 2500 ? 'ok' : (state.vitals.lcp < 4000 ? 'warn' : 'err'));
+    const lcpState = state.vitals.lcp === null ? 'loading' : (state.vitals.lcp <= 2500 ? 'ok' : (state.vitals.lcp <= 4000 ? 'warn' : 'err'));
     const ttfbVal = state.vitals.ttfb !== null ? `${state.vitals.ttfb}ms` : '...';
-    const ttfbState = state.vitals.ttfb === null ? 'loading' : (state.vitals.ttfb < 800 ? 'ok' : (state.vitals.ttfb < 1800 ? 'warn' : 'err'));
+    const ttfbState = state.vitals.ttfb === null ? 'loading' : (state.vitals.ttfb <= 800 ? 'ok' : (state.vitals.ttfb <= 1800 ? 'warn' : 'err'));
     const clsVal = state.vitals.cls !== undefined ? state.vitals.cls : 0;
-    const clsState = clsVal < 0.1 ? 'ok' : (clsVal < 0.25 ? 'warn' : 'err');
+    const clsState = clsVal <= 0.1 ? 'ok' : (clsVal <= 0.25 ? 'warn' : 'err');
     const inpVal = state.vitals.inp !== null ? `${state.vitals.inp}ms` : '--';
     const inpState = state.vitals.inp === null ? 'not_verified' : (state.vitals.inp <= 200 ? 'ok' : (state.vitals.inp <= 500 ? 'warn' : 'err'));
 
@@ -4270,7 +4433,7 @@ const state = {
     const icon = vitalsOverall === 'err' ? '✕' : (vitalsOverall === 'warn' ? '!' : '✓');
 
     return `
-      <button type="button" class="hud-chip hud-chip-vitals" data-state="${vitalsOverall}" data-tab="tab-vitals" data-card="card-vitals-web-vitals" title="Core Web Vitals da Página (TTFB: ${ttfbVal}, LCP: ${lcpVal}, CLS: ${clsVal}, INP: ${inpVal}) — Clique para abrir auditoria" aria-label="Core Web Vitals da Página">
+      <button type="button" class="hud-chip hud-chip-vitals" data-state="${vitalsOverall}" data-tab="tab-vitals" data-card="card-vitals-web-vitals" title="Core Web Vitals da Página (TTFB: ${ttfbVal}, LCP: ${lcpVal}, CLS: ${clsVal}, INP p98: ${inpVal}) — Clique para abrir auditoria" aria-label="Core Web Vitals da Página">
         <span class="chip-label">VITALS</span>
         <span class="chip-val chip-val-vitals">${icon} LCP ${lcpVal}</span>
       </button>
@@ -4279,16 +4442,16 @@ const state = {
 
   function renderVitalsChipHtml() {
     const ttfbVal = state.vitals.ttfb !== null ? `${state.vitals.ttfb}ms` : '...';
-    const ttfbState = state.vitals.ttfb === null ? 'loading' : (state.vitals.ttfb < 800 ? 'ok' : (state.vitals.ttfb < 1800 ? 'warn' : 'err'));
+    const ttfbState = state.vitals.ttfb === null ? 'loading' : (state.vitals.ttfb <= 800 ? 'ok' : (state.vitals.ttfb <= 1800 ? 'warn' : 'err'));
 
     const fcpVal = state.vitals.fcp !== null ? `${(state.vitals.fcp / 1000).toFixed(1)}s` : '...';
-    const fcpState = state.vitals.fcp === null ? 'loading' : (state.vitals.fcp < 1800 ? 'ok' : (state.vitals.fcp < 3000 ? 'warn' : 'err'));
+    const fcpState = state.vitals.fcp === null ? 'loading' : (state.vitals.fcp <= 1800 ? 'ok' : (state.vitals.fcp <= 3000 ? 'warn' : 'err'));
 
     const lcpVal = state.vitals.lcp !== null ? `${(state.vitals.lcp / 1000).toFixed(1)}s` : '...';
-    const lcpState = state.vitals.lcp === null ? 'loading' : (state.vitals.lcp < 2500 ? 'ok' : (state.vitals.lcp < 4000 ? 'warn' : 'err'));
+    const lcpState = state.vitals.lcp === null ? 'loading' : (state.vitals.lcp <= 2500 ? 'ok' : (state.vitals.lcp <= 4000 ? 'warn' : 'err'));
 
     const clsVal = state.vitals.cls !== undefined ? state.vitals.cls : 0;
-    const clsState = clsVal < 0.1 ? 'ok' : (clsVal < 0.25 ? 'warn' : 'err');
+    const clsState = clsVal <= 0.1 ? 'ok' : (clsVal <= 0.25 ? 'warn' : 'err');
 
     const inpVal = state.vitals.inp !== null ? `${state.vitals.inp}ms` : '--';
     const inpState = state.vitals.inp === null ? 'not_verified' : (state.vitals.inp <= 200 ? 'ok' : (state.vitals.inp <= 500 ? 'warn' : 'err'));
@@ -6198,6 +6361,34 @@ function getModalSkeletonHtml() {
       loadTechTabContent(paneElement);
     } else if (tabId === 'tab-diff') {
       loadDiffTabContent(paneElement);
+    } else if (tabId === 'tab-vitals') {
+      loadWebPerfLabSlot();
+    }
+  }
+
+  async function loadWebPerfLabSlot() {
+    if (!shadowRoot) return;
+    const slot = shadowRoot.getElementById('webperf-lab-slot');
+    if (!slot) return;
+    if (!currentSettings.webperfLabEnabled) {
+      slot.innerHTML = '';
+      return;
+    }
+    const url = getModuleUrl('webperf-lab.js');
+    if (!url) return;
+    slot.innerHTML = '<div style="padding:12px; color:var(--text-muted); font-size:14px;">🔬 Carregando WebPerf Lab (LCP Subparts, CLS Causadores, Hints, Terceiros &amp; LoAF)...</div>';
+    try {
+      const mod = await import(url);
+      state.webperfLabData = await mod.analyzeWebPerfLab(state, hostElement);
+      const freshSlot = shadowRoot.getElementById('webperf-lab-slot');
+      if (freshSlot && currentSettings.webperfLabEnabled) {
+        freshSlot.innerHTML = mod.renderWebPerfLabHtml(state.webperfLabData);
+      }
+    } catch (err) {
+      const freshSlot = shadowRoot.getElementById('webperf-lab-slot');
+      if (freshSlot) {
+        freshSlot.innerHTML = `<div style="color:var(--danger); padding:10px; font-size:14px;">Erro ao carregar WebPerf Lab: ${escapeHtml(err.message)}</div>`;
+      }
     }
   }
 
@@ -7532,7 +7723,7 @@ function getModalSkeletonHtml() {
             <div class="vital-metric ${getVitalClass(state.vitals.lcp, 2500, 4000)}">
               ${state.vitals.lcp !== null ? (state.vitals.lcp / 1000).toFixed(2) + 's' : 'Calculando...'}
             </div>
-            <div class="vital-desc">Largest Contentful Paint (&lt; 2.5s)</div>
+            <div class="vital-desc">${state.vitals.lcpElement ? `Alvo: <code>${escapeHtml(state.vitals.lcpElement)}</code>` : 'Largest Contentful Paint (&le; 2.5s)'}</div>
           </div>
 
           <div class="vital-card" id="card-vitals-cls">
@@ -7540,16 +7731,16 @@ function getModalSkeletonHtml() {
             <div class="vital-metric ${getVitalClass(state.vitals.cls, 0.1, 0.25)}">
               ${state.vitals.cls}
             </div>
-            <div class="vital-desc">Cumulative Layout Shift (&lt; 0.1)</div>
+            <div class="vital-desc">Session Windows (&le; 0.1)</div>
           </div>
 
           <div class="vital-card" id="card-vitals-inp">
-            <div class="vital-name">INP</div>
+            <div class="vital-name">INP (p98)</div>
             <div class="vital-metric ${getVitalClass(state.vitals.inp, 200, 500)}" id="modal-metric-inp">
               ${state.vitals.inp !== null ? state.vitals.inp + 'ms' : 'Aguardando'}
             </div>
             <div class="vital-desc" id="modal-desc-inp-worst">
-              ${state.vitals.worstInp ? `Pior da sessão: ${state.vitals.worstInp}ms` : 'Interaction to Next Paint (&lt; 200ms)'}
+              ${state.vitals.lastInp && state.vitals.worstInp ? `Último: ${state.vitals.lastInp}ms | Pior: ${state.vitals.worstInp}ms` : (state.vitals.worstInp ? `Pior da sessão: ${state.vitals.worstInp}ms` : 'Interaction to Next Paint (&le; 200ms)')}
             </div>
           </div>
         </div>
@@ -7570,6 +7761,24 @@ function getModalSkeletonHtml() {
           <button class="hud-btn ${state.throttleActive ? 'app-btn-throttle-active' : 'hud-btn-copy'}" id="btn-modal-toggle-throttle" title="Ativar/desativar CPU 4x + Rede 4G Lento via Chrome DevTools Protocol">
             ${state.throttleActive ? '🔴 4G + CPU 4x ATIVO (Parar)' : '🐢 Simular CPU 4x + 4G Lento'}
           </button>
+        </div>
+
+        <!-- Toggle Modo Avançado: WebPerf Lab (Lazy-Loaded) -->
+        <div style="background:var(--modal-card); border:1px solid var(--modal-border); border-radius:8px; padding:12px; margin-top:10px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+          <label class="settings-label" style="background:transparent; border:none; padding:0; cursor:pointer; display:flex; align-items:flex-start; gap:10px; flex:1; min-width:240px;">
+            <input type="checkbox" id="chk-toggle-webperf-lab" ${currentSettings.webperfLabEnabled ? 'checked' : ''} style="margin-top:2px;">
+            <div>
+              <strong>🔬 Modo Avançado: WebPerf Lab (LCP Subparts, CLS Causadores, Hints &amp; 3rd-Party)</strong>
+              <div style="font-size:13px; color:var(--text-muted); margin-top:3px; line-height:1.4;" id="webperf-lab-toggle-desc">
+                ${currentSettings.webperfLabEnabled
+        ? '✓ Ativado: Exibindo diagnósticos avançados sob demanda (Ref: WebPerf Snippets — MIT).'
+        : 'Desativado por padrão (Modo Leve: 0 KB carregados). Ative para diagnóstico profundo de CWV e rede.'}
+              </div>
+            </div>
+          </label>
+          <a href="https://github.com/nucliweb/webperf-snippets" target="_blank" rel="noopener" style="font-size:13px; color:var(--accent); text-decoration:none; font-weight:600; white-space:nowrap;" title="Créditos: nucliweb/webperf-snippets (MIT)">
+            GitHub: webperf-snippets ↗
+          </a>
         </div>
 
         <!-- Bloqueio de Renderização, Cascata & Coverage -->
@@ -7622,24 +7831,24 @@ function getModalSkeletonHtml() {
                 </div>
               ` : ''}
 
-              <!-- Análise de Coverage / Código Bloqueante com Baixa Utilização (<90%) -->
+              <!-- Inventário Real de Recursos Bloqueantes (renderBlockingStatus) -->
               <div style="border-top:1px solid rgba(255,255,255,0.06); padding-top:6px;">
                 <div style="display:flex; justify-content:space-between; align-items:center;">
-                  <strong>Coverage de Recursos Bloqueantes (&lt;90% de utilização na 1ª dobra):</strong>
-                  <span style="font-size:14px; color:var(--text-muted);">Total Bloqueante: ${state.renderBlockingDiagnostics?.totalBlockingFormatted || '0 KB'}</span>
+                  <strong>Inventário Bloqueante (API nativa renderBlockingStatus):</strong>
+                  <span style="font-size:14px; color:var(--text-muted);">Total Medido: ${escapeHtml(state.renderBlockingDiagnostics?.totalBlockingFormatted || '0 KB')}</span>
                 </div>
                 <div style="font-size:14px; color:var(--text-muted); margin-top:3px;">
                   ${state.renderBlockingDiagnostics?.coverageItems?.length > 0 ? `
-                    Estes recursos travam a renderização da página, mas contêm grande volume de código não executado no viewport inicial:
+                    Recursos identificados pelo navegador ou &lt;head&gt; síncrono como bloqueadores do primeiro paint:
                     <div style="margin-top:4px; display:flex; flex-direction:column; gap:3px;">
-                      ${state.renderBlockingDiagnostics.coverageItems.slice(0, 4).map(ci => `
+                      ${state.renderBlockingDiagnostics.coverageItems.slice(0, 6).map(ci => `
                         <div style="display:flex; justify-content:space-between; font-size:14px; background:rgba(255,255,255,0.02); padding:2px 6px; border-radius:4px;">
-                          <span>[${ci.type}] <code>${escapeHtml(ci.name)}</code> (${ci.sizeFormatted})</span>
-                          <span style="color:var(--warn);">${ci.estimatedUsedPercentage} (~${ci.unusedEstimatedFormatted} ocioso)</span>
+                          <span>[${ci.type}] <code>${escapeHtml(ci.name)}</code></span>
+                          <span style="color:var(--warn);">${escapeHtml(ci.sizeFormatted)}${ci.verifiedByBrowser ? ' · ✓ renderBlockingStatus' : ''}</span>
                         </div>
                       `).join('')}
                     </div>
-                  ` : 'Nenhum script ou folha de estilo pesada bloqueando a renderização.'}
+                  ` : 'Nenhum recurso bloqueante detectado no carregamento inicial.'}
                 </div>
               </div>
 
@@ -7688,6 +7897,12 @@ function getModalSkeletonHtml() {
           <div class="audit-card-value" style="margin-top:10px;" id="inp-interactions-table-slot">
             ${renderInteractionsTableHtml()}
           </div>
+        </div>
+
+        <div id="webperf-lab-slot"></div>
+
+        <div style="margin-top:12px; font-size:13px; color:var(--text-muted); display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
+          <span>Métricas Core Web Vitals alinhadas ao padrão W3C / Chrome CrUX &amp; <a href="https://github.com/nucliweb/webperf-snippets" target="_blank" rel="noopener" style="color:var(--accent); text-decoration:none;">WebPerf Snippets (MIT) ↗</a></span>
         </div>
       </div>
 
@@ -7839,6 +8054,28 @@ function getModalSkeletonHtml() {
               </div>
             </div>
           </label>
+        </div>
+
+        <div class="settings-section-title">🔬 Modo Avançado: WebPerf Lab</div>
+        <div style="background:var(--modal-card); border:1px solid var(--modal-border); border-radius:8px; padding:12px; margin-bottom:14px;">
+          <label class="settings-label" style="background:transparent; border:none; padding:0; cursor:pointer;">
+            <input type="checkbox" id="modal-chk-webperf-lab" ${currentSettings.webperfLabEnabled ? 'checked' : ''}>
+            <div>
+              <strong>Ativar WebPerf Lab na aba Core Web Vitals</strong>
+              <div style="font-size:14px; color:var(--text-muted); margin-top:2px;">
+                Carrega sob demanda (0 KB no modo padrão) LCP Subparts, causadores de CLS, Resource Hints, 1st/3rd-Party e LoAF.
+              </div>
+            </div>
+          </label>
+        </div>
+
+        <div class="settings-section-title">🏛️ Créditos &amp; Licenças Open-Source</div>
+        <div style="background:var(--modal-card); border:1px solid var(--modal-border); border-radius:8px; padding:12px; margin-bottom:14px; font-size:14px; line-height:1.45;">
+          <div><strong>WebPerf Snippets (Licença MIT)</strong> — Joan León &amp; equipe WebPerf</div>
+          <div style="color:var(--text-muted); margin-top:3px;">
+            Fórmulas oficiais de CWV (TTFB/LCP com <code>activationStart</code>, CLS Session Windows, <code>renderBlockingStatus</code>) e diagnósticos do Modo Avançado WebPerf Lab.
+            <a href="https://github.com/nucliweb/webperf-snippets" target="_blank" rel="noopener" style="color:var(--accent); text-decoration:none; font-weight:600; margin-left:4px;">github.com/nucliweb/webperf-snippets ↗</a>
+          </div>
         </div>
 
         <div class="settings-section-title">Posicionamento da Legenda na Tela</div>
@@ -8126,6 +8363,26 @@ function getModalSkeletonHtml() {
         showToast(currentSettings.measureLiveInp
           ? 'Medição de cliques ativada!'
           : 'Modo leve ativado (apenas INP do carregamento)');
+      });
+    }
+
+    const chkWebPerfLab = shadowRoot.getElementById('chk-toggle-webperf-lab');
+    if (chkWebPerfLab) {
+      chkWebPerfLab.addEventListener('change', () => {
+        currentSettings.webperfLabEnabled = Boolean(chkWebPerfLab.checked);
+        saveSettings({ webperfLabEnabled: currentSettings.webperfLabEnabled });
+        const settingsChk = shadowRoot.getElementById('modal-chk-webperf-lab');
+        if (settingsChk) settingsChk.checked = currentSettings.webperfLabEnabled;
+        const desc = shadowRoot.getElementById('webperf-lab-toggle-desc');
+        if (desc) {
+          desc.textContent = currentSettings.webperfLabEnabled
+            ? '✓ Ativado: Exibindo diagnósticos avançados sob demanda (Ref: WebPerf Snippets — MIT).'
+            : 'Desativado por padrão (Modo Leve: 0 KB carregados). Ative para diagnóstico profundo de CWV e rede.';
+        }
+        loadWebPerfLabSlot();
+        showToast(currentSettings.webperfLabEnabled
+          ? 'WebPerf Lab ativado!'
+          : 'WebPerf Lab desativado (Modo Padrão)');
       });
     }
 
@@ -8427,6 +8684,19 @@ function getModalSkeletonHtml() {
         showToast(currentSettings.measureLiveInp
           ? 'Medição de cliques ativada!'
           : 'Modo leve ativado (apenas INP do carregamento)');
+      });
+    }
+
+    const chkSettingsLab = shadowRoot.getElementById('modal-chk-webperf-lab');
+    if (chkSettingsLab) {
+      chkSettingsLab.addEventListener('change', () => {
+        currentSettings.webperfLabEnabled = Boolean(chkSettingsLab.checked);
+        saveSettings({ webperfLabEnabled: currentSettings.webperfLabEnabled });
+        const vitalsChk = shadowRoot.getElementById('chk-toggle-webperf-lab');
+        if (vitalsChk) vitalsChk.checked = currentSettings.webperfLabEnabled;
+        showToast(currentSettings.webperfLabEnabled
+          ? 'WebPerf Lab ativado!'
+          : 'WebPerf Lab desativado (Modo Padrão)');
       });
     }
 
@@ -9094,12 +9364,42 @@ function getModalSkeletonHtml() {
         ['LCP (Largest Contentful Paint)', state.vitals?.lcp !== null ? `${(state.vitals.lcp / 1000).toFixed(2)} s` : '-', state.vitals?.lcp === null ? '-' : (state.vitals.lcp < 2500 ? 'BOM' : 'ATENÇÃO'), '< 2.5 s', 'Renderização do maior bloco de conteúdo'],
         ['CLS (Cumulative Layout Shift)', String(state.vitals?.cls ?? 0), (state.vitals?.cls ?? 0) < 0.1 ? 'BOM' : 'ATENÇÃO', '< 0.10', 'Mudança inesperada de layout'],
         ['Recursos Bloqueantes (Render-Blocking)', `${(state.renderBlockingDiagnostics?.blockingCssCount || 0) + (state.renderBlockingDiagnostics?.blockingJsCount || 0)} recurso(s)`, (state.renderBlockingDiagnostics?.blockingJsCount || 0) > 0 ? 'CRÍTICO' : ((state.renderBlockingDiagnostics?.blockingCssCount || 0) > 0 ? 'ATENÇÃO' : 'BOM'), '0 Bloqueios', `CSS Bloqueante: ${state.renderBlockingDiagnostics?.blockingCssCount || 0} | JS Bloqueante: ${state.renderBlockingDiagnostics?.blockingJsCount || 0}`],
-        ['Coverage de Bloqueantes (<90% uso)', state.renderBlockingDiagnostics?.totalBlockingFormatted || '0 KB', (state.renderBlockingDiagnostics?.coverageItems?.length || 0) > 0 ? 'CÓDIGO MORTO / BUNDLE' : '0 recursos acima dos limites configurados', '< 50 KB', `${state.renderBlockingDiagnostics?.coverageItems?.length || 0} recurso(s) com grande volume de código não executado na 1ª dobra`],
+        ['Inventário Bloqueante (renderBlockingStatus)', state.renderBlockingDiagnostics?.totalBlockingFormatted || '0 KB', (state.renderBlockingDiagnostics?.coverageItems?.length || 0) > 0 ? 'ATENÇÃO' : 'BOM', '0 recursos bloqueantes', (state.renderBlockingDiagnostics?.coverageItems || []).map(ci => `${ci.type}: ${ci.name} (${ci.sizeFormatted})`).join(' | ') || 'Nenhum recurso bloqueante'],
         ['Lazyload Above the Fold (LCP)', state.lazyloadAboveFold?.lazyAboveFoldCount === 0 ? '✓ Otimizado' : `🚨 ${state.lazyloadAboveFold?.lazyAboveFoldCount} com loading="lazy"`, state.lazyloadAboveFold?.lazyAboveFoldCount === 0 ? 'BOM' : 'ERRO GRAVE', '0 loading=lazy no topo', state.lazyloadAboveFold?.recommendation || 'LCP'],
-        ['INP (Interaction to Next Paint - Último)', state.vitals?.inp !== null ? `${state.vitals.inp} ms` : '-', state.vitals?.inp === null ? '-' : (state.vitals.inp <= 200 ? 'BOM' : (state.vitals.inp <= 500 ? 'ATENÇÃO' : 'RUIM')), '< 200 ms', 'Responsividade da última interação do usuário'],
-        ['INP (Pior da Sessão)', state.vitals?.worstInp !== null ? `${state.vitals.worstInp} ms` : '-', state.vitals?.worstInp === null ? '-' : (state.vitals.worstInp <= 200 ? 'BOM' : (state.vitals.worstInp <= 500 ? 'ATENÇÃO' : 'RUIM')), '< 200 ms', 'Pior tempo de resposta a interação da sessão'],
+        ['INP (p98 da Sessão)', state.vitals?.inp !== null ? `${state.vitals.inp} ms` : '-', state.vitals?.inp === null ? '-' : (state.vitals.inp <= 200 ? 'BOM' : (state.vitals.inp <= 500 ? 'ATENÇÃO' : 'RUIM')), '<= 200 ms', `Última interação: ${state.vitals?.lastInp !== null ? state.vitals.lastInp + 'ms' : '-'} | Pior: ${state.vitals?.worstInp !== null ? state.vitals.worstInp + 'ms' : '-'}`],
+        ['INP (Pior da Sessão)', state.vitals?.worstInp !== null ? `${state.vitals.worstInp} ms` : '-', state.vitals?.worstInp === null ? '-' : (state.vitals.worstInp <= 200 ? 'BOM' : (state.vitals.worstInp <= 500 ? 'ATENÇÃO' : 'RUIM')), '<= 200 ms', 'Pior tempo de resposta a interação da sessão'],
         ['Total de Interações Registradas', `${state.vitals?.interactions?.length || 0} evento(s)`, 'OK', '-', 'Histórico de eventos capturados pelo PerformanceObserver']
       ];
+
+      if (currentSettings.webperfLabEnabled && state.webperfLabData) {
+        const lab = state.webperfLabData;
+        if (lab.lcpBreakdown?.available) {
+          const lb = lab.lcpBreakdown;
+          rows.push([
+            'WebPerf Lab: LCP Subparts',
+            `${lb.totalMs} ms`,
+            lb.totalMs <= 2500 ? 'BOM' : (lb.totalMs <= 4000 ? 'ATENÇÃO' : 'CRÍTICO'),
+            '<= 2500 ms',
+            lb.taoRestricted
+              ? `Alvo: ${lb.element} | TTFB: ${lb.ttfbMs}ms | Pós-TTFB: ${lb.postTtfbMs}ms (Restrito por TAO)`
+              : `Alvo: ${lb.element} | TTFB: ${lb.ttfbMs}ms | Load Delay: ${lb.loadDelayMs}ms | Load Time: ${lb.loadDurationMs}ms | Render Delay: ${lb.renderDelayMs}ms`
+          ]);
+        }
+        rows.push([
+          'WebPerf Lab: Resource Hints',
+          `${lab.resourceHints?.issuesCount || 0} alerta(s)`,
+          (lab.resourceHints?.issuesCount || 0) > 0 ? 'ATENÇÃO' : 'BOM',
+          '0 alertas',
+          `Preloads: ${lab.resourceHints?.preloadTotal || 0} (órfãos: ${lab.resourceHints?.orphanPreloads?.length || 0}) | Preconnects: ${lab.resourceHints?.preconnectTotal || 0} | Preload async/defer: ${lab.resourceHints?.preloadAsyncDeferAntiPatterns?.length || 0}`
+        ]);
+        rows.push([
+          'WebPerf Lab: 1st vs 3rd-Party',
+          `${lab.partiesBreakdown?.firstPartyCount || 0} / ${lab.partiesBreakdown?.thirdPartyCount || 0} req(s)`,
+          'INFO',
+          '-',
+          `Total medido: ${formatBytes(lab.partiesBreakdown?.totalTransferBytes || 0)} (${lab.partiesBreakdown?.taoHiddenCount || 0} sem TAO)`
+        ]);
+      }
 
       if (state.vitals?.interactions && state.vitals.interactions.length > 0) {
         state.vitals.interactions.forEach(item => {
@@ -9772,7 +10072,7 @@ function getModalSkeletonHtml() {
       } catch (_) { }
     });
 
-    console.log('%c[Maciota Technical SEO v2.7.2] Barra inicializada. Pressione Alt+S para alternar exibição.', 'color:#facc15; font-weight:bold;');
+    console.log('%c[Maciota Technical SEO v2.8.0] Barra inicializada. Pressione Alt+S para alternar exibição.', 'color:#facc15; font-weight:bold;');
   }
 
   if (document.readyState === 'complete' || document.readyState === 'interactive') {
