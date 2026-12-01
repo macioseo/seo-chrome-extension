@@ -4,7 +4,7 @@ Uma extensão de SEO **absurdamente leve, rápida e intuitiva**, inspirada no fo
 
 **Criado por:** [José SEO Ayres](https://www.linkedin.com/in/joseseoayres/)  
 **Apoie o desenvolvedor:** [Buy Me a Coffee](https://buymeacoffee.com/joseayres)  
-**Versão:** 2.8.1 (Manifest V3)
+**Versão:** 2.8.2 (Manifest V3)
 
 ---
 
@@ -32,6 +32,7 @@ Apoie o desenvolvimento contínuo através do link: [https://buymeacoffee.com/jo
 
 ### 6. 🏛️ Créditos & Licenças Open-Source
 - **WebPerf Snippets (Licença MIT):** Fórmulas oficiais de Core Web Vitals (`activationStart` em TTFB/LCP, *Session Windows* em CLS, `renderBlockingStatus === 'blocking'`, INP p98) e diagnósticos do **WebPerf Lab** são inspirados e referenciados no trabalho de **Joan León & time WebPerf** — [github.com/nucliweb/webperf-snippets](https://github.com/nucliweb/webperf-snippets).
+- **Radix Colors & Radix Icons (Licença MIT):** Escala semântica de 12 passos (Light/Dark com contraste WCAG/APCA) e ícones SVG vetoriais 15×15px de **WorkOS / Radix UI** — [github.com/radix-ui](https://github.com/radix-ui).
 
 ---
 
