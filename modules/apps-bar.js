@@ -30,7 +30,7 @@ export function renderAppsBar(targetWrapper, currentUrl, showToast, toolCallback
     const isThrottleOn = Boolean(toolCallbacks.isThrottleActive && toolCallbacks.isThrottleActive());
 
     appsBar.innerHTML = `
-      <div class="apps-bar-label">APPS:</div>
+      <div class="apps-bar-label">Apps:</div>
 
       <!-- 1. GOOGLE SEARCH CONSOLE -->
       <div class="app-dropdown-wrap">
@@ -201,12 +201,12 @@ export function renderAppsBar(targetWrapper, currentUrl, showToast, toolCallback
       <!-- 8. LIGHTHOUSE 1-CLIQUE (MOBILE & DESKTOP PRÉ-CONFIGURADOS) -->
       <div class="app-dropdown-wrap">
         <div class="app-btn-group">
-          <button class="app-btn app-btn-pro" id="btn-app-lh-mobile" title="Disparar Lighthouse Mobile (Pré-configurado) em 1 clique">
-            <span class="app-icon">🔦</span>
-            <span>LH 📱</span>
+          <button type="button" class="app-btn app-btn-pro" id="btn-app-lh-mobile" title="Disparar Lighthouse Mobile (Pré-configurado) em 1 clique" aria-label="Disparar Lighthouse Mobile">
+            <span class="app-icon" aria-hidden="true">🔦</span>
+            <span>LH Mobile</span>
           </button>
-          <button class="app-btn app-btn-pro" id="btn-app-lh-desktop" title="Disparar Lighthouse Desktop (Pré-configurado) em 1 clique" style="border-left:1px solid rgba(255,255,255,0.12);">
-            <span>💻</span>
+          <button type="button" class="app-btn app-btn-pro" id="btn-app-lh-desktop" title="Disparar Lighthouse Desktop (Pré-configurado) em 1 clique" aria-label="Disparar Lighthouse Desktop" style="border-left:1px solid var(--border);">
+            <span aria-hidden="true">💻</span>
           </button>
           <button class="app-btn app-btn-gear" id="btn-app-lh-options" title="Opções do Lighthouse (Modo Local / API Key)">
             ⚙️

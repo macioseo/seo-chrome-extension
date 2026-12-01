@@ -4,19 +4,20 @@ Uma extensão de SEO **absurdamente leve, rápida e intuitiva**, inspirada no fo
 
 **Criado por:** [José SEO Ayres](https://www.linkedin.com/in/joseseoayres/)  
 **Apoie o desenvolvedor:** [Buy Me a Coffee](https://buymeacoffee.com/joseayres)  
-**Versão:** 2.8.2 (Manifest V3)
+**Versão:** 2.9.0 (Manifest V3)
 
 ---
 
 ## ✨ Destaques & Funcionalidades
 
 ### 1. Barra Flutuante de Alto Desempenho (HUD)
-- **Fundo Translúcido e Nítido:** Design em vidro fosco (*glassmorphism*) com contraste WCAG AAA (>= 7:1) e tipografia legível (>= 14px).
+- **Fundo Translúcido com Texto 100% Nítido:** Vidro fosco discreto (`opacity: 1` no conteúdo textual em repouso) com alto contraste WCAG, tipografia legível (`>= 14px`) e suporte a `prefers-reduced-motion` / `forced-colors`.
+- **Ergonomia e Controle Motor:** Alvos clicáveis confortáveis (`>= 32px` secundários e `>= 44px` primários), caixa mista legível (sem `ALL-CAPS`), botões explícitos de rolagem horizontal quando métricas transbordam e zero animações periféricas infinitas.
 - **Métricas Instantâneas:** Status HTTP, SSL/TLS, Doctype, Lang, Content-Type, Social Cards, Core Web Vitals (TTFB, FCP, LCP, CLS, INP), Title, Canônica, Sitemaps, Description, Robots, Headings, Breadcrumbs, Schema, Tags LGPD e Assets Pesados.
 - **Atalho Global:** Pressione `Alt + S` para abrir ou recolher o painel instantaneamente.
 
 ### 2. Painel de Auditoria & Seção "Achados"
-- **Resumo Executivo (Seção Achados):** Lista todos os Erros em vermelho (`✕ ERRO`) e Alertas em amarelo (`! ALERTA`) com navegação imediata via botão `Ver Card ➔`.
+- **Resumo Executivo (Seção Achados):** Lista todos os Erros (`✕ Erro`) e Alertas (`! Alerta`) com ação recomendada (**Como corrigir**) e navegação imediata via botão `Ver Card ➔`.
 - **Navegação Vertical:** Organizada em grupos lógicos (Conteúdo, Estrutura, Performance, Outras).
 - **Bilingue (EN / PT-BR):** Suporte nativo a Inglês (principal/padrão) e Português do Brasil, detectando automaticamente o idioma do navegador ou configurável nas opções.
 

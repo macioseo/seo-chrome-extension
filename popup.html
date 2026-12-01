@@ -11,82 +11,75 @@
     <!-- Header com Nome e Autor -->
     <header class="popup-header">
       <div class="brand">
-        <span class="radar-dot"></span>
+        <span class="radar-dot" aria-hidden="true"></span>
         <div class="brand-text">
           <h1>Maciota Technical SEO</h1>
           <div class="author-credits">
             <a href="https://www.linkedin.com/in/joseseoayres/" target="_blank" rel="noopener" class="author-link" title="LinkedIn">
               By José SEO Ayres ↗
             </a>
-            <a href="https://buymeacoffee.com/joseayres" target="_blank" rel="noopener" class="author-link" style="color:#f59e0b; margin-left:8px;" title="Apoie o criador">
-              ☕ Pague-me um café ↗
+            <a href="https://buymeacoffee.com/joseayres" target="_blank" rel="noopener" class="author-link-coffee" title="Apoie o criador">
+              <span aria-hidden="true">☕</span> Pague-me um café ↗
             </a>
           </div>
         </div>
       </div>
-      <label class="switch" title="Ativar ou desativar a legenda nesta página">
-        <input type="checkbox" id="toggle-visible" checked>
-        <span class="slider"></span>
+      <label class="switch" for="toggle-visible" title="Ativar ou desativar a legenda nesta página">
+        <input type="checkbox" id="toggle-visible" aria-label="Ativar ou desativar a legenda nesta página" checked>
+        <span class="slider" aria-hidden="true"></span>
       </label>
     </header>
 
     <!-- Quick Export Hub (1-Click Actions) -->
-    <section class="section-actions">
-      <div class="section-title">Ações Rápidas em 1 Clique</div>
+    <section class="section-actions" aria-labelledby="popup-actions-title">
+      <h2 class="section-title" id="popup-actions-title">Ações rápidas em 1 clique</h2>
       <div class="action-grid">
-        <button class="btn btn-primary" id="btn-quick-copy" title="Copia todos os dados em formato de tabela para colar direto no Excel ou Google Sheets">
-          <span class="btn-icon">📋</span>
+        <button type="button" class="btn btn-primary" id="btn-quick-copy" title="Copia todos os dados em formato de tabela para colar direto no Excel ou Google Sheets">
+          <span aria-hidden="true">📋</span>
           <span>Copiar p/ Excel / Docs</span>
         </button>
-        <button class="btn" id="btn-export-csv" title="Download do arquivo CSV da página">
-          <span class="btn-icon">📊</span>
+        <button type="button" class="btn" id="btn-export-csv" title="Download do arquivo CSV da página">
           <span>Baixar CSV</span>
         </button>
-        <button class="btn" id="btn-export-md" title="Download do relatório em Markdown">
-          <span class="btn-icon">📝</span>
+        <button type="button" class="btn" id="btn-export-md" title="Download do relatório em Markdown">
           <span>Markdown</span>
         </button>
-        <button class="btn" id="btn-export-pdf" title="Abrir impressão e salvar PDF">
-          <span class="btn-icon">🖨️</span>
+        <button type="button" class="btn" id="btn-export-pdf" title="Abrir impressão e salvar PDF">
           <span>PDF / Print</span>
         </button>
       </div>
     </section>
 
-    <!-- Apps Bar Toggle -->
-    <section class="section-config" style="background:#0f172a; border-color:rgba(56,189,248,0.25);">
+    <!-- Barra Secundária & Persistência -->
+    <section class="section-config section-highlight" aria-label="Atalhos de modo">
       <div class="field-row">
         <div>
-          <strong style="color:#38bdf8; font-size:12px;">Segunda Barra de Apps</strong>
-          <div style="font-size:10px; color:#94a3b8;">GSC, GA4, INP 4G+CPU, Lighthouse, Semrush, SFrog</div>
+          <label for="toggle-apps-bar" class="field-title-strong">Segunda Barra de Apps</label>
+          <div class="helper-text">GSC, GA4, INP 4G+CPU, Lighthouse, Semrush, SFrog</div>
         </div>
-        <label class="switch" title="Ativar segunda barra de aplicativos">
-          <input type="checkbox" id="toggle-apps-bar">
-          <span class="slider"></span>
+        <label class="switch" for="toggle-apps-bar" title="Ativar segunda barra de aplicativos">
+          <input type="checkbox" id="toggle-apps-bar" aria-label="Ativar segunda barra de aplicativos">
+          <span class="slider" aria-hidden="true"></span>
         </label>
       </div>
-    </section>
-
-    <!-- Persistent Mode Global Toggle -->
-    <section class="section-config" style="background:#0f172a; border-color:rgba(250,204,21,0.3);">
       <div class="field-row">
         <div>
-          <strong style="color:#facc15; font-size:12px;">☕ Modo Persistente Global</strong>
-          <div style="font-size:10px; color:#94a3b8;">Salvar automaticamente todos os websites por padrão</div>
+          <label for="toggle-persist-global" class="field-title-strong">Modo Persistente Global</label>
+          <div class="helper-text">Salvar automaticamente todos os websites por padrão</div>
         </div>
-        <label class="switch" title="Ativar modo persistente para todos os websites">
-          <input type="checkbox" id="toggle-persist-global">
-          <span class="slider"></span>
+        <label class="switch" for="toggle-persist-global" title="Ativar modo persistente para todos os websites">
+          <input type="checkbox" id="toggle-persist-global" aria-label="Ativar modo persistente global">
+          <span class="slider" aria-hidden="true"></span>
         </label>
       </div>
     </section>
 
     <!-- Subtitle Customization -->
-    <section class="section-config">
-      <div class="section-title">Configurações da Legenda</div>
-      
+    <section class="section-config" aria-labelledby="popup-cfg-title">
+      <h2 class="section-title" id="popup-cfg-title">Configurações da legenda</h2>
+
       <div class="field-row">
-        <label for="select-position">Posição na Tela:</label>
+        <label for="select-position">Posição na tela:</label>
         <select id="select-position" class="select-input">
           <option value="bottom-center">Rodapé Centralizado (Cinema)</option>
           <option value="bottom-bar">Barra de Rodapé Completa</option>
@@ -96,21 +89,21 @@
       </div>
 
       <div class="field-row">
-        <label for="select-theme">Tema Visual:</label>
+        <label for="select-theme">Tema visual:</label>
         <select id="select-theme" class="select-input">
-          <option value="cinema">Cinema Subtitle (Dark + Gold)</option>
-          <option value="matrix-dark">Cyberpunk Cyan / Dark</option>
+          <option value="cinema">Cinema Subtitle (Dark)</option>
+          <option value="matrix-dark">High Contrast Dark</option>
           <option value="oled">OLED Pure Black</option>
           <option value="frosted">Frosted Minimal Light</option>
         </select>
       </div>
 
       <div class="field-row">
-        <label for="select-font">Tamanho da Fonte:</label>
+        <label for="select-font">Tamanho da fonte:</label>
         <select id="select-font" class="select-input">
-          <option value="small">Pequeno (11px)</option>
-          <option value="medium">Médio (13px)</option>
-          <option value="large">Grande (15px)</option>
+          <option value="small">Pequeno (13px)</option>
+          <option value="medium">Médio (14px)</option>
+          <option value="large">Grande (16px)</option>
         </select>
       </div>
 
@@ -125,44 +118,44 @@
     </section>
 
     <!-- Lista de Exclusão de URLs -->
-    <section class="section-config">
-      <div class="section-title">Padrões de Exclusão de URLs</div>
-      <div style="font-size:10px; color:#94a3b8; margin-bottom:6px;">
-        A extensão não será exibida nos domínios abaixo (separados por vírgula):
-      </div>
+    <section class="section-config" aria-labelledby="popup-excl-title">
+      <h2 class="section-title" id="popup-excl-title">Padrões de exclusão de URLs</h2>
+      <label for="txt-excluded-urls" class="helper-text" style="display:block; margin-bottom:6px;">
+        Não exibir nos domínios abaixo (separados por vírgula):
+      </label>
       <textarea id="txt-excluded-urls" class="excluded-textarea" placeholder="google.com, facebook.com, instagram.com"></textarea>
-      <div style="display:flex; justify-content:flex-end; margin-top:4px;">
-        <button id="btn-save-excluded" class="btn" style="padding:4px 8px; font-size:10px;">Salvar Exclusões</button>
+      <div style="display:flex; justify-content:flex-end; margin-top:8px;">
+        <button type="button" id="btn-save-excluded" class="btn">Salvar exclusões</button>
       </div>
     </section>
 
     <!-- Chips to Display on Subtitle Ticker -->
-    <section class="section-chips">
-      <div class="section-title">Informações a Exibir na Legenda</div>
+    <section class="section-chips" aria-labelledby="popup-chips-title">
+      <h2 class="section-title" id="popup-chips-title">Informações na legenda</h2>
       <div class="chips-grid">
         <label class="chip-checkbox">
           <input type="checkbox" id="chip-status" checked>
-          <span>Status HTTP (Redirect)</span>
+          <span>Status HTTP</span>
         </label>
         <label class="chip-checkbox">
           <input type="checkbox" id="chip-ssl" checked>
-          <span>Certificado SSL / HTTPS</span>
+          <span>Certificado SSL</span>
         </label>
         <label class="chip-checkbox">
           <input type="checkbox" id="chip-doctype" checked>
-          <span>DocType (HTML5 / W3C)</span>
+          <span>DocType (HTML5)</span>
         </label>
         <label class="chip-checkbox">
           <input type="checkbox" id="chip-lang" checked>
-          <span>HTML Lang &amp; Hreflang</span>
+          <span>Lang &amp; Hreflang</span>
         </label>
         <label class="chip-checkbox">
           <input type="checkbox" id="chip-contentType" checked>
-          <span>Content-Type / Charset</span>
+          <span>Charset / Type</span>
         </label>
         <label class="chip-checkbox">
           <input type="checkbox" id="chip-social" checked>
-          <span>Social (OpenGraph &amp; X)</span>
+          <span>Social (OG &amp; X)</span>
         </label>
         <label class="chip-checkbox">
           <input type="checkbox" id="chip-ttfb" checked>
@@ -174,7 +167,7 @@
         </label>
         <label class="chip-checkbox">
           <input type="checkbox" id="chip-title" checked>
-          <span>Title & Chars</span>
+          <span>Title &amp; Chars</span>
         </label>
         <label class="chip-checkbox">
           <input type="checkbox" id="chip-desc" checked>
@@ -190,11 +183,11 @@
         </label>
         <label class="chip-checkbox">
           <input type="checkbox" id="chip-robotsTxt" checked>
-          <span>Robots.txt (Googlebot)</span>
+          <span>Robots.txt</span>
         </label>
         <label class="chip-checkbox">
           <input type="checkbox" id="chip-headings" checked>
-          <span>Headings (H1 a H6)</span>
+          <span>Headings (H1–H6)</span>
         </label>
         <label class="chip-checkbox">
           <input type="checkbox" id="chip-sitemap" checked>
@@ -202,7 +195,7 @@
         </label>
         <label class="chip-checkbox">
           <input type="checkbox" id="chip-schema" checked>
-          <span>Schemas</span>
+          <span>Schemas JSON-LD</span>
         </label>
         <label class="chip-checkbox">
           <input type="checkbox" id="chip-htmlSize" checked>
@@ -218,27 +211,27 @@
         </label>
         <label class="chip-checkbox">
           <input type="checkbox" id="chip-breadcrumbs" checked>
-          <span>Breadcrumbs (Schema/DOM)</span>
+          <span>Breadcrumbs</span>
         </label>
         <label class="chip-checkbox">
           <input type="checkbox" id="chip-editorial" checked>
-          <span>Editorial &amp; E-E-A-T</span>
+          <span>Editorial E-E-A-T</span>
         </label>
       </div>
     </section>
 
     <!-- Footer com Atalho, Feeds e Crédito -->
     <footer class="popup-footer">
-      <div style="display:flex; flex-direction:column; gap:2px;">
+      <div class="footer-left">
         <span>Atalho: <kbd>Alt + S</kbd></span>
-        <a href="https://buymeacoffee.com/joseayres" target="_blank" rel="noopener" style="color:#f59e0b; text-decoration:none; font-size:14px; font-weight:600;">
-          ☕ Buy me a coffee ↗
+        <a href="https://buymeacoffee.com/joseayres" target="_blank" rel="noopener" class="author-link-coffee">
+          <span aria-hidden="true">☕</span> Buy me a coffee ↗
         </a>
       </div>
-      <button id="btn-refresh-alerts" style="background:transparent; border:none; color:#facc15; font-size:10px; cursor:pointer; text-decoration:underline;">
-        Checar Feeds Google ↻
+      <button type="button" id="btn-refresh-alerts" class="btn-link">
+        Checar feeds Google ↻
       </button>
-      <span id="toast-popup" class="toast-popup">Copiado!</span>
+      <span id="toast-popup" class="toast-popup" role="status" aria-live="polite">Copiado!</span>
     </footer>
   </div>
 

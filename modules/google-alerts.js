@@ -16,13 +16,14 @@ export function createGoogleAlerts(state, onDismiss) {
     hasAnyAlert = true;
     const inc = state.incidentState.incident;
     const bombBtn = document.createElement('button');
+    bombBtn.type = 'button';
     bombBtn.className = 'hud-alert-btn alert-bomb';
     const statusText = state.incidentState.isOngoing ? 'Em andamento' : 'Concluído';
     bombBtn.title = `Google Algorithm Update: ${inc.title} (${statusText}) — Clique para abrir em nova aba`;
-    bombBtn.setAttribute('aria-label', `Google Algorithm Update: ${inc.title}`);
+    bombBtn.setAttribute('aria-label', `Google Algorithm Update: ${inc.title} (${statusText})`);
     bombBtn.innerHTML = `
-      <span class="bomb-icon-wrap ${state.incidentState.isOngoing ? 'pulse-danger' : ''}">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" style="vertical-align:middle;">
+      <span class="bomb-icon-wrap ${state.incidentState.isOngoing ? 'is-ongoing-alert' : ''}" aria-hidden="true">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" style="vertical-align:middle;" aria-hidden="true">
           <!-- Fuse -->
           <path d="M14 6C15 4 16.5 3 18 3.5" stroke="#f59e0b" stroke-width="1.8" stroke-linecap="round"/>
           <circle cx="18.5" cy="3.5" r="1.5" fill="#ef4444" />
@@ -59,12 +60,13 @@ export function createGoogleAlerts(state, onDismiss) {
     hasAnyAlert = true;
     const art = state.feedState.article;
     const goldBtn = document.createElement('button');
+    goldBtn.type = 'button';
     goldBtn.className = 'hud-alert-btn alert-gold';
     goldBtn.title = `Google Search Central Blog: ${art.title} — Clique para abrir em nova aba`;
     goldBtn.setAttribute('aria-label', `Google Search Central Blog: ${art.title}`);
     goldBtn.innerHTML = `
-      <span class="gold-icon-wrap sparkle-shine">
-        <svg width="20" height="16" viewBox="0 0 24 20" fill="none" style="vertical-align:middle;">
+      <span class="gold-icon-wrap" aria-hidden="true">
+        <svg width="20" height="16" viewBox="0 0 24 20" fill="none" style="vertical-align:middle;" aria-hidden="true">
           <!-- Sparkles -->
           <path d="M5 2L5.8 3.8L7.6 4.6L5.8 5.4L5 7.2L4.2 5.4L2.4 4.6L4.2 3.8L5 2Z" fill="#fde047"/>
           <path d="M19 1L19.5 2.2L20.7 2.7L19.5 3.2L19 4.4L18.5 3.2L17.3 2.7L18.5 2.2L19 1Z" fill="#fde047"/>
