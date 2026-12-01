@@ -1,5 +1,5 @@
 
-// Maciota Technical SEO v2.8.0 - Content Script
+// Maciota Technical SEO v2.8.1 - Content Script
 // Real-time, ultra-lightweight SEO Subtitle HUD & Full Audit Engine
 
 (function () {
@@ -119,7 +119,7 @@
       incomplete: 'Incomplete',
       nav_findings: 'Findings',
       nav_group_content: 'Content',
-      nav_meta: 'Metatags',
+      nav_meta: 'Document, HTTP & Metas',
       nav_headings: 'Headings & Hierarchy',
       nav_links: 'Semantic Links',
       nav_editorial: 'Editorial & E-E-A-T',
@@ -130,7 +130,7 @@
       nav_variants: 'URL Variants',
       nav_group_perf: 'Performance',
       nav_vitals: 'Core Web Vitals',
-      nav_assets: 'Heavy Assets',
+      nav_assets: 'Assets, CSS & Media',
       nav_group_other: 'Other',
       nav_tags: 'Tags & Privacy/LGPD',
       nav_tech: 'Technologies (Stack)',
@@ -184,7 +184,7 @@
       incomplete: 'Incompleto',
       nav_findings: 'Achados',
       nav_group_content: 'Conteúdo',
-      nav_meta: 'Metatags',
+      nav_meta: 'Documento, HTTP & Metas',
       nav_headings: 'Headings & Hierarquia',
       nav_links: 'Links Semânticos',
       nav_editorial: 'Editorial & E-E-A-T',
@@ -195,7 +195,7 @@
       nav_variants: 'Variantes de URL',
       nav_group_perf: 'Performance',
       nav_vitals: 'Core Web Vitals',
-      nav_assets: 'Assets Pesados',
+      nav_assets: 'Assets, CSS & Mídia',
       nav_group_other: 'Outras',
       nav_tags: 'Tags & LGPD',
       nav_tech: 'Tecnologias (Stack)',
@@ -4598,7 +4598,7 @@ const state = {
         state: ctState,
         minWidthClass: 'chip-val-content-type',
         tab: 'tab-meta',
-        card: 'card-meta-content-type',
+        card: 'card-meta-charset',
         title: `Content-Type: ${state.contentType?.summary || 'text/html; charset=UTF-8'}`
       }));
     }
@@ -4668,7 +4668,7 @@ const state = {
         state: cState,
         minWidthClass: 'chip-val-canon',
         tab: 'tab-meta',
-        card: 'card-meta-canonical',
+        card: 'card-meta-canon',
         title: `Canônica: ${state.canonical || 'Não declarada'}`
       }));
     }
@@ -4774,7 +4774,7 @@ const state = {
         state: hState,
         minWidthClass: 'chip-val-headings',
         tab: 'tab-headings',
-        card: 'card-headings',
+        card: 'card-headings-h1',
         title: `Headings H1: ${hVal}`
       }));
     }
@@ -5403,10 +5403,10 @@ const state = {
 
     if (state.robotsTxt && !state.robotsTxt.loading && state.robotsTxt.isBlocked) {
       list.push({
-        id: 'card-meta-robots',
+        id: 'card-meta-robots-txt',
         tabId: 'tab-meta',
         name: 'Robots.txt',
-        category: 'Rastreamento',
+        category: 'Indexação & Rastreamento',
         severity: 'err',
         value: 'Bloqueado',
         verdictText: 'URL bloqueada para robôs de busca no arquivo robots.txt.'
@@ -5524,20 +5524,20 @@ const state = {
 
     if (state.htmlBytes >= 250 * 1024) {
       list.push({
-        id: 'card-assets',
+        id: 'card-assets-html',
         tabId: 'tab-assets',
         name: 'Tamanho do HTML',
-        category: 'Assets',
+        category: 'Assets & Mídia',
         severity: 'err',
         value: `${(state.htmlBytes / 1024).toFixed(1)} KB`,
         verdictText: 'Documento HTML excessivamente pesado (acima de 250 KB).'
       });
     } else if (state.htmlBytes >= 100 * 1024) {
       list.push({
-        id: 'card-assets',
+        id: 'card-assets-html',
         tabId: 'tab-assets',
         name: 'Tamanho do HTML',
-        category: 'Assets',
+        category: 'Assets & Mídia',
         severity: 'warn',
         value: `${(state.htmlBytes / 1024).toFixed(1)} KB`,
         verdictText: 'Documento HTML pesado (acima de 100 KB, considere otimizar o DOM).'
@@ -5546,10 +5546,10 @@ const state = {
 
     if (state.totalHeavyCount > 0) {
       list.push({
-        id: 'card-assets',
+        id: 'card-assets-heavy',
         tabId: 'tab-assets',
         name: 'Assets Pesados',
-        category: 'Assets',
+        category: 'Assets & Mídia',
         severity: 'warn',
         value: `${state.totalHeavyCount} recurso(s)`,
         verdictText: 'Recursos acima do limite de tamanho detectados.'
@@ -7385,7 +7385,7 @@ function getModalSkeletonHtml() {
             <div class="audit-card-value">${escapeHtml(state.robots)}</div>
           </div>
 
-          <div class="audit-card">
+          <div class="audit-card" id="card-meta-robots-txt">
             <div class="audit-card-title">
               <span>Robots.txt (Rastreamento do Googlebot)</span>
               <span class="audit-counter ${state.robotsTxt?.isBlocked ? 'counter-danger' : (state.robotsTxt?.loading ? 'counter-warn' : 'counter-good')}">
@@ -7566,6 +7566,7 @@ function getModalSkeletonHtml() {
 
       <!-- TAB 5: URL VARIANTS -->
       <div class="tab-pane" id="tab-variants">
+        <div id="card-variants">
         <p style="font-size:14px; color:var(--text-muted); margin-bottom:12px;">
           Checagem em tempo real das 4 variantes canônicas fundamentais da URL:
         </p>
@@ -7583,12 +7584,29 @@ function getModalSkeletonHtml() {
             ${renderVariantsTableRows()}
           </tbody>
         </table>
+        </div>
       </div>
 
-      <!-- TAB 6: HEAVY ASSETS -->
+      <!-- TAB 6: ASSETS, CSS & MEDIA -->
       <div class="tab-pane" id="tab-assets"><div id="card-assets"></div>
-        <!-- Diagnósticos de Webfonts, CSS & Lazyload Above the Fold -->
+        <!-- Diagnósticos de HTML, Webfonts, CSS & Dimensões de Imagem -->
         <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap:10px; margin-bottom:14px;">
+          <!-- Card HTML Size -->
+          <div class="audit-card" id="card-assets-html" style="margin:0;">
+            <div class="audit-card-title">
+              <span>Tamanho do Documento HTML</span>
+              <span class="audit-counter ${state.htmlBytes >= 250 * 1024 ? 'counter-danger' : (state.htmlBytes >= 100 * 1024 ? 'counter-warn' : 'counter-good')}">
+                ${escapeHtml(state.htmlFormatted || '0 KB')}
+              </span>
+            </div>
+            <div class="audit-card-value" style="font-size:14px; line-height:1.4;">
+              <div><strong>Limites recomendados:</strong> &lt; 100 KB (Ideal) | &gt; 250 KB (Crítico)</div>
+              <div style="font-size:14px; color:var(--text-muted); margin-top:4px;">
+                ${state.htmlBytes >= 250 * 1024 ? '🚨 HTML muito pesado: impacta TTFB, download e parsing do DOM.' : (state.htmlBytes >= 100 * 1024 ? '⚠️ HTML acima de 100 KB: avalie reduzir scripts inline ou DOM excessivo.' : '✓ Tamanho de documento HTML enxuto e rápido para rastreamento.')}
+              </div>
+            </div>
+          </div>
+
           <!-- Card Webfonts -->
           <div class="audit-card" style="margin:0;">
             <div class="audit-card-title">
@@ -7601,6 +7619,7 @@ function getModalSkeletonHtml() {
               <div style="display:flex; flex-wrap:wrap; gap:4px; margin-bottom:6px;">
                 <span style="padding:1px 6px; border-radius:4px; font-weight:700; background:rgba(16,185,129,0.15); color:#34d399;">WOFF2: ${state.webfontsDiagnostics?.woff2Count || 0}</span>
                 <span style="padding:1px 6px; border-radius:4px; font-weight:700; background:rgba(59,130,246,0.15); color:#60a5fa;">WOFF: ${state.webfontsDiagnostics?.woffCount || 0}</span>
+                <span style="padding:1px 6px; border-radius:4px; font-weight:700; background:var(--chip); color:var(--text-main);">Carregadas: ${state.webfontsDiagnostics?.loadedFacesCount || 0}/${state.webfontsDiagnostics?.declaredFacesCount || 0}</span>
                 ${(state.webfontsDiagnostics?.ttfCount || 0) + (state.webfontsDiagnostics?.otfCount || 0) > 0 ? `
                   <span style="padding:1px 6px; border-radius:4px; font-weight:700; background:rgba(239,68,68,0.15); color:#f87171;">TTF/OTF: ${(state.webfontsDiagnostics?.ttfCount || 0) + (state.webfontsDiagnostics?.otfCount || 0)} (Sem compressão)</span>
                 ` : ''}
@@ -7643,31 +7662,10 @@ function getModalSkeletonHtml() {
             </div>
           </div>
 
-          <!-- Card Lazyload Above the Fold -->
-          <div class="audit-card" style="margin:0;">
-            <div class="audit-card-title">
-              <span>Lazyload Above the Fold (LCP)</span>
-              <span class="audit-counter ${state.lazyloadAboveFold?.status === 'good' ? 'counter-good' : 'counter-danger'}">
-                ${state.lazyloadAboveFold?.lazyAboveFoldCount === 0 ? '✓ OTIMIZADO' : `🚨 ${state.lazyloadAboveFold?.lazyAboveFoldCount} ERRO(S)`}
-              </span>
-            </div>
-            <div class="audit-card-value" style="font-size:14px; line-height:1.4;">
-              <div>Imagens no Topo (1ª Dobra): <strong>${state.lazyloadAboveFold?.aboveFoldImagesCount || 0}</strong></div>
-              ${state.lazyloadAboveFold?.lazyAboveFoldCount > 0 ? `
-                <div style="color:var(--danger); font-weight:700; margin-top:2px;">
-                  ⚠️ ${state.lazyloadAboveFold.lazyAboveFoldCount} imagem(ns) no topo com loading="lazy" atrasando o LCP!
-                </div>
-              ` : `
-                <div style="color:var(--good); margin-top:2px;">✓ Nenhuma imagem no topo com lazyloading atrasado.</div>
-              `}
-              <div style="font-size:14px; color:var(--text-muted); margin-top:3px;">${escapeHtml(state.lazyloadAboveFold?.recommendation || '')}</div>
-            </div>
-          </div>
-
           <!-- Card Dimensões de Imagem (CLS & Aspect Ratio) -->
           <div class="audit-card" style="margin:0;">
             <div class="audit-card-title">
-              <span>Dimensões de Imagem (CLS)</span>
+              <span>Dimensões de Imagem (CLS &amp; Retina)</span>
               <span class="audit-counter ${state.imageDimensions?.status === 'good' ? 'counter-good' : 'counter-warn'}">
                 ${state.imageDimensions?.missingDimensionsCount === 0 ? '✓ DIMENSÕES OK' : `⚠️ ${state.imageDimensions?.missingDimensionsCount} SEM WIDTH/HEIGHT`}
               </span>
@@ -7689,19 +7687,21 @@ function getModalSkeletonHtml() {
           </div>
         </div>
 
-        <div style="font-size:14px; color:var(--text-muted); margin-bottom:14px; line-height:1.5;">
-          Limites de peso:
-          <span style="color:var(--accent);">Imagens &gt; 100 KB</span> | 
-          <span style="color:var(--accent);">JS &gt; 850 KB</span> | 
-          <span style="color:var(--accent);">CSS &gt; 250 KB</span> | 
-          <span style="color:var(--accent);">Fontes &gt; 100 KB</span>
+        <div id="card-assets-heavy">
+          <div style="font-size:14px; color:var(--text-muted); margin-bottom:14px; line-height:1.5;">
+            Limites de peso:
+            <span style="color:var(--accent);">Imagens &gt; 100 KB</span> | 
+            <span style="color:var(--accent);">JS &gt; 850 KB</span> | 
+            <span style="color:var(--accent);">CSS &gt; 250 KB</span> | 
+            <span style="color:var(--accent);">Fontes &gt; 100 KB</span>
+          </div>
+          ${renderHeavyAssetsTables()}
         </div>
-        ${renderHeavyAssetsTables()}
       </div>
 
       <!-- TAB 7: CORE WEB VITALS -->
       <div class="tab-pane" id="tab-vitals">
-        <div class="vitals-grid">
+        <div class="vitals-grid" id="card-vitals-web-vitals">
           <div class="vital-card" id="card-vitals-ttfb">
             <div class="vital-name">TTFB</div>
             <div class="vital-metric ${getVitalClass(state.vitals.ttfb, 800, 1800)}">
@@ -7916,7 +7916,7 @@ function getModalSkeletonHtml() {
             📋 Validador Schema.org ↗
           </a>
         </div>
-        <div class="audit-card">
+        <div class="audit-card" id="card-schemas">
           <div class="audit-card-title">
             <span>Tipos de Dados Estruturados Encontrados (${state.schemas.length})</span>
             <span class="audit-counter ${state.schemas.length > 0 ? 'counter-good' : 'counter-warn'}">
@@ -9012,17 +9012,17 @@ function getModalSkeletonHtml() {
     const currentTab = tabId || activeModalTabId || 'tab-meta';
     const TAB_NAMES = {
       'tab-findings': 'Achados da Página',
-      'tab-meta': 'Metatags & Técnico',
+      'tab-meta': 'Documento, HTTP & Metas',
       'tab-headings': 'Headings (H1-H6)',
-      'tab-links': 'Links & URLs',
+      'tab-links': 'Links Semânticos',
       'tab-breadcrumbs': 'Breadcrumbs',
-      'tab-editorial': 'Editorial & Conteúdo',
-      'tab-sitemap': 'Sitemaps & Robôs',
+      'tab-editorial': 'Editorial & E-E-A-T',
+      'tab-sitemap': 'Sitemap XML',
       'tab-variants': 'Variantes de URL',
-      'tab-assets': 'Imagens & Mídia',
-      'tab-vitals': 'Core Web Vitals & INP',
+      'tab-assets': 'Assets, CSS & Mídia',
+      'tab-vitals': 'Core Web Vitals & WebPerf',
       'tab-schemas': 'Schema & Dados Estruturados',
-      'tab-tags': 'Tags & Consentimento',
+      'tab-tags': 'Tags & LGPD',
       'tab-tech': 'Tecnologias Detectadas',
       'tab-diff': 'Histórico & Diff On-Page',
       'tab-settings': 'Configurações'
@@ -10072,7 +10072,7 @@ function getModalSkeletonHtml() {
       } catch (_) { }
     });
 
-    console.log('%c[Maciota Technical SEO v2.8.0] Barra inicializada. Pressione Alt+S para alternar exibição.', 'color:#facc15; font-weight:bold;');
+    console.log('%c[Maciota Technical SEO v2.8.1] Barra inicializada. Pressione Alt+S para alternar exibição.', 'color:#facc15; font-weight:bold;');
   }
 
   if (document.readyState === 'complete' || document.readyState === 'interactive') {
