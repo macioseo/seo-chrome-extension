@@ -1,5 +1,5 @@
 
-// Maciota Technical SEO v2.9.2 - Content Script
+// Maciota Technical SEO v2.9.3 - Content Script
 // Real-time, ultra-lightweight SEO Subtitle HUD & Full Audit Engine
 
 (function () {
@@ -14,6 +14,9 @@
   window.__SEO_SUBTITLES_INITIALIZED__ = true;
 
   try { performance.setResourceTimingBufferSize(1000); } catch (_) {}
+
+  let cachedWebPerfLabModule = null;
+  let webperfLabLoadingPromise = null;
 
   const DEFAULT_SETTINGS = {
     visible: true,
@@ -6572,12 +6575,26 @@ function getModalSkeletonHtml() {
       slot.innerHTML = '';
       return;
     }
+
+    if (cachedWebPerfLabModule && state.webperfLabData) {
+      slot.innerHTML = cachedWebPerfLabModule.renderWebPerfLabHtml(state.webperfLabData);
+    } else {
+      slot.innerHTML = '<div style="padding:12px; color:var(--text-muted); font-size:14px;">🔬 Carregando WebPerf Lab (LCP Subparts, CLS Causadores, Hints, Terceiros &amp; LoAF)...</div>';
+    }
+
     const url = getModuleUrl('webperf-lab.js');
     if (!url) return;
-    slot.innerHTML = '<div style="padding:12px; color:var(--text-muted); font-size:14px;">🔬 Carregando WebPerf Lab (LCP Subparts, CLS Causadores, Hints, Terceiros &amp; LoAF)...</div>';
+
     try {
-      const mod = await import(url);
-      state.webperfLabData = await mod.analyzeWebPerfLab(state, hostElement);
+      if (!webperfLabLoadingPromise) {
+        webperfLabLoadingPromise = (async () => {
+          const mod = cachedWebPerfLabModule || await import(url);
+          cachedWebPerfLabModule = mod;
+          state.webperfLabData = await mod.analyzeWebPerfLab(state, hostElement);
+          return mod;
+        })();
+      }
+      const mod = await webperfLabLoadingPromise;
       const freshSlot = shadowRoot.getElementById('webperf-lab-slot');
       if (freshSlot && currentSettings.webperfLabEnabled) {
         freshSlot.innerHTML = mod.renderWebPerfLabHtml(state.webperfLabData);
@@ -6587,6 +6604,8 @@ function getModalSkeletonHtml() {
       if (freshSlot) {
         freshSlot.innerHTML = `<div style="color:var(--danger); padding:10px; font-size:14px;">Erro ao carregar WebPerf Lab: ${escapeHtml(err.message)}</div>`;
       }
+    } finally {
+      webperfLabLoadingPromise = null;
     }
   }
 
@@ -7979,6 +7998,8 @@ function getModalSkeletonHtml() {
           </a>
         </div>
 
+        <div id="webperf-lab-slot">${currentSettings.webperfLabEnabled && cachedWebPerfLabModule && state.webperfLabData ? cachedWebPerfLabModule.renderWebPerfLabHtml(state.webperfLabData) : ''}</div>
+
         <!-- Bloqueio de Renderização, Cascata & Coverage -->
         <div class="audit-card" style="margin-top:14px;">
           <div class="audit-card-title" style="display:flex; justify-content:space-between; align-items:center;">
@@ -8096,8 +8117,6 @@ function getModalSkeletonHtml() {
             ${renderInteractionsTableHtml()}
           </div>
         </div>
-
-        <div id="webperf-lab-slot"></div>
 
         <div style="margin-top:12px; font-size:13px; color:var(--text-muted); display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
           <span>Métricas Core Web Vitals alinhadas ao padrão W3C / Chrome CrUX &amp; <a href="https://github.com/nucliweb/webperf-snippets" target="_blank" rel="noopener" style="color:var(--accent); text-decoration:none;">WebPerf Snippets (MIT) ↗</a></span>
@@ -8962,6 +8981,10 @@ function getModalSkeletonHtml() {
         saveSettings({ excludedUrls: list });
         showToast('Padrões de exclusão salvos!');
       });
+    }
+
+    if (currentSettings.webperfLabEnabled && activeModalTabId === 'tab-vitals') {
+      loadWebPerfLabSlot();
     }
   }
 
@@ -10300,7 +10323,7 @@ function getModalSkeletonHtml() {
       } catch (_) { }
     });
 
-    console.log('%c[Maciota Technical SEO v2.9.2] Barra inicializada. Pressione Alt+S para alternar exibição.', 'color:#facc15; font-weight:bold;');
+    console.log('%c[Maciota Technical SEO v2.9.3] Barra inicializada. Pressione Alt+S para alternar exibição.', 'color:#facc15; font-weight:bold;');
   }
 
   if (document.readyState === 'complete' || document.readyState === 'interactive') {
