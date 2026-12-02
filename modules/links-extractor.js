@@ -221,22 +221,22 @@ export function renderLinksHtml(data, statusMap = {}, isChecking = false) {
     <!-- Distribuição por Zonas -->
     <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(130px, 1fr)); gap:8px; margin-bottom:14px;">
       <div class="vital-card" style="padding:8px;">
-        <div style="font-size:14px; color:#facc15; font-weight:700;">MENU / TOPO</div>
+        <div style="font-size:14px; color:var(--warn); font-weight:700;">Menu / Topo</div>
         <div style="font-size:18px; font-weight:800; margin:4px 0;">${counts.menu}</div>
         <div style="font-size:14px; color:var(--text-muted);">&lt;header&gt; / &lt;120px</div>
       </div>
       <div class="vital-card" style="padding:8px;">
-        <div style="font-size:14px; color:var(--accent); font-weight:700;">1ª DOBRA</div>
+        <div style="font-size:14px; color:var(--accent); font-weight:700;">1ª Dobra</div>
         <div style="font-size:18px; font-weight:800; margin:4px 0;">${counts.fold}</div>
         <div style="font-size:14px; color:var(--text-muted);">Above-the-fold</div>
       </div>
       <div class="vital-card" style="padding:8px;">
-        <div style="font-size:14px; color:#10b981; font-weight:700;">CORPO</div>
+        <div style="font-size:14px; color:var(--good); font-weight:700;">Corpo</div>
         <div style="font-size:18px; font-weight:800; margin:4px 0;">${counts.body}</div>
         <div style="font-size:14px; color:var(--text-muted);">Conteúdo principal</div>
       </div>
       <div class="vital-card" style="padding:8px;">
-        <div style="font-size:14px; color:#eab308; font-weight:700;">RODAPÉ</div>
+        <div style="font-size:14px; color:var(--warn); font-weight:700;">Rodapé</div>
         <div style="font-size:18px; font-weight:800; margin:4px 0;">${counts.footer}</div>
         <div style="font-size:14px; color:var(--text-muted);">&lt;footer&gt; / Fim da pág.</div>
       </div>
@@ -359,7 +359,7 @@ export function renderLinkRows(linksToRender, statusMap = {}) {
           <span style="font-size:14px; font-weight:700; color:${l.isSubdomain ? 'var(--warn)' : (l.isInternal ? 'var(--accent)' : 'var(--info)')};">
             ${l.isSubdomain ? 'Subdomínio' : (l.isInternal ? 'Interno' : 'Externo')}
           </span>
-          ${l.isNofollow ? '<span style="font-size:14px; color:#f59e0b; margin-left:3px;">(NF)</span>' : ''}
+          ${l.isNofollow ? '<span style="font-size:14px; color:var(--warn); margin-left:3px;">(NF)</span>' : ''}
           ${l.isShadowDom ? '<span style="font-size:14px; background:rgba(147,51,234,0.15); color:var(--info); border:1px solid rgba(147,51,234,0.35); padding:1px 3px; border-radius:3px; margin-left:3px;" title="Link em Web Component / Shadow DOM">Shadow</span>' : ''}
         </td>
         <td>

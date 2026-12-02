@@ -1,5 +1,5 @@
 
-// Maciota Technical SEO v2.9.4 - Content Script
+// Maciota Technical SEO v2.9.5 - Content Script
 // Real-time, ultra-lightweight SEO Subtitle HUD & Full Audit Engine
 
 (function () {
@@ -7215,7 +7215,7 @@ function getModalSkeletonHtml() {
                       <span style="color:${state.ssl.tlsGrade === 'danger' ? 'var(--danger)' : 'var(--good)'}; font-weight:700;">
                         ${escapeHtml(state.ssl.tlsVersion || 'TLS 1.3')}
                       </span>
-                      <span style="font-size:14px; padding:1px 5px; border-radius:4px; margin-left:4px; font-weight:700; background:${state.ssl.tlsGrade === 'danger' ? 'rgba(239,68,68,0.2)' : 'rgba(16,185,129,0.15)'}; color:${state.ssl.tlsGrade === 'danger' ? '#f87171' : '#34d399'};">
+                      <span style="font-size:14px; padding:1px 5px; border-radius:4px; margin-left:4px; font-weight:700; background:${state.ssl.tlsGrade === 'danger' ? 'var(--rx-red-3)' : 'var(--rx-green-3)'}; color:${state.ssl.tlsGrade === 'danger' ? 'var(--danger)' : 'var(--good)'};">
                         ${state.ssl.tlsGrade === 'excellent' ? 'TLS 1.3' : (state.ssl.tlsGrade === 'good' ? 'Seguro' : (state.ssl.tlsGrade === 'danger' ? 'Obsoleto' : 'Ativo'))}
                       </span>
                     </div>
@@ -7242,7 +7242,7 @@ function getModalSkeletonHtml() {
                         <span style="font-weight:700; color:var(--text-main); font-size:14px; display:flex; align-items:center; gap:6px;">
                           🛡️ Cabeçalhos de Segurança (Security Headers)
                         </span>
-                        <span style="font-size:14px; padding:2px 7px; border-radius:4px; font-weight:700; background:${state.ssl.securityHeaders.score >= 3 ? 'rgba(16,185,129,0.15)' : (state.ssl.securityHeaders.score >= 2 ? 'rgba(245,158,11,0.15)' : 'rgba(239,68,68,0.15)')}; color:${state.ssl.securityHeaders.score >= 3 ? '#34d399' : (state.ssl.securityHeaders.score >= 2 ? '#fbbf24' : '#f87171')};">
+                        <span style="font-size:14px; padding:2px 7px; border-radius:4px; font-weight:700; background:${state.ssl.securityHeaders.score >= 3 ? 'var(--rx-green-3)' : (state.ssl.securityHeaders.score >= 2 ? 'var(--rx-amber-3)' : 'var(--rx-red-3)')}; color:${state.ssl.securityHeaders.score >= 3 ? 'var(--good)' : (state.ssl.securityHeaders.score >= 2 ? 'var(--warn)' : 'var(--danger)')};">
                           ${state.ssl.securityHeaders.score}/${state.ssl.securityHeaders.total} Proteções Ativas
                         </span>
                       </div>
@@ -7293,7 +7293,7 @@ function getModalSkeletonHtml() {
                           ${['script-src', 'object-src', 'base-uri', 'frame-src', 'frame-ancestors'].map(dir => {
                             const isPresent = state.ssl.securityHeaders.csp.directivesPresent?.includes(dir);
                             return `
-                              <span style="font-size:14px; padding:1px 6px; border-radius:4px; font-family:monospace; background:${isPresent ? 'rgba(16,185,129,0.15)' : 'rgba(239,68,68,0.12)'}; color:${isPresent ? '#34d399' : '#f87171'}; border:1px solid ${isPresent ? 'rgba(16,185,129,0.3)' : 'rgba(239,68,68,0.3)'};">
+                              <span style="font-size:14px; padding:1px 6px; border-radius:4px; font-family:monospace; background:${isPresent ? 'var(--rx-green-3)' : 'var(--rx-red-3)'}; color:${isPresent ? 'var(--good)' : 'var(--danger)'}; border:1px solid ${isPresent ? 'var(--good)' : 'var(--danger)'};">
                                 ${isPresent ? '✓' : '✗'} ${dir}
                               </span>
                             `;
@@ -7349,7 +7349,7 @@ function getModalSkeletonHtml() {
                       ${escapeHtml(state.networkPerf?.compression?.encoding || 'Nenhum')}
                     </span>
                     ${state.networkPerf?.compression?.ratio !== '0%' ? `
-                      <span style="font-size:14px; padding:1px 6px; border-radius:4px; font-weight:700; background:rgba(16,185,129,0.15); color:#34d399; margin-left:4px;">
+                      <span style="font-size:14px; padding:1px 6px; border-radius:4px; font-weight:700; background:var(--rx-green-3); color:var(--good); margin-left:4px;">
                         -${state.networkPerf.compression.ratio}
                       </span>
                     ` : ''}
@@ -7376,7 +7376,7 @@ function getModalSkeletonHtml() {
                 <div style="padding-top:6px; border-top:1px solid rgba(255,255,255,0.05);">
                   <div style="display:flex; justify-content:space-between; align-items:center;">
                     <strong>Cache-Control:</strong>
-                    <span style="font-size:14px; padding:2px 7px; border-radius:4px; font-weight:700; background:${state.networkPerf?.caching?.status === 'good' ? 'rgba(16,185,129,0.15)' : (state.networkPerf?.caching?.status === 'warn' ? 'rgba(245,158,11,0.15)' : 'rgba(239,68,68,0.15)')}; color:${state.networkPerf?.caching?.status === 'good' ? '#34d399' : (state.networkPerf?.caching?.status === 'warn' ? '#fbbf24' : '#f87171')};">
+                    <span style="font-size:14px; padding:2px 7px; border-radius:4px; font-weight:700; background:${state.networkPerf?.caching?.status === 'good' ? 'var(--rx-green-3)' : (state.networkPerf?.caching?.status === 'warn' ? 'var(--rx-amber-3)' : 'var(--rx-red-3)')}; color:${state.networkPerf?.caching?.status === 'good' ? 'var(--good)' : (state.networkPerf?.caching?.status === 'warn' ? 'var(--warn)' : 'var(--danger)')};">
                       ${escapeHtml(state.networkPerf?.caching?.summary || 'Padrão')}
                     </span>
                   </div>
@@ -7841,11 +7841,11 @@ function getModalSkeletonHtml() {
             </div>
             <div class="audit-card-value" style="font-size:14px; line-height:1.4;">
               <div style="display:flex; flex-wrap:wrap; gap:4px; margin-bottom:6px;">
-                <span style="padding:1px 6px; border-radius:4px; font-weight:700; background:rgba(16,185,129,0.15); color:#34d399;">WOFF2: ${state.webfontsDiagnostics?.woff2Count || 0}</span>
-                <span style="padding:1px 6px; border-radius:4px; font-weight:700; background:rgba(59,130,246,0.15); color:#60a5fa;">WOFF: ${state.webfontsDiagnostics?.woffCount || 0}</span>
+                <span style="padding:1px 6px; border-radius:4px; font-weight:700; background:var(--rx-green-3); color:var(--good);">WOFF2: ${state.webfontsDiagnostics?.woff2Count || 0}</span>
+                <span style="padding:1px 6px; border-radius:4px; font-weight:700; background:var(--chip); color:var(--accent);">WOFF: ${state.webfontsDiagnostics?.woffCount || 0}</span>
                 <span style="padding:1px 6px; border-radius:4px; font-weight:700; background:var(--chip); color:var(--text-main);">Carregadas: ${state.webfontsDiagnostics?.loadedFacesCount || 0}/${state.webfontsDiagnostics?.declaredFacesCount || 0}</span>
                 ${(state.webfontsDiagnostics?.ttfCount || 0) + (state.webfontsDiagnostics?.otfCount || 0) > 0 ? `
-                  <span style="padding:1px 6px; border-radius:4px; font-weight:700; background:rgba(239,68,68,0.15); color:#f87171;">TTF/OTF: ${(state.webfontsDiagnostics?.ttfCount || 0) + (state.webfontsDiagnostics?.otfCount || 0)} (Sem compressão)</span>
+                  <span style="padding:1px 6px; border-radius:4px; font-weight:700; background:var(--rx-red-3); color:var(--danger);">TTF/OTF: ${(state.webfontsDiagnostics?.ttfCount || 0) + (state.webfontsDiagnostics?.otfCount || 0)} (Sem compressão)</span>
                 ` : ''}
               </div>
               ${state.webfontsDiagnostics?.items?.length > 0 ? `
@@ -8195,7 +8195,7 @@ function getModalSkeletonHtml() {
           </div>
           <div style="margin-top:12px; padding-top:12px; border-top:1px solid var(--border); display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
             <div>
-              <strong style="font-size:14px; color:#f59e0b;">☕ Buy Me a Coffee / Pague-me um Café</strong>
+              <strong style="font-size:14px; color:var(--warn);">☕ Buy Me a Coffee / Pague-me um Café</strong>
               <div style="font-size:14px; color:var(--text-muted); margin-top:3px;">
                 Apoie o criador (José SEO Ayres) para manter a extensão ativa e atualizada!
               </div>
@@ -8207,11 +8207,11 @@ function getModalSkeletonHtml() {
         </div>
 
         <div class="settings-section-title">☕ Modo Persistente (Auto-Save em Pasta)</div>
-        <div style="background:var(--modal-card); border:1px solid rgba(250,204,21,0.35); border-radius:8px; padding:12px; margin-bottom:14px; display:flex; flex-direction:column; gap:10px;">
+        <div style="background:var(--modal-card); border:1px solid var(--border); border-radius:8px; padding:12px; margin-bottom:14px; display:flex; flex-direction:column; gap:10px;">
           <label class="settings-label" style="background:transparent; border:none; padding:0; cursor:pointer;">
             <input type="checkbox" id="modal-chk-persist-global" ${currentSettings.persistentGlobal ? 'checked' : ''}>
             <div>
-              <strong style="color:#facc15;">Ativar Modo Persistente para TODOS os websites por padrão</strong>
+              <strong style="color:var(--warn);">Ativar Modo Persistente para TODOS os websites por padrão</strong>
               <div style="font-size:14px; color:var(--text-muted); margin-top:2px;">
                 Salva automaticamente planilhas prontas para concatenação (dominio+data+hora) em <code>Downloads/${escapeHtml(currentSettings.persistentFolder || 'MaciotaSEO')}/</code>.
               </div>
@@ -8555,13 +8555,13 @@ function getModalSkeletonHtml() {
               ${escapeHtml(selDisplay)}
             </code>
           </td>
-          <td><span style="font-size:14px; color:${profile !== 'Padrão' ? '#fbbf24' : 'var(--text-muted)'}; font-weight:${profile !== 'Padrão' ? '700' : '400'};">${escapeHtml(profile)}</span></td>
+          <td><span style="font-size:14px; color:${profile !== 'Padrão' ? 'var(--warn)' : 'var(--text-muted)'}; font-weight:${profile !== 'Padrão' ? '700' : '400'};">${escapeHtml(profile)}</span></td>
           <td><strong class="${statusClass}">${item.duration}ms</strong></td>
           <td style="color:var(--text-muted);">${item.inputDelay}ms</td>
           <td style="color:var(--text-muted);">${item.processingTime}ms</td>
           <td style="color:var(--text-muted);">${item.presentationDelay}ms</td>
           <td>
-            <code class="inp-code-pill" style="color:#c084fc; max-width:180px; display:inline-block; overflow:hidden; text-overflow:ellipsis; vertical-align:middle;" title="${escapeHtml(loafTooltip)}">
+            <code class="inp-code-pill" style="color:var(--accent); max-width:180px; display:inline-block; overflow:hidden; text-overflow:ellipsis; vertical-align:middle;" title="${escapeHtml(loafTooltip)}">
               ${escapeHtml(script.length > 22 ? script.slice(0, 22) + '…' : script)}
             </code>
             ${scriptCountBadge}
@@ -10350,7 +10350,7 @@ function getModalSkeletonHtml() {
       } catch (_) { }
     });
 
-    console.log('%c[Maciota Technical SEO v2.9.4] Barra inicializada. Pressione Alt+S para alternar exibição.', 'color:#facc15; font-weight:bold;');
+    console.log('%c[Maciota Technical SEO v2.9.5] Barra inicializada. Pressione Alt+S para alternar exibição.', 'color:#facc15; font-weight:bold;');
   }
 
   if (document.readyState === 'complete' || document.readyState === 'interactive') {

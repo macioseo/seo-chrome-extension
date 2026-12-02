@@ -1147,14 +1147,14 @@ export function renderTagsHtml(analysis) {
   const { summary, tagsList, events, cookies, issues, warnings } = analysis;
 
   const statusBg = summary.lgpdStatus === 'danger'
-    ? 'rgba(239, 68, 68, 0.15)'
-    : (summary.lgpdStatus === 'warn' ? 'rgba(234, 179, 8, 0.15)' : 'rgba(34, 197, 94, 0.15)');
+    ? 'var(--rx-red-3)'
+    : (summary.lgpdStatus === 'warn' ? 'var(--rx-amber-3)' : 'var(--rx-green-3)');
   const statusBorder = summary.lgpdStatus === 'danger'
-    ? 'rgba(239, 68, 68, 0.4)'
-    : (summary.lgpdStatus === 'warn' ? 'rgba(234, 179, 8, 0.4)' : 'rgba(34, 197, 94, 0.4)');
+    ? 'var(--danger)'
+    : (summary.lgpdStatus === 'warn' ? 'var(--warn)' : 'var(--good)');
   const statusColor = summary.lgpdStatus === 'danger'
-    ? '#f87171'
-    : (summary.lgpdStatus === 'warn' ? '#facc15' : '#4ade80');
+    ? 'var(--danger)'
+    : (summary.lgpdStatus === 'warn' ? 'var(--warn)' : 'var(--good)');
 
   let html = `
     <!-- SCORECARD CARDS -->
@@ -1213,7 +1213,7 @@ export function renderTagsHtml(analysis) {
 
       <!-- Card 4: Tags e Eventos -->
       <div style="background:var(--modal-card); border:1px solid var(--modal-border); border-radius:8px; padding:12px;">
-        <div style="font-size:14px; text-transform:uppercase; letter-spacing:0.5px; color:#c084fc; font-weight:700; margin-bottom:4px;">
+        <div style="font-size:14px; text-transform:none; letter-spacing:0.2px; color:var(--accent); font-weight:700; margin-bottom:4px;">
           Inventário de Rastreamento
         </div>
         <div style="font-size:15px; font-weight:800; color:var(--text-main);">
@@ -1230,7 +1230,7 @@ export function renderTagsHtml(analysis) {
   // ALERTA DE PROBLEMAS LGPD
   if (issues.length > 0) {
     html += `
-      <div style="background:rgba(239,68,68,0.12); border:1px solid var(--danger); border-radius:8px; padding:12px 16px; margin-bottom:14px; font-size:14px; color:var(--danger);">
+      <div style="background:var(--rx-red-3); border:1px solid var(--danger); border-radius:8px; padding:12px 16px; margin-bottom:14px; font-size:14px; color:var(--danger);">
         <strong style="font-size:14px; display:block; margin-bottom:6px;">⚠️ Não Conformidades LGPD / Consentimento Detectadas:</strong>
         <ul style="margin:0 0 0 16px; line-height:1.5;">
           ${issues.map(iss => `<li>${escapeHtml(iss)}</li>`).join('')}
@@ -1242,7 +1242,7 @@ export function renderTagsHtml(analysis) {
   // ALERTA DE AVISOS TÉCNICOS
   if (warnings.length > 0) {
     html += `
-      <div style="background:rgba(234,179,8,0.12); border:1px solid rgba(234,179,8,0.35); border-radius:8px; padding:10px 14px; margin-bottom:14px; font-size:14px; color:#fde047;">
+      <div style="background:var(--rx-amber-3); border:1px solid var(--warn); border-radius:8px; padding:10px 14px; margin-bottom:14px; font-size:14px; color:var(--warn);">
         <strong>Diagnóstico Técnico:</strong>
         <ul style="margin:4px 0 0 16px; line-height:1.4;">
           ${warnings.map(w => `<li>${escapeHtml(w)}</li>`).join('')}
@@ -1288,8 +1288,8 @@ export function renderTagsHtml(analysis) {
           </thead>
           <tbody>
             ${events.map(ev => {
-              const rowBorder = ev.compliance === 'danger' ? 'background:rgba(239,68,68,0.06);' : '';
-              const badgeColor = ev.compliance === 'danger' ? '#f87171' : (ev.compliance === 'warn' ? '#facc15' : '#4ade80');
+              const rowBorder = ev.compliance === 'danger' ? 'background:var(--rx-red-3);' : '';
+              const badgeColor = ev.compliance === 'danger' ? 'var(--danger)' : (ev.compliance === 'warn' ? 'var(--warn)' : 'var(--good)');
               const gcdTooltip = ev.gcdInfo ? `gcd: ${ev.gcdInfo.raw} (${ev.gcdInfo.verdict})` : '';
               return `
                 <tr style="border-bottom:1px solid var(--border); ${rowBorder}">
@@ -1300,7 +1300,7 @@ export function renderTagsHtml(analysis) {
                     ${escapeHtml(ev.tagId)}
                   </td>
                   <td style="padding:8px 10px;">
-                    <span style="background:rgba(255,255,255,0.08); padding:2px 6px; border-radius:4px; font-weight:600;">
+                    <span style="background:var(--chip); padding:2px 6px; border-radius:4px; font-weight:600;">
                       ${escapeHtml(ev.eventName)}
                     </span>
                   </td>
@@ -1354,9 +1354,9 @@ export function renderTagsHtml(analysis) {
           <tbody>
             ${cookies.map(c => {
               const isDanger = c.status === 'danger';
-              const color = isDanger ? '#f87171' : '#facc15';
+              const color = isDanger ? 'var(--danger)' : 'var(--warn)';
               return `
-                <tr style="border-bottom:1px solid var(--border); ${isDanger ? 'background:rgba(239,68,68,0.06);' : ''}">
+                <tr style="border-bottom:1px solid var(--border); ${isDanger ? 'background:var(--rx-red-3);' : ''}">
                   <td style="padding:8px 10px; font-family:monospace; font-weight:700; color:var(--text-main);">
                     ${escapeHtml(c.name)}
                   </td>
@@ -1364,7 +1364,7 @@ export function renderTagsHtml(analysis) {
                     ${escapeHtml(c.vendor)}
                   </td>
                   <td style="padding:8px 10px;">
-                    <span style="background:rgba(255,255,255,0.08); padding:1px 5px; border-radius:3px; font-size:14px;">
+                    <span style="background:var(--chip); padding:1px 5px; border-radius:3px; font-size:14px;">
                       ${escapeHtml(c.category)}
                     </span>
                   </td>

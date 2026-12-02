@@ -140,7 +140,7 @@ export function renderHeadingsHtml(analysis) {
         <span class="audit-counter" style="background:rgba(255,255,255,0.08);">H4: ${counts.h4}</span>
         <span class="audit-counter" style="background:rgba(255,255,255,0.08);">H5: ${counts.h5}</span>
         <span class="audit-counter" style="background:rgba(255,255,255,0.08);">H6: ${counts.h6}</span>
-        ${shadowCount > 0 ? `<span class="audit-counter" style="background:rgba(168,85,247,0.2); color:#c084fc; border:1px solid rgba(168,85,247,0.4);" title="Encapsulados em Web Components / Shadow DOM">🔮 ${shadowCount} Shadow DOM</span>` : ''}
+        ${shadowCount > 0 ? `<span class="audit-counter" style="background:var(--chip); color:var(--accent); border:1px solid var(--border);" title="Encapsulados em Web Components / Shadow DOM">🔮 ${shadowCount} Shadow DOM</span>` : ''}
       </div>
       <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
         <button type="button" class="action-btn action-btn-secondary" id="btn-toggle-headings-hl" style="font-size:14px; padding:4px 10px; cursor:pointer;" title="Destacar tags H1-H6 com contornos e badges coloridos diretamente na página">
@@ -174,13 +174,13 @@ export function renderHeadingsHtml(analysis) {
   html += '<div class="headings-tree-list">';
   items.forEach(item => {
     const indentPx = (item.level - 1) * 18;
-    const badgeColor = item.level === 1 ? '#facc15' : (item.level === 2 ? '#38bdf8' : (item.level === 3 ? '#a855f7' : '#94a3b8'));
+    const badgeColor = item.level === 1 ? 'var(--warn)' : (item.level === 2 ? 'var(--accent)' : (item.level === 3 ? 'var(--good)' : 'var(--text-2)'));
     
     html += `
       <div class="heading-tree-item ${item.hasIssue ? 'heading-has-issue' : ''}" style="margin-left:${indentPx}px;">
         <span class="heading-tag-pill" style="border-color:${badgeColor}; color:${badgeColor};">[${item.tag}]</span>
         <span class="heading-text-content ${item.text === '(Vazio)' ? 'heading-empty' : ''}">${escapeHtml(item.text)}</span>
-        ${item.isShadowDom ? '<span style="font-size:14px; background:rgba(168,85,247,0.2); color:#c084fc; border:1px solid rgba(168,85,247,0.4); padding:1px 4px; border-radius:3px; margin-right:4px;" title="Heading encapsulado em Web Component / Shadow DOM">Shadow DOM</span>' : ''}
+        ${item.isShadowDom ? '<span style="font-size:14px; background:var(--chip); color:var(--accent); border:1px solid var(--border); padding:1px 4px; border-radius:3px; margin-right:4px;" title="Heading encapsulado em Web Component / Shadow DOM">Shadow DOM</span>' : ''}
         <span class="heading-char-count">${item.length}ch</span>
         ${item.hasIssue ? `<span class="heading-issue-badge" title="${escapeHtml(item.issues.join(' | '))}">⚠️ ${escapeHtml(item.issues[0])}</span>` : ''}
       </div>

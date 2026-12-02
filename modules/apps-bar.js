@@ -56,7 +56,7 @@ export function renderAppsBar(targetWrapper, currentUrl, showToast, toolCallback
             <button class="dropdown-item btn-link-action" id="btn-rebind-gsc">
               ✏️ Colar / Alterar URL do GSC
             </button>
-            <button class="dropdown-item btn-link-action" id="btn-unbind-gsc" style="color:#ef4444;">
+            <button class="dropdown-item btn-link-action" id="btn-unbind-gsc" style="color:var(--danger);">
               🗑️ Desvincular GSC deste site
             </button>
           ` : `
@@ -92,7 +92,7 @@ export function renderAppsBar(targetWrapper, currentUrl, showToast, toolCallback
             <button class="dropdown-item btn-link-action" id="btn-rebind-ga4">
               ✏️ Colar / Alterar URL ou ID do GA4
             </button>
-            <button class="dropdown-item btn-link-action" id="btn-unbind-ga4" style="color:#ef4444;">
+            <button class="dropdown-item btn-link-action" id="btn-unbind-ga4" style="color:var(--danger);">
               🗑️ Desvincular GA4 deste site
             </button>
           ` : `
