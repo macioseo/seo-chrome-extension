@@ -10388,21 +10388,6 @@ function getModalSkeletonHtml() {
         chrome.storage.local.remove(['maciota.barCollapsed']);
       } catch (_) {}
       storageArea.get(['seo_subtitles_settings', 'maciota.theme', 'maciota.csvSeparator', 'maciota.language'], (result) => {
-        if (result && result['maciota.language']) {
-          currentSettings.language = result['maciota.language'];
-        }
-        if (result && result['maciota.csvSeparator']) {
-          currentSettings.csvDelimiter = result['maciota.csvSeparator'];
-        }
-        if (result && result['maciota.theme']) {
-          activeThemeSetting = result['maciota.theme'];
-        } else if (result && result.seo_subtitles_settings && result.seo_subtitles_settings.theme && ['system', 'light', 'dark'].includes(result.seo_subtitles_settings.theme)) {
-          activeThemeSetting = result.seo_subtitles_settings.theme;
-        } else {
-          activeThemeSetting = 'system';
-        }
-        currentSettings.theme = activeThemeSetting;
-        applyActiveTheme(activeThemeSetting);
         if (!isContextValid()) {
           updateHudView();
           return;
@@ -10417,7 +10402,26 @@ function getModalSkeletonHtml() {
             }
           };
         }
-        updateHudView();
+        if (result && result['maciota.language']) {
+          currentSettings.language = result['maciota.language'];
+        }
+        if (result && result['maciota.csvSeparator']) {
+          currentSettings.csvDelimiter = result['maciota.csvSeparator'];
+        }
+        if (result && result['maciota.theme']) {
+          activeThemeSetting = result['maciota.theme'];
+        } else if (currentSettings.theme && ['system', 'light', 'dark'].includes(currentSettings.theme)) {
+          activeThemeSetting = currentSettings.theme;
+        } else {
+          activeThemeSetting = 'system';
+        }
+        currentSettings.theme = activeThemeSetting;
+        applyActiveTheme(activeThemeSetting);
+        if (typeof window.__maciotaRefreshLanguageUI === 'function') {
+          window.__maciotaRefreshLanguageUI();
+        } else {
+          updateHudView();
+        }
         schedulePersistentAutoSave(3500);
         try {
           chrome.runtime.sendMessage({ action: 'GET_THROTTLE_STATE' }, (res) => {
