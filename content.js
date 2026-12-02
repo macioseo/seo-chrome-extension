@@ -8760,12 +8760,23 @@ function getModalSkeletonHtml() {
   }
 
   function renderVariantsTableRows() {
+    const isEn = getActiveLanguage() === 'en';
     if (state.variantsLoading) {
-      return `<tr><td colspan="5" style="text-align:center; padding:16px; color:var(--text-muted);">Consultando variantes de URL em segundo plano...</td></tr>`;
+      return `<tr><td colspan="5" style="text-align:center; padding:16px; color:var(--text-muted);">${isEn ? 'Probing URL variants in the background...' : 'Consultando variantes de URL em segundo plano...'}</td></tr>`;
     }
     if (!state.variants || state.variants.length === 0) {
-      return `<tr><td colspan="5" style="text-align:center; padding:16px; color:var(--warn);">Não foi possível realizar a sondagem de variantes de URL.</td></tr>`;
+      return `<tr><td colspan="5" style="text-align:center; padding:16px; color:var(--warn);">${isEn ? 'Could not probe URL variants.' : 'Não foi possível realizar a sondagem de variantes de URL.'}</td></tr>`;
     }
+
+    const variantTypeMap = {
+      'HTTP (Inseguro)': 'HTTP (Insecure)',
+      'HTTPS (Seguro)': 'HTTPS (Secure)',
+      'Com www': 'With www',
+      'Sem www': 'Without www',
+      'Com barra final (/)': 'With trailing slash (/)',
+      'Sem barra final': 'Without trailing slash',
+      'Case Sensitive (Caminho alternado)': 'Case Sensitive (Swapped case)'
+    };
 
     return state.variants.map((v) => {
       let badgeClass = 'badge-200';
@@ -8774,22 +8785,24 @@ function getModalSkeletonHtml() {
 
       let diag = '';
       if (v.isRedirect) {
-        diag = '<span style="color:var(--good)">✓ Redireciona corretamente</span>';
+        diag = `<span style="color:var(--good)">✓ ${isEn ? 'Redirects properly' : 'Redireciona corretamente'}</span>`;
       } else if (v.status === 200) {
-        diag = '<span style="color:var(--warn)">⚠️ Responde 200 (Alerta se não houver canônica)</span>';
+        diag = `<span style="color:var(--warn)">⚠️ ${isEn ? 'Returns 200 (Warning if no canonical)' : 'Responde 200 (Alerta se não houver canônica)'}</span>`;
       } else if (v.status === 404) {
-        diag = '<span style="color:var(--text-muted)">404 Não encontrado</span>';
+        diag = `<span style="color:var(--text-muted)">404 ${isEn ? 'Not found' : 'Não encontrado'}</span>`;
       } else if (v.status === 0) {
-        diag = `<span style="color:var(--danger)">⚠️ Inacessível (${escapeHtml(v.statusText || 'Erro de rede/CORS')})</span>`;
+        diag = `<span style="color:var(--danger)">⚠️ ${isEn ? 'Unreachable' : 'Inacessível'} (${escapeHtml(v.statusText || (isEn ? 'Network/CORS error' : 'Erro de rede/CORS'))})</span>`;
       } else {
         diag = `<span style="color:var(--text-muted)">${escapeHtml(v.statusText)}</span>`;
       }
 
+      const displayType = isEn ? (variantTypeMap[v.type] || v.type) : v.type;
+
       return `
         <tr>
-          <td><strong>${escapeHtml(v.type)}</strong></td>
+          <td><strong>${escapeHtml(displayType)}</strong></td>
           <td><span class="url-truncate" title="${escapeHtml(v.url)}">${escapeHtml(v.url)}</span></td>
-          <td><span class="badge-status ${badgeClass}">${v.status || 'Erro'}</span></td>
+          <td><span class="badge-status ${badgeClass}">${v.status || (isEn ? 'Error' : 'Erro')}</span></td>
           <td><span class="url-truncate" title="${escapeHtml(v.redirectLocation || '-')}">${escapeHtml(v.redirectLocation || '-')}</span></td>
           <td>${diag}</td>
         </tr>
