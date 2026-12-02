@@ -394,3 +394,50 @@ kbd {
 .toast-popup.show {
   opacity: 1;
 }
+
+/* JS Disabled Emergency Banner & Tab DevTools Control */
+.js-disabled-banner {
+  background: rgba(239, 68, 68, 0.14);
+  border: 1px solid #f87171;
+  border-radius: 8px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.js-disabled-banner[hidden] {
+  display: none;
+}
+
+.js-disabled-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: #fca5a5;
+}
+
+.js-disabled-desc {
+  font-size: 12px;
+  color: var(--popup-text);
+  line-height: 1.45;
+}
+
+.btn-danger-restore {
+  background: #dc2626;
+  border-color: #ef4444;
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 700;
+  min-height: 44px;
+  width: 100%;
+}
+
+.btn-danger-restore:hover {
+  background: #b91c1c;
+  border-color: #fca5a5;
+}
+
+.btn-js-state-off {
+  border-color: #f87171;
+  color: #fca5a5;
+}

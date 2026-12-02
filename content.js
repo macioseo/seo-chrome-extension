@@ -1,5 +1,5 @@
 
-// Maciota Technical SEO v2.9.3 - Content Script
+// Maciota Technical SEO v2.9.4 - Content Script
 // Real-time, ultra-lightweight SEO Subtitle HUD & Full Audit Engine
 
 (function () {
@@ -3968,14 +3968,19 @@ const state = {
     return target;
   }
 
-  async function toggleDisableJs(forceState) {
+  async function toggleDisableJs(forceState, autoReload = false) {
     if (!chrome.runtime || !chrome.runtime.sendMessage) {
       showToast('Extensão desconectada.');
       return;
     }
+    const targetDisable = typeof forceState === 'boolean' ? forceState : !state.isJsDisabled;
+    if (targetDisable) {
+      showToast('🚫 Desativando JS nesta aba! Para reativar depois, clique no ícone da extensão (badge NOJS) na barra do Chrome ou em Cancelar no aviso superior.');
+    }
     chrome.runtime.sendMessage({
       action: 'TOGGLE_DISABLE_JS',
-      enable: typeof forceState === 'boolean' ? forceState : !state.isJsDisabled
+      enable: targetDisable,
+      reload: Boolean(autoReload)
     }, (res) => {
       if (chrome.runtime.lastError || !res?.success) {
         showToast(res?.error || 'Erro ao alternar JavaScript via Chrome DevTools.');
@@ -3983,10 +3988,11 @@ const state = {
       }
       state.isJsDisabled = Boolean(res.jsDisabled);
       if (state.isJsDisabled) {
-        showToast('🚫 JavaScript DESATIVADO nesta aba! Recarregue a página (F5) para auditar o HTML puro do servidor.');
+        showToast('🚫 JavaScript DESATIVADO nesta aba! Reative pelo ícone da extensão (NOJS) ou Cancelar na barra superior do Chrome.');
       } else {
         showToast('✓ JavaScript REATIVADO. Recarregue a página (F5).');
       }
+      if (state.isModalOpen) renderModalContent();
     });
   }
 
@@ -4026,6 +4032,7 @@ const state = {
       onToggleHeadingsHighlight: () => toggleHeadingsHighlight(),
       onToggleLinksHighlight: () => toggleLinksHighlight(),
       onClearAllHighlights: () => clearAllHighlights(),
+      isJsDisabled: () => Boolean(state.isJsDisabled),
       onToggleDisableJs: (forceState) => toggleDisableJs(forceState),
       onToggleDisableCss: (forceState) => toggleDisableCss(forceState),
       onSetUserAgent: (uaString, presetName) => setUserAgentPreset(uaString, presetName)
@@ -8286,6 +8293,19 @@ function getModalSkeletonHtml() {
           </label>
         </div>
 
+        <div class="settings-section-title">🛠️ Controle de JavaScript da Aba (DevTools)</div>
+        <div style="background:var(--modal-card); border:1px solid var(--modal-border); border-radius:8px; padding:12px; margin-bottom:14px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+          <div style="flex:1; min-width:240px;">
+            <strong>${state.isJsDisabled ? '🚫 JavaScript DESATIVADO nesta aba' : '✓ JavaScript ativo nesta aba'}</strong>
+            <div style="font-size:14px; color:var(--text-muted); margin-top:2px; line-height:1.4;">
+              Ao desativar o JS via DevTools, o Chrome pausa também os painéis dentro da página. Para reativar a qualquer momento, use o <strong>ícone da extensão (badge NOJS)</strong> na barra do navegador ou clique em <strong>Cancelar</strong> no aviso superior do Chrome.
+            </div>
+          </div>
+          <button type="button" class="action-btn ${state.isJsDisabled ? 'action-btn-primary' : 'action-btn-secondary'}" id="btn-settings-toggle-js">
+            ${state.isJsDisabled ? '✓ Reativar JavaScript' : '🚫 Desativar JavaScript'}
+          </button>
+        </div>
+
         <div class="settings-section-title">🏛️ Créditos &amp; Licenças Open-Source</div>
         <div style="background:var(--modal-card); border:1px solid var(--modal-border); border-radius:8px; padding:12px; margin-bottom:14px; font-size:14px; line-height:1.45; display:flex; flex-direction:column; gap:8px;">
           <div>
@@ -8923,6 +8943,13 @@ function getModalSkeletonHtml() {
         showToast(currentSettings.webperfLabEnabled
           ? 'WebPerf Lab ativado!'
           : 'WebPerf Lab desativado (Modo Padrão)');
+      });
+    }
+
+    const btnSettingsJs = shadowRoot.getElementById('btn-settings-toggle-js');
+    if (btnSettingsJs) {
+      btnSettingsJs.addEventListener('click', () => {
+        toggleDisableJs(!state.isJsDisabled, false);
       });
     }
 
@@ -10323,7 +10350,7 @@ function getModalSkeletonHtml() {
       } catch (_) { }
     });
 
-    console.log('%c[Maciota Technical SEO v2.9.3] Barra inicializada. Pressione Alt+S para alternar exibição.', 'color:#facc15; font-weight:bold;');
+    console.log('%c[Maciota Technical SEO v2.9.4] Barra inicializada. Pressione Alt+S para alternar exibição.', 'color:#facc15; font-weight:bold;');
   }
 
   if (document.readyState === 'complete' || document.readyState === 'interactive') {

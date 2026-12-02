@@ -1,4 +1,4 @@
-// Maciota Technical SEO v2.9.3 - Service Worker (Background)
+// Maciota Technical SEO v2.9.4 - Service Worker (Background)
 // Manages Google Algorithm Updates, Search Central RSS, Sitemap verification,
 // URL variant probes, and keyboard commands with Manifest V3 ephemeral persistence.
 
@@ -75,13 +75,19 @@ chrome.commands.onCommand.addListener(async (command) => {
   }
 });
 
-// SPA Route & URL Changes (Next.js, Nuxt, Angular, React Router)
-chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
+// SPA Route & URL Changes (Next.js, Nuxt, Angular, React Router) + Keep NOJS badge synced
+chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
   if (changeInfo.url) {
     chrome.tabs.sendMessage(tabId, {
       action: 'SPA_URL_CHANGED',
       newUrl: changeInfo.url
     }).catch(() => {});
+  }
+  if (changeInfo.status === 'loading' || changeInfo.status === 'complete') {
+    const jsMap = await getJsDisabledTabsMap();
+    if (jsMap[tabId]) {
+      syncJsBadgeForTab(tabId, true);
+    }
   }
 });
 
@@ -1553,7 +1559,19 @@ async function ensureDebuggerAttached(tabId) {
   }
 }
 
-async function toggleDisableJsForTab(tabId, enable) {
+async function syncJsBadgeForTab(tabId, isDisabled) {
+  if (!chrome.action || !tabId) return;
+  try {
+    if (isDisabled) {
+      await chrome.action.setBadgeBackgroundColor({ tabId, color: '#dc2626' });
+      await chrome.action.setBadgeText({ tabId, text: 'NOJS' });
+    } else {
+      await chrome.action.setBadgeText({ tabId, text: '' });
+    }
+  } catch (_) {}
+}
+
+async function toggleDisableJsForTab(tabId, enable, autoReload = false) {
   if (!chrome.debugger) return { success: false, error: 'chrome.debugger indisponível' };
   if (!tabId) return { success: false, error: 'Aba não identificada' };
 
@@ -1567,6 +1585,10 @@ async function toggleDisableJsForTab(tabId, enable) {
       await chrome.debugger.sendCommand({ tabId }, 'Emulation.setScriptExecutionDisabled', { value: true });
       jsMap[tabId] = true;
       await setJsDisabledTabsMap(jsMap);
+      await syncJsBadgeForTab(tabId, true);
+      if (autoReload) {
+        try { await chrome.tabs.reload(tabId); } catch (_) {}
+      }
       return { success: true, jsDisabled: true };
     } else {
       try {
@@ -1574,6 +1596,7 @@ async function toggleDisableJsForTab(tabId, enable) {
       } catch (_) {}
       delete jsMap[tabId];
       await setJsDisabledTabsMap(jsMap);
+      await syncJsBadgeForTab(tabId, false);
 
       const throttleMap = await getThrottledTabsMap();
       const uaMap = await getUserAgentTabsMap();
@@ -1581,6 +1604,9 @@ async function toggleDisableJsForTab(tabId, enable) {
         try { await chrome.debugger.detach({ tabId }); } catch (_) {}
       }
 
+      if (autoReload) {
+        try { await chrome.tabs.reload(tabId); } catch (_) {}
+      }
       return { success: true, jsDisabled: false };
     }
   } catch (err) {
@@ -1782,6 +1808,7 @@ if (chrome.debugger && chrome.debugger.onDetach) {
     if (jsMap[tabId]) {
       delete jsMap[tabId];
       await setJsDisabledTabsMap(jsMap);
+      await syncJsBadgeForTab(tabId, false);
     }
 
     const uaMap = await getUserAgentTabsMap();
@@ -2030,7 +2057,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
           const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
           tabId = activeTab?.id;
         }
-        const result = await toggleDisableJsForTab(tabId, request.enable);
+        const result = await toggleDisableJsForTab(tabId, request.enable, Boolean(request.reload));
         sendResponse(result);
       } catch (err) {
         sendResponse({ success: false, error: err?.message });

@@ -4,7 +4,7 @@ Uma extensão de SEO **absurdamente leve, rápida e intuitiva**, inspirada no fo
 
 **Criado por:** [José SEO Ayres](https://www.linkedin.com/in/joseseoayres/)  
 **Apoie o desenvolvedor:** [Buy Me a Coffee](https://buymeacoffee.com/joseayres)  
-**Versão:** 2.9.3 (Manifest V3)
+**Versão:** 2.9.4 (Manifest V3)
 
 ---
 

@@ -30,6 +30,17 @@
       </label>
     </header>
 
+    <!-- Banner de Emergência: JS Desativado na Aba -->
+    <section class="js-disabled-banner" id="js-disabled-banner" role="alert" hidden>
+      <div class="js-disabled-title">🚫 JavaScript desativado nesta aba</div>
+      <p class="js-disabled-desc">
+        Enquanto o JS estiver desligado pelo DevTools, o navegador pausa também as barras e painéis na página. Reative aqui para restaurar tudo.
+      </p>
+      <button type="button" class="btn btn-danger-restore" id="btn-popup-reenable-js">
+        ✓ Reativar JavaScript e Recarregar Aba
+      </button>
+    </section>
+
     <!-- Quick Export Hub (1-Click Actions) -->
     <section class="section-actions" aria-labelledby="popup-actions-title">
       <h2 class="section-title" id="popup-actions-title">Ações rápidas em 1 clique</h2>
@@ -71,6 +82,13 @@
           <input type="checkbox" id="toggle-persist-global" aria-label="Ativar modo persistente global">
           <span class="slider" aria-hidden="true"></span>
         </label>
+      </div>
+      <div class="field-row">
+        <div>
+          <span class="field-title-strong" id="popup-js-status-label">JavaScript da Aba (DevTools)</span>
+          <div class="helper-text" id="popup-js-status-desc">Desative para auditar HTML puro; reative por aqui se a barra na página pausar.</div>
+        </div>
+        <button type="button" class="btn" id="btn-popup-toggle-js">🚫 Desativar JS</button>
       </div>
     </section>
 

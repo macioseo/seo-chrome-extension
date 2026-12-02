@@ -266,7 +266,7 @@ export function renderAppsBar(targetWrapper, currentUrl, showToast, toolCallback
         <div class="app-dropdown-menu" id="menu-app-devtools">
           <div class="dropdown-header">Ferramentas de Renderização</div>
           <button class="dropdown-item btn-link-action" id="btn-devtools-toggle-js">
-            🚫 Desativar JavaScript (1 clique)
+            ${toolCallbacks.isJsDisabled && toolCallbacks.isJsDisabled() ? '✓ Reativar JavaScript (1 clique)' : '🚫 Desativar JavaScript (1 clique)'}
           </button>
           <button class="dropdown-item btn-link-action" id="btn-devtools-toggle-css">
             🎨 Desativar CSS (1 clique)

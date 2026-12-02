@@ -1,4 +1,4 @@
-// Maciota Technical SEO v2.9.3 - Popup Controller
+// Maciota Technical SEO v2.9.4 - Popup Controller
 
 document.addEventListener('DOMContentLoaded', () => {
   const DEFAULT_SETTINGS = {
@@ -44,6 +44,10 @@ document.addEventListener('DOMContentLoaded', () => {
   const toggleVisible = document.getElementById('toggle-visible');
   const toggleAppsBar = document.getElementById('toggle-apps-bar');
   const togglePersistGlobal = document.getElementById('toggle-persist-global');
+  const jsDisabledBanner = document.getElementById('js-disabled-banner');
+  const btnPopupReenableJs = document.getElementById('btn-popup-reenable-js');
+  const btnPopupToggleJs = document.getElementById('btn-popup-toggle-js');
+  const popupJsStatusDesc = document.getElementById('popup-js-status-desc');
   const selectPosition = document.getElementById('select-position');
   const selectTheme = document.getElementById('select-theme');
   const selectFont = document.getElementById('select-font');
@@ -52,6 +56,67 @@ document.addEventListener('DOMContentLoaded', () => {
   const btnRefreshAlerts = document.getElementById('btn-refresh-alerts');
   const txtExcludedUrls = document.getElementById('txt-excluded-urls');
   const btnSaveExcluded = document.getElementById('btn-save-excluded');
+
+  let activeTabId = null;
+  let activeTabJsDisabled = false;
+
+  function renderPopupJsControls(isDisabled) {
+    activeTabJsDisabled = Boolean(isDisabled);
+    if (jsDisabledBanner) {
+      jsDisabledBanner.hidden = !activeTabJsDisabled;
+    }
+    if (btnPopupToggleJs) {
+      btnPopupToggleJs.textContent = activeTabJsDisabled ? '✓ Reativar JS' : '🚫 Desativar JS';
+      btnPopupToggleJs.classList.toggle('btn-js-state-off', activeTabJsDisabled);
+    }
+    if (popupJsStatusDesc) {
+      popupJsStatusDesc.textContent = activeTabJsDisabled
+        ? 'JS desativado nesta aba. Clique ao lado ou no banner acima para reativar.'
+        : 'Desative para auditar HTML puro; reative por aqui se a barra na página pausar.';
+    }
+  }
+
+  function syncActiveTabDevToolsState() {
+    chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
+      activeTabId = tabs && tabs[0] ? tabs[0].id : null;
+      if (!activeTabId) return;
+      chrome.runtime.sendMessage({ action: 'GET_DEVTOOLS_STATE', tabId: activeTabId }, (res) => {
+        if (chrome.runtime.lastError || !res?.success) return;
+        renderPopupJsControls(Boolean(res.jsDisabled));
+      });
+    });
+  }
+  syncActiveTabDevToolsState();
+
+  function setTabJsStateFromPopup(targetDisable, autoReload = true) {
+    if (!activeTabId) {
+      chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
+        activeTabId = tabs && tabs[0] ? tabs[0].id : null;
+        if (activeTabId) setTabJsStateFromPopup(targetDisable, autoReload);
+      });
+      return;
+    }
+    chrome.runtime.sendMessage({
+      action: 'TOGGLE_DISABLE_JS',
+      tabId: activeTabId,
+      enable: Boolean(targetDisable),
+      reload: Boolean(autoReload)
+    }, (res) => {
+      if (chrome.runtime.lastError || !res?.success) {
+        showToast(res?.error || 'Erro ao alterar JS da aba');
+        return;
+      }
+      renderPopupJsControls(Boolean(res.jsDisabled));
+      showToast(res.jsDisabled ? 'JS desativado na aba!' : 'JS reativado! Recarregando...');
+    });
+  }
+
+  if (btnPopupReenableJs) {
+    btnPopupReenableJs.addEventListener('click', () => setTabJsStateFromPopup(false, true));
+  }
+  if (btnPopupToggleJs) {
+    btnPopupToggleJs.addEventListener('click', () => setTabJsStateFromPopup(!activeTabJsDisabled, true));
+  }
 
   const chipKeys = [
     'status', 'ssl', 'doctype', 'lang', 'contentType', 'social',
