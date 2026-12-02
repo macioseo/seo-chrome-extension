@@ -1,5 +1,5 @@
 
-// Maciota Technical SEO v2.9.6 - Content Script
+// Maciota Technical SEO v2.10.0 - Content Script
 // Real-time, ultra-lightweight SEO Subtitle HUD & Full Audit Engine
 
 (function () {
@@ -137,6 +137,7 @@
       nav_group_other: 'Other',
       nav_tags: 'Tags & Privacy/LGPD',
       nav_tech: 'Technologies (Stack)',
+      nav_agentic: 'Agentic Readiness',
       nav_diff: 'History & Diff',
       nav_settings: 'Settings',
       shortcut_hint: 'Shortcut: <strong>Alt + S</strong>',
@@ -205,6 +206,7 @@
       nav_group_other: 'Outras',
       nav_tags: 'Tags & LGPD',
       nav_tech: 'Tecnologias (Stack)',
+      nav_agentic: 'Adequação Agentic',
       nav_diff: 'Histórico & Diff',
       nav_settings: 'Configurações',
       shortcut_hint: 'Atalho: <strong>Alt + S</strong>',
@@ -6122,6 +6124,10 @@ function getModalSkeletonHtml() {
               <span class="nav-item-title">${t('nav_tech')}</span>
               <span class="nav-item-counter" id="nav-count-tech">${getSectionCounterHtml('tech')}</span>
             </button>
+            <button type="button" class="modal-nav-item ${activeModalTabId === 'tab-agentic' ? 'active' : ''}" data-tab="tab-agentic" role="tab" aria-selected="${activeModalTabId === 'tab-agentic'}">
+              <span class="nav-item-title">${t('nav_agentic')}</span>
+              <span class="nav-item-counter" id="nav-count-agentic"></span>
+            </button>
             <button type="button" class="modal-nav-item ${activeModalTabId === 'tab-diff' ? 'active' : ''}" data-tab="tab-diff" role="tab" aria-selected="${activeModalTabId === 'tab-diff'}">
               <span class="nav-item-title">${t('nav_diff')}</span>
               <span class="nav-item-counter" id="nav-count-diff">${getSectionCounterHtml('diff')}</span>
@@ -6641,6 +6647,8 @@ function getModalSkeletonHtml() {
       loadTagsTabContent(paneElement);
     } else if (tabId === 'tab-tech') {
       loadTechTabContent(paneElement);
+    } else if (tabId === 'tab-agentic') {
+      loadAgenticTabContent(paneElement);
     } else if (tabId === 'tab-diff') {
       loadDiffTabContent(paneElement);
     } else if (tabId === 'tab-vitals') {
@@ -6687,6 +6695,65 @@ function getModalSkeletonHtml() {
       }
     } finally {
       webperfLabLoadingPromise = null;
+    }
+  }
+
+  let cachedAgenticModule = null;
+
+  async function loadAgenticTabContent(pane, forceRefresh = false) {
+    if (!pane) return;
+    if (state.isJsDisabled) {
+      pane.innerHTML = `
+        <div style="background:var(--rx-amber-3); border:1px solid var(--warn); border-radius:10px; padding:16px; color:var(--text);">
+          <strong style="font-size:15px;">Modo NOJS ativo nesta aba</strong>
+          <div style="font-size:13px; color:var(--text-2); margin-top:6px;">
+            O navegador bloqueia carregamento dinâmico de módulos ES enquanto o JavaScript da página está desativado. Reative o JS para executar a auditoria Agentic.
+          </div>
+          <button type="button" id="btn-agentic-reenable-js" class="action-btn action-btn-secondary" style="margin-top:12px; min-height:34px; padding:6px 14px; font-weight:600; cursor:pointer;">
+            Reativar JavaScript &amp; Recarregar
+          </button>
+        </div>
+      `;
+      const btnReenable = pane.querySelector('#btn-agentic-reenable-js');
+      if (btnReenable) {
+        btnReenable.addEventListener('click', () => {
+          btnReenable.disabled = true;
+          chrome.runtime.sendMessage({ action: 'TOGGLE_DISABLE_JS', enable: false, reload: true });
+        });
+      }
+      return;
+    }
+
+    const url = getModuleUrl('agentic-auditor.js');
+    if (!url) return;
+
+    if (!forceRefresh && cachedAgenticModule && state.agenticAudit) {
+      pane.innerHTML = cachedAgenticModule.renderAgenticTabHtml(state.agenticAudit);
+    } else {
+      pane.innerHTML = '<div style="color:var(--text-muted); padding:12px; font-size:14px;">🤖 Sondando superfícies Agentic (/.well-known, A2A, WebMCP, llms.txt, Markdown &amp; AI Bots)...</div>';
+    }
+
+    try {
+      const mod = cachedAgenticModule || await import(url);
+      cachedAgenticModule = mod;
+      if (forceRefresh || !state.agenticAudit) {
+        state.agenticAudit = await mod.runAgenticAudit(window.location.href);
+      }
+      pane.innerHTML = mod.renderAgenticTabHtml(state.agenticAudit);
+
+      const badge = shadowRoot && shadowRoot.getElementById('nav-count-agentic');
+      if (badge && state.agenticAudit) {
+        badge.innerHTML = `<span style="font-size:11px; font-weight:700; color:${state.agenticAudit.score >= 80 ? 'var(--good)' : (state.agenticAudit.score >= 50 ? 'var(--warn)' : 'var(--danger)')};">${state.agenticAudit.score}/100</span>`;
+      }
+
+      const btnRerun = pane.querySelector('#btn-rerun-agentic');
+      if (btnRerun) {
+        btnRerun.addEventListener('click', () => {
+          loadAgenticTabContent(pane, true);
+        });
+      }
+    } catch (err) {
+      pane.innerHTML = `<div style="color:var(--danger); padding:12px; font-size:14px;">Erro ao carregar auditor Agentic: ${escapeHtml(err.message)}</div>`;
     }
   }
 
@@ -8247,6 +8314,9 @@ function getModalSkeletonHtml() {
       <!-- TAB: TECNOLOGIAS EMBARCADAS (STACK DETECTOR) v2.6.3 -->
       <div class="tab-pane" id="tab-tech"></div>
 
+      <!-- TAB: ADEQUAÇÃO AGENTIC (AR-SEO + A2A + WebMCP) v2.10.0 -->
+      <div class="tab-pane" id="tab-agentic"></div>
+
       <!-- TAB 11: HISTÓRICO & DIFF ON-PAGE -->
       <div class="tab-pane" id="tab-diff"></div>
 
@@ -9355,6 +9425,7 @@ function getModalSkeletonHtml() {
       'tab-schemas': 'Schema & Dados Estruturados',
       'tab-tags': 'Tags & LGPD',
       'tab-tech': 'Tecnologias Detectadas',
+      'tab-agentic': 'Adequação Agentic',
       'tab-diff': 'Histórico & Diff On-Page',
       'tab-settings': 'Configurações'
     };
@@ -9852,6 +9923,18 @@ function getModalSkeletonHtml() {
       }
 
       return { title: tabName, headers, rows };
+    }
+
+    if (currentTab === 'tab-agentic') {
+      if (cachedAgenticModule && state.agenticAudit) {
+        const exp = cachedAgenticModule.getAgenticExportRows(state.agenticAudit);
+        return { title: tabName, headers: exp.headers, rows: exp.rows };
+      }
+      return {
+        title: tabName,
+        headers: ['ID', 'Pilar', 'Verificação', 'Severidade', 'Status', 'Evidência', 'Como Corrigir'],
+        rows: [['-', 'Agentic', 'Auditoria não executada nesta aba', '-', 'PENDENTE', 'Abra a aba Adequação Agentic para rodar a sondagem', '-']]
+      };
     }
 
     if (currentTab === 'tab-diff') {
@@ -10425,7 +10508,7 @@ function getModalSkeletonHtml() {
       } catch (_) { }
     });
 
-    console.log('%c[Maciota Technical SEO v2.9.6] Barra inicializada. Pressione Alt+S para alternar exibição.', 'color:#facc15; font-weight:bold;');
+    console.log('%c[Maciota Technical SEO v2.10.0] Barra inicializada. Pressione Alt+S para alternar exibição.', 'color:#facc15; font-weight:bold;');
   }
 
   if (document.readyState === 'complete' || document.readyState === 'interactive') {

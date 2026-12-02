@@ -1,4 +1,4 @@
-// Maciota Technical SEO v2.9.6 - Service Worker (Background)
+// Maciota Technical SEO v2.10.0 - Service Worker (Background)
 // Manages Google Algorithm Updates, Search Central RSS, Sitemap verification,
 // URL variant probes, and keyboard commands with Manifest V3 ephemeral persistence.
 
@@ -2229,4 +2229,132 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     });
     return true;
   }
+
+  if (request.action === 'PROBE_AGENTIC_SURFACES') {
+    probeAgenticSurfaces(request.url).then(sendResponse).catch((err) => {
+      sendResponse({ success: false, error: err?.message || 'Erro ao sondar superfícies Agentic' });
+    });
+    return true;
+  }
 });
+
+async function fetchAgenticEndpoint(url, options = {}) {
+  const timeoutMs = options.timeoutMs || 4500;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const resp = await fetch(url, {
+      method: options.method || 'GET',
+      headers: options.headers || {},
+      redirect: 'follow',
+      cache: 'no-store',
+      signal: controller.signal
+    });
+    const contentType = (resp.headers.get('content-type') || '').toLowerCase();
+    const headersObj = {
+      contentType,
+      permissionsPolicy: resp.headers.get('permissions-policy') || '',
+      originAgentCluster: resp.headers.get('origin-agent-cluster') || '',
+      vary: resp.headers.get('vary') || '',
+      xMarkdownTokens: resp.headers.get('x-markdown-tokens') || '',
+      paymentRequired: resp.headers.get('payment-required') || resp.headers.get('x-payment-required') || resp.headers.get('www-authenticate') || ''
+    };
+    let text = '';
+    if (options.method !== 'HEAD' && resp.status < 500) {
+      const raw = await resp.text();
+      text = raw.slice(0, options.maxChars || 24000);
+    }
+    return {
+      ok: resp.ok,
+      status: resp.status,
+      url: resp.url || url,
+      headers: headersObj,
+      text
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      status: 0,
+      url,
+      headers: {},
+      text: '',
+      error: err?.name === 'AbortError' ? 'Timeout' : (err?.message || 'Network error')
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function probeAgenticSurfaces(rawUrl) {
+  let parsed;
+  try {
+    parsed = new URL(rawUrl);
+  } catch (e) {
+    return { success: false, error: 'URL inválida' };
+  }
+  const origin = parsed.origin;
+  const hostname = parsed.hostname;
+  const cleanPageUrl = `${parsed.origin}${parsed.pathname}${parsed.search}`;
+
+  const endpointMap = {
+    aiCatalog: `${origin}/.well-known/ai-catalog.json`,
+    llmsWellKnown: `${origin}/.well-known/llms.txt`,
+    llmsRoot: `${origin}/llms.txt`,
+    llmsFull: `${origin}/llms-full.txt`,
+    agentCard: `${origin}/.well-known/agent-card.json`,
+    agentLegacy: `${origin}/.well-known/agent.json`,
+    apiCatalog: `${origin}/.well-known/api-catalog`,
+    mcpServerCard: `${origin}/.well-known/mcp/server-card.json`,
+    agentSkills: `${origin}/.well-known/agent-skills/index.json`,
+    oauthResource: `${origin}/.well-known/oauth-protected-resource`,
+    oauthAuthServer: `${origin}/.well-known/oauth-authorization-server`,
+    authMd: `${origin}/auth.md`,
+    ucp: `${origin}/.well-known/ucp`,
+    acp: `${origin}/.well-known/acp.json`,
+    openapi: `${origin}/openapi.json`,
+    robotsTxt: `${origin}/robots.txt`
+  };
+
+  const keys = Object.keys(endpointMap);
+  const endpointPromises = keys.map((k) => fetchAgenticEndpoint(endpointMap[k]));
+
+  const mainHeadersPromise = fetchAgenticEndpoint(cleanPageUrl, { method: 'HEAD', timeoutMs: 4000 });
+  const markdownPromise = fetchAgenticEndpoint(cleanPageUrl, {
+    method: 'GET',
+    headers: { Accept: 'text/markdown, text/plain;q=0.5' },
+    maxChars: 8000,
+    timeoutMs: 4500
+  });
+  const dnsAidPromise = fetchAgenticEndpoint(
+    `https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(`_index._agents.${hostname}`)}&type=SVCB`,
+    {
+      method: 'GET',
+      headers: { Accept: 'application/dns-json' },
+      maxChars: 6000,
+      timeoutMs: 4000
+    }
+  );
+
+  const [endpointResults, mainHeaders, markdownNegotiation, dnsAid] = await Promise.all([
+    Promise.all(endpointPromises),
+    mainHeadersPromise,
+    markdownPromise,
+    dnsAidPromise
+  ]);
+
+  const endpoints = {};
+  keys.forEach((k, idx) => {
+    endpoints[k] = endpointResults[idx];
+  });
+
+  return {
+    success: true,
+    origin,
+    hostname,
+    probedAt: Date.now(),
+    endpoints,
+    mainHeaders,
+    markdownNegotiation,
+    dnsAid
+  };
+}
