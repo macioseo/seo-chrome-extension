@@ -4304,8 +4304,8 @@ const state = {
           ${rxIcon('clipboard')}
         </button>
         ${renderFindingsCounterHtml()}
-        <button type="button" class="hud-btn hud-btn-details" id="hud-open-details" title="Ver auditoria detalhada">
-          ${rxIcon('magnifyingGlass')} Detalhes
+        <button type="button" class="hud-btn hud-btn-details" id="hud-open-details" title="${getActiveLanguage() === 'en' ? 'View detailed audit' : 'Ver auditoria detalhada'}">
+          ${rxIcon('magnifyingGlass')} ${t('details')}
         </button>
         <button type="button" class="hud-btn hud-btn-unfold ${isUnfolded ? 'active' : ''}" id="hud-toggle-unfold" title="${isUnfolded ? 'Recolher opções adicionais' : 'Desdobrar opções adicionais'}" aria-label="${isUnfolded ? 'Recolher barra' : 'Expandir barra'}" aria-expanded="${isUnfolded ? 'true' : 'false'}">
           <span class="hud-unfold-arrow">${rxIcon(isUnfolded ? 'chevronUp' : 'chevronDown')}</span>
@@ -6038,8 +6038,8 @@ function getModalSkeletonHtml() {
                 <div class="export-delim-group">
                   <label style="font-size:14px; color:var(--text-2); margin-bottom:4px; display:block;">${t('csv_separator')}:</label>
                   <div class="delim-pills-group" role="radiogroup" aria-label="Separador CSV">
-                    <button type="button" class="delim-pill ${csvDelim !== ';' ? 'is-active' : ''}" data-delim="," role="radio" aria-checked="${csvDelim !== ';'}">Vírgula (,)</button>
-                    <button type="button" class="delim-pill ${csvDelim === ';' ? 'is-active' : ''}" data-delim=";" role="radio" aria-checked="${csvDelim === ';'}">Ponto e vírgula (;)</button>
+                    <button type="button" class="delim-pill ${csvDelim !== ';' ? 'is-active' : ''}" data-delim="," role="radio" aria-checked="${csvDelim !== ';'}">${getActiveLanguage() === 'en' ? 'Comma (,)' : 'Vírgula (,)'}</button>
+                    <button type="button" class="delim-pill ${csvDelim === ';' ? 'is-active' : ''}" data-delim=";" role="radio" aria-checked="${csvDelim === ';'}">${getActiveLanguage() === 'en' ? 'Semicolon (;)' : 'Ponto e vírgula (;)'}</button>
                   </div>
                 </div>
               </div>
@@ -6052,7 +6052,7 @@ function getModalSkeletonHtml() {
           </div>
 
           <div class="modal-shortcut-hint">
-            <span style="font-size:14px; color:var(--text-2);">Atalho: <strong>Alt + S</strong></span>
+            <span style="font-size:14px; color:var(--text-2);">${t('shortcut_hint')}</span>
           </div>
         </div>
 
@@ -6383,46 +6383,56 @@ function getModalSkeletonHtml() {
       }
     });
 
-    const themeSelect = shadowRoot.getElementById('maciota-theme-select');
-    if (themeSelect) {
-      themeSelect.addEventListener('change', (e) => {
-        saveMaciotaTheme(e.target.value);
-      });
+    function refreshLanguageUI() {
+      const lang = getActiveLanguage();
+      if (state.agenticAudit && state.agenticAudit.lang !== lang) {
+        state.agenticAudit = null;
+      }
+      updateHudView();
+      if (modalOverlay) {
+        const wasOpen = modalOverlay.classList.contains('open');
+        modalOverlay.innerHTML = getModalSkeletonHtml();
+        if (wasOpen) modalOverlay.classList.add('open');
+      }
+      renderedTabsSet.clear();
+      if (state.isModalOpen) {
+        renderModalContent();
+        switchModalTab(activeModalTabId);
+      }
     }
+
     function handleLanguageChange(newLang) {
       currentSettings.language = newLang;
       try {
         const storageArea = chrome.storage.sync || chrome.storage.local;
         storageArea.set({ 'maciota.language': newLang, 'seo_subtitles_settings': currentSettings });
       } catch (_) {}
-      updateHudView();
-      renderModalContent();
-      switchModalTab(activeModalTabId);
-      showToast(newLang === 'en' ? 'Language set to English' : (newLang === 'pt-BR' ? 'Idioma alterado para Português' : 'Idioma: Automático (Navegador)'));
+      refreshLanguageUI();
+      showToast(newLang === 'en' ? 'Language set to English' : (newLang === 'pt-BR' ? 'Idioma alterado para Português' : (getActiveLanguage() === 'en' ? 'Language: Auto (Browser)' : 'Idioma: Automático (Navegador)')));
     }
-    const modalLangSelect = shadowRoot.getElementById('maciota-modal-lang-select');
-    if (modalLangSelect) {
-      modalLangSelect.addEventListener('change', (e) => handleLanguageChange(e.target.value));
-    }
-    const settingsLangSelect = shadowRoot.getElementById('maciota-settings-lang-select');
-    if (settingsLangSelect) {
-      settingsLangSelect.addEventListener('change', (e) => handleLanguageChange(e.target.value));
-    }
-    const closeBtn = shadowRoot.getElementById('modal-close-btn');
-    if (closeBtn) closeBtn.addEventListener('click', closeAuditModal);
 
-    shadowRoot.querySelectorAll('.modal-nav-item').forEach((tab) => {
-      tab.addEventListener('click', () => {
-        const targetTab = tab.getAttribute('data-tab');
-        if (targetTab) switchModalTab(targetTab);
-      });
+    window.__maciotaRefreshLanguageUI = refreshLanguageUI;
+
+    modalOverlay.addEventListener('change', (e) => {
+      if (!e.target) return;
+      if (e.target.id === 'maciota-theme-select') {
+        saveMaciotaTheme(e.target.value);
+      } else if (e.target.id === 'maciota-modal-lang-select' || e.target.id === 'maciota-settings-lang-select') {
+        handleLanguageChange(e.target.value);
+      }
     });
 
-    shadowRoot.querySelectorAll('.modal-tab').forEach((tab) => {
-      tab.addEventListener('click', () => {
-        const targetTab = tab.getAttribute('data-tab');
+    modalOverlay.addEventListener('click', (e) => {
+      const closeBtnEl = e.target.closest('#modal-close-btn');
+      if (closeBtnEl) {
+        closeAuditModal();
+        return;
+      }
+      const navTab = e.target.closest('.modal-nav-item, .modal-tab');
+      if (navTab) {
+        const targetTab = navTab.getAttribute('data-tab');
         if (targetTab) switchModalTab(targetTab);
-      });
+      }
     });
 
     const btnExportMenu = shadowRoot.getElementById('btn-export-menu');
@@ -6702,15 +6712,19 @@ function getModalSkeletonHtml() {
 
   async function loadAgenticTabContent(pane, forceRefresh = false) {
     if (!pane) return;
+    const lang = getActiveLanguage();
+    const isEn = lang === 'en';
     if (state.isJsDisabled) {
       pane.innerHTML = `
         <div style="background:var(--rx-amber-3); border:1px solid var(--warn); border-radius:10px; padding:16px; color:var(--text);">
-          <strong style="font-size:15px;">Modo NOJS ativo nesta aba</strong>
+          <strong style="font-size:15px;">${isEn ? 'NOJS Mode Active on This Tab' : 'Modo NOJS ativo nesta aba'}</strong>
           <div style="font-size:13px; color:var(--text-2); margin-top:6px;">
-            O navegador bloqueia carregamento dinâmico de módulos ES enquanto o JavaScript da página está desativado. Reative o JS para executar a auditoria Agentic.
+            ${isEn
+              ? 'The browser blocks dynamic ES module imports while page JavaScript is disabled. Re-enable JS to run the Agentic audit.'
+              : 'O navegador bloqueia carregamento dinâmico de módulos ES enquanto o JavaScript da página está desativado. Reative o JS para executar a auditoria Agentic.'}
           </div>
           <button type="button" id="btn-agentic-reenable-js" class="action-btn action-btn-secondary" style="margin-top:12px; min-height:34px; padding:6px 14px; font-weight:600; cursor:pointer;">
-            Reativar JavaScript &amp; Recarregar
+            ${isEn ? 'Re-enable JavaScript &amp; Reload' : 'Reativar JavaScript &amp; Recarregar'}
           </button>
         </div>
       `;
@@ -6727,19 +6741,19 @@ function getModalSkeletonHtml() {
     const url = getModuleUrl('agentic-auditor.js');
     if (!url) return;
 
-    if (!forceRefresh && cachedAgenticModule && state.agenticAudit) {
-      pane.innerHTML = cachedAgenticModule.renderAgenticTabHtml(state.agenticAudit);
+    if (!forceRefresh && cachedAgenticModule && state.agenticAudit && state.agenticAudit.lang === lang) {
+      pane.innerHTML = cachedAgenticModule.renderAgenticTabHtml(state.agenticAudit, lang);
     } else {
-      pane.innerHTML = '<div style="color:var(--text-muted); padding:12px; font-size:14px;">🤖 Sondando superfícies Agentic (/.well-known, A2A, WebMCP, llms.txt, Markdown &amp; AI Bots)...</div>';
+      pane.innerHTML = `<div style="color:var(--text-muted); padding:12px; font-size:14px;">${isEn ? '🤖 Probing Agentic surfaces (/.well-known, A2A, WebMCP, llms.txt, Markdown &amp; AI Bots)...' : '🤖 Sondando superfícies Agentic (/.well-known, A2A, WebMCP, llms.txt, Markdown &amp; AI Bots)...'}</div>`;
     }
 
     try {
       const mod = cachedAgenticModule || await import(url);
       cachedAgenticModule = mod;
-      if (forceRefresh || !state.agenticAudit) {
-        state.agenticAudit = await mod.runAgenticAudit(window.location.href);
+      if (forceRefresh || !state.agenticAudit || state.agenticAudit.lang !== lang) {
+        state.agenticAudit = await mod.runAgenticAudit(window.location.href, lang);
       }
-      pane.innerHTML = mod.renderAgenticTabHtml(state.agenticAudit);
+      pane.innerHTML = mod.renderAgenticTabHtml(state.agenticAudit, lang);
 
       const badge = shadowRoot && shadowRoot.getElementById('nav-count-agentic');
       if (badge && state.agenticAudit) {
@@ -8322,7 +8336,7 @@ function getModalSkeletonHtml() {
 
       <!-- TAB 10: SETTINGS v2.6 -->
       <div class="tab-pane" id="tab-settings">
-        <div class="settings-section-title">🌐 ${t('lang_label')} & Apoio</div>
+        <div class="settings-section-title">🌐 ${t('lang_label')} ${getActiveLanguage() === 'en' ? '&amp; Support' : '&amp; Apoio'}</div>
         <div style="background:var(--modal-card); border:1px solid var(--modal-border); border-radius:8px; padding:14px; margin-bottom:16px;">
           <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
             <div>
@@ -8339,9 +8353,9 @@ function getModalSkeletonHtml() {
           </div>
           <div style="margin-top:12px; padding-top:12px; border-top:1px solid var(--border); display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
             <div>
-              <strong style="font-size:14px; color:var(--warn);">☕ Buy Me a Coffee / Pague-me um Café</strong>
+              <strong style="font-size:14px; color:var(--warn);">☕ ${getActiveLanguage() === 'en' ? 'Buy Me a Coffee' : 'Pague-me um Café / Buy Me a Coffee'}</strong>
               <div style="font-size:14px; color:var(--text-muted); margin-top:3px;">
-                Apoie o criador (José SEO Ayres) para manter a extensão ativa e atualizada!
+                ${getActiveLanguage() === 'en' ? 'Support the creator (José SEO Ayres) to keep the extension active and updated!' : 'Apoie o criador (José SEO Ayres) para manter a extensão ativa e atualizada!'}
               </div>
             </div>
             <a href="https://buymeacoffee.com/joseayres" target="_blank" rel="noopener noreferrer" style="background:#f59e0b; color:#0f172a; text-decoration:none; font-weight:800; font-size:14px; padding:6px 14px; border-radius:6px; white-space:nowrap;">
@@ -8350,21 +8364,23 @@ function getModalSkeletonHtml() {
           </div>
         </div>
 
-        <div class="settings-section-title">☕ Modo Persistente (Auto-Save em Pasta)</div>
+        <div class="settings-section-title">☕ ${getActiveLanguage() === 'en' ? 'Persistent Mode (Folder Auto-Save)' : 'Modo Persistente (Auto-Save em Pasta)'}</div>
         <div style="background:var(--modal-card); border:1px solid var(--border); border-radius:8px; padding:12px; margin-bottom:14px; display:flex; flex-direction:column; gap:10px;">
           <label class="settings-label" style="background:transparent; border:none; padding:0; cursor:pointer;">
             <input type="checkbox" id="modal-chk-persist-global" ${currentSettings.persistentGlobal ? 'checked' : ''}>
             <div>
-              <strong style="color:var(--warn);">Ativar Modo Persistente para TODOS os websites por padrão</strong>
+              <strong style="color:var(--warn);">${getActiveLanguage() === 'en' ? 'Enable Persistent Mode for ALL websites by default' : 'Ativar Modo Persistente para TODOS os websites por padrão'}</strong>
               <div style="font-size:14px; color:var(--text-muted); margin-top:2px;">
-                Salva automaticamente planilhas prontas para concatenação (dominio+data+hora) em <code>Downloads/${escapeHtml(currentSettings.persistentFolder || 'MaciotaSEO')}/</code>.
+                ${getActiveLanguage() === 'en'
+                  ? `Automatically saves spreadsheet-ready reports (domain+date+time) to <code>Downloads/${escapeHtml(currentSettings.persistentFolder || 'MaciotaSEO')}/</code>.`
+                  : `Salva automaticamente planilhas prontas para concatenação (dominio+data+hora) em <code>Downloads/${escapeHtml(currentSettings.persistentFolder || 'MaciotaSEO')}/</code>.`}
               </div>
             </div>
           </label>
           <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
             <input type="text" id="modal-input-persist-folder" value="${escapeHtml(currentSettings.persistentFolder || 'MaciotaSEO')}" placeholder="MaciotaSEO" class="settings-select" style="flex:1; min-width:180px; font-family:monospace;">
-            <button id="modal-btn-save-persist-folder" class="hud-btn hud-btn-copy">💾 Salvar Pasta</button>
-            <button id="modal-btn-open-persist-hub" class="hud-btn">☕ Abrir Painel Completo</button>
+            <button id="modal-btn-save-persist-folder" class="hud-btn hud-btn-copy">${getActiveLanguage() === 'en' ? '💾 Save Folder' : '💾 Salvar Pasta'}</button>
+            <button id="modal-btn-open-persist-hub" class="hud-btn">${getActiveLanguage() === 'en' ? '☕ Open Full Panel' : '☕ Abrir Painel Completo'}</button>
           </div>
           <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px; margin-top:6px; padding-top:10px; border-top:1px solid rgba(255,255,255,0.08);">
             <div>
@@ -9926,14 +9942,17 @@ function getModalSkeletonHtml() {
     }
 
     if (currentTab === 'tab-agentic') {
+      const lang = getActiveLanguage();
       if (cachedAgenticModule && state.agenticAudit) {
-        const exp = cachedAgenticModule.getAgenticExportRows(state.agenticAudit);
+        const exp = cachedAgenticModule.getAgenticExportRows(state.agenticAudit, lang);
         return { title: tabName, headers: exp.headers, rows: exp.rows };
       }
       return {
         title: tabName,
-        headers: ['ID', 'Pilar', 'Verificação', 'Severidade', 'Status', 'Evidência', 'Como Corrigir'],
-        rows: [['-', 'Agentic', 'Auditoria não executada nesta aba', '-', 'PENDENTE', 'Abra a aba Adequação Agentic para rodar a sondagem', '-']]
+        headers: lang === 'en'
+          ? ['ID', 'Pillar', 'Check', 'Severity', 'Status', 'Evidence', 'How to Fix']
+          : ['ID', 'Pilar', 'Verificação', 'Severidade', 'Status', 'Evidência', 'Como Corrigir'],
+        rows: [['-', 'Agentic', lang === 'en' ? 'Audit not executed on this tab' : 'Auditoria não executada nesta aba', '-', lang === 'en' ? 'PENDING' : 'PENDENTE', lang === 'en' ? 'Open the Agentic Readiness tab to run the probe' : 'Abra a aba Adequação Agentic para rodar a sondagem', '-']]
       };
     }
 
@@ -10219,7 +10238,10 @@ function getModalSkeletonHtml() {
       try {
         chrome.storage.local.remove(['maciota.barCollapsed']);
       } catch (_) {}
-      storageArea.get(['seo_subtitles_settings', 'maciota.theme', 'maciota.csvSeparator'], (result) => {
+      storageArea.get(['seo_subtitles_settings', 'maciota.theme', 'maciota.csvSeparator', 'maciota.language'], (result) => {
+        if (result && result['maciota.language']) {
+          currentSettings.language = result['maciota.language'];
+        }
         if (result && result['maciota.csvSeparator']) {
           currentSettings.csvDelimiter = result['maciota.csvSeparator'];
         }
@@ -10296,10 +10318,14 @@ function getModalSkeletonHtml() {
       }
       if (changes['maciota.language']) {
         currentSettings.language = changes['maciota.language'].newValue || 'auto';
-        updateHudView();
-        if (state.isModalOpen) {
-          renderModalContent();
-          switchModalTab(activeModalTabId);
+        if (typeof window.__maciotaRefreshLanguageUI === 'function') {
+          window.__maciotaRefreshLanguageUI();
+        } else {
+          updateHudView();
+          if (state.isModalOpen) {
+            renderModalContent();
+            switchModalTab(activeModalTabId);
+          }
         }
       }
       if (changes['maciota.theme']) {
@@ -10356,6 +10382,7 @@ function getModalSkeletonHtml() {
       return;
     }
     if (request.action === 'SETTINGS_UPDATED') {
+      const prevLang = getActiveLanguage();
       currentSettings = {
         ...DEFAULT_SETTINGS,
         ...request.settings,
@@ -10364,8 +10391,12 @@ function getModalSkeletonHtml() {
           ...(request.settings?.chips || {})
         }
       };
-      updateHudView();
-      if (state.isModalOpen) renderModalContent();
+      if (getActiveLanguage() !== prevLang && typeof window.__maciotaRefreshLanguageUI === 'function') {
+        window.__maciotaRefreshLanguageUI();
+      } else {
+        updateHudView();
+        if (state.isModalOpen) renderModalContent();
+      }
       sendResponse({ success: true });
       return;
     }
