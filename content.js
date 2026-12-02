@@ -280,6 +280,14 @@
       'Nenhum recurso bloqueante detectado no carregamento inicial.': 'No blocking resources detected during initial load.',
       'no-store (Cache desativado)': 'no-store (Caching disabled)',
       'Navegadores e CDNs estão proibidos de armazenar em cache. Adequado para dados autenticados/sensíveis.': 'Browsers and CDNs are forbidden from caching. Suitable for authenticated/sensitive data.',
+      'Sem cabeçalho Cache-Control explícito': 'No explicit Cache-Control header',
+      'Configure Cache-Control para permitir cacheamento inteligente em navegadores e CDN.': 'Configure Cache-Control to enable smart caching in browsers and CDNs.',
+      'Cache de curta duração adequado para páginas dinâmicas.': 'Short-lived cache suitable for dynamic pages.',
+      'conforme tempo de retenção para conteúdo estático.': 'Appropriate retention time for static content.',
+      'max-age=0 (Revalidação contínua)': 'max-age=0 (Continuous revalidation)',
+      'Força revalidação com o servidor a cada requisição.': 'Forces revalidation with the origin server on every request.',
+      'no-cache (Revalidação obrigatória via ETag)': 'no-cache (Mandatory ETag revalidation)',
+      'Navegador armazena o arquivo mas valida modificações com o servidor antes de usar.': 'Browser stores the file but validates changes with the server before use.',
       'Conexão HTTPS criptografada com algoritmos modernos compatíveis com os navegadores atuais.': 'Encrypted HTTPS connection using modern algorithms compatible with current browsers.',
       'Padrão ouro de segurança (RFC 8446). Handshake acelerado de 1-RTT, criptografia moderna por curva elíptica e remoção completa de cifras fracas legadas. Excelente para SEO e Core Web Vitals.': 'Security gold standard (RFC 8446). Fast 1-RTT handshake, modern elliptic-curve cryptography, and legacy weak ciphers removed. Great for SEO and Core Web Vitals.',
       'Dica de LCP: Se a imagem principal do topo for o elemento LCP, configure fetchpriority="high" ou declare <link rel="preload" as="image"> no <head>.': 'LCP Tip: If the main hero image is the LCP element, set fetchpriority="high" or declare <link rel="preload" as="image"> in <head>.',
@@ -303,6 +311,12 @@
     }
     if (s.includes('Ausente (Frontend')) {
       return s.replace('Ausente (Frontend', 'Missing (Frontend');
+    }
+    if (s.startsWith('Cache Longo (')) {
+      return s.replace('Cache Longo (', 'Long Cache (');
+    }
+    if (s.startsWith('Cache Temporário (')) {
+      return s.replace('Cache Temporário (', 'Temporary Cache (');
     }
     if (s.includes('Cache-Control')) {
       return s.replace('Cache-Control configurado', 'Cache-Control configured');
