@@ -266,9 +266,10 @@ function pruneStoreIfFull(store) {
   }
 }
 
-export function renderDiffTabHtml(diffData) {
+export function renderDiffTabHtml(diffData, lang = 'pt-BR') {
+  const isEn = lang === 'en';
   if (!diffData) {
-    return '<div style="color:var(--text-muted); padding:10px;">Calculando histórico de alterações on-page...</div>';
+    return `<div style="color:var(--text-muted); padding:10px;">${isEn ? 'Computing on-page change history...' : 'Calculando histórico de alterações on-page...'}</div>`;
   }
 
   const { isFirstVisit, hasChanges, totalChanges, diffs, lastVisit, visitCount } = diffData;
@@ -278,34 +279,40 @@ export function renderDiffTabHtml(diffData) {
     <div class="audit-card" style="margin-bottom:14px;">
       <div class="audit-card-title" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
         <span>
-          <strong>Comparador Histórico de Mudanças On-Page</strong>
+          <strong>${isEn ? 'On-Page Historical Change Comparator' : 'Comparador Histórico de Mudanças On-Page'}</strong>
           <span class="audit-counter ${hasChanges ? 'counter-danger' : 'counter-good'}" style="margin-left:6px;">
-            ${isFirstVisit ? '1ª Auditoria (Baseline Gravado)' : (hasChanges ? `⚠️ ${totalChanges} Alteração(ões)` : '✓ 100% Inalterado')}
+            ${isFirstVisit ? (isEn ? '1st Audit (Baseline Saved)' : '1ª Auditoria (Baseline Gravado)') : (hasChanges ? `⚠️ ${totalChanges} ${isEn ? 'Change(s)' : 'Alteração(ões)'}` : (isEn ? '✓ 100% Unchanged' : '✓ 100% Inalterado'))}
           </span>
         </span>
         <div style="display:flex; gap:8px; align-items:center;">
-          <button type="button" class="action-btn action-btn-secondary" id="btn-reset-diff-baseline" style="font-size:var(--fs-small); padding:6px 12px; min-height:var(--target-secondary); cursor:pointer; display:inline-flex; align-items:center; gap:6px;" title="Definir os dados atuais da página como o novo ponto de partida para futuras comparações">
-            💾 Atualizar Snapshot de Referência
+          <button type="button" class="action-btn action-btn-secondary" id="btn-reset-diff-baseline" style="font-size:var(--fs-small); padding:6px 12px; min-height:var(--target-secondary); cursor:pointer; display:inline-flex; align-items:center; gap:6px;" title="${isEn ? 'Set current page data as the new baseline for future comparisons' : 'Definir os dados atuais da página como o novo ponto de partida para futuras comparações'}">
+            ${isEn ? '💾 Update Reference Snapshot' : '💾 Atualizar Snapshot de Referência'}
           </button>
         </div>
       </div>
       <div class="audit-card-value" style="font-size:var(--fs-small); line-height:var(--lh-body);">
         <div style="display:flex; gap:16px; flex-wrap:wrap; margin-bottom:8px;">
-          <div>Ponto de Referência: <strong>${escapeHtml(lastVisit || 'Hoje')}</strong></div>
-          <div>Auditorias nesta URL: <strong>${visitCount || 1}x</strong></div>
-          <div>Armazenamento: <span style="color:var(--good); font-weight:600;">Local e Seguro (chrome.storage)</span></div>
+          <div>${isEn ? 'Reference Point:' : 'Ponto de Referência:'} <strong>${escapeHtml(lastVisit || (isEn ? 'Today' : 'Hoje'))}</strong></div>
+          <div>${isEn ? 'Audits on this URL:' : 'Auditorias nesta URL:'} <strong>${visitCount || 1}x</strong></div>
+          <div>${isEn ? 'Storage:' : 'Armazenamento:'} <span style="color:var(--good); font-weight:600;">${isEn ? 'Local &amp; Private (chrome.storage)' : 'Local e Seguro (chrome.storage)'}</span></div>
         </div>
         ${isFirstVisit ? `
           <div style="background:var(--chip); border-left:3px solid var(--accent); padding:10px 14px; border-radius:var(--radius); color:var(--text); margin-top:6px;">
-            ℹ️ <strong>Primeira visita registrada nesta página!</strong> O snapshot atual de metatags, canonical, robots e estrutura de conteúdo foi gravado no navegador. Em auditorias futuras nesta mesma URL, qualquer alteração on-page será comparada e destacada automaticamente nesta aba.
+            ℹ️ ${isEn
+              ? '<strong>First visit recorded for this page!</strong> Current metatags, canonical, robots, and content structure have been saved locally. Future audits on this URL will automatically highlight any on-page changes here.'
+              : '<strong>Primeira visita registrada nesta página!</strong> O snapshot atual de metatags, canonical, robots e estrutura de conteúdo foi gravado no navegador. Em auditorias futuras nesta mesma URL, qualquer alteração on-page será comparada e destacada automaticamente nesta aba.'}
           </div>
         ` : (hasChanges ? `
           <div style="background:var(--chip); border-left:3px solid var(--danger); padding:10px 14px; border-radius:var(--radius); color:var(--danger); margin-top:6px;">
-            🚨 <strong>Atenção:</strong> Foram detectadas <strong>${totalChanges} alterações</strong> nos elementos on-page desde a visita gravada em <strong>${escapeHtml(lastVisit)}</strong>. Revise a tabela comparativa abaixo para auditar se as mudanças foram planejadas.
+            🚨 ${isEn
+              ? `<strong>Attention:</strong> <strong>${totalChanges} change(s)</strong> detected in on-page elements since the visit saved on <strong>${escapeHtml(lastVisit)}</strong>. Review the comparison table below to verify if changes were intentional.`
+              : `<strong>Atenção:</strong> Foram detectadas <strong>${totalChanges} alterações</strong> nos elementos on-page desde a visita gravada em <strong>${escapeHtml(lastVisit)}</strong>. Revise a tabela comparativa abaixo para auditar se as mudanças foram planejadas.`}
           </div>
         ` : `
           <div style="background:var(--chip); border-left:3px solid var(--good); padding:10px 14px; border-radius:var(--radius); color:var(--good); margin-top:6px;">
-            ✓ <strong>Página idêntica:</strong> Nenhuma alteração on-page foi detectada. Meta Title, Description, Canonical, Robots, H1 e contagens continuam idênticos à referência de <strong>${escapeHtml(lastVisit)}</strong>.
+            ✓ ${isEn
+              ? `<strong>Identical page:</strong> No on-page changes detected. Meta Title, Description, Canonical, Robots, H1, and counts match the reference from <strong>${escapeHtml(lastVisit)}</strong>.`
+              : `<strong>Página idêntica:</strong> Nenhuma alteração on-page foi detectada. Meta Title, Description, Canonical, Robots, H1 e contagens continuam idênticos à referência de <strong>${escapeHtml(lastVisit)}</strong>.`}
           </div>
         `)}
       </div>
@@ -316,16 +323,16 @@ export function renderDiffTabHtml(diffData) {
     html += `
       <div class="audit-card">
         <div class="audit-card-title">
-          <span>Tabela Comparativa On-Page (Diff Lado a Lado)</span>
-          <span style="font-size:var(--fs-small); color:var(--text-2); font-weight:var(--fw-regular);">Linhas destacadas indicam modificações</span>
+          <span>${isEn ? 'On-Page Comparison Table (Side-by-Side Diff)' : 'Tabela Comparativa On-Page (Diff Lado a Lado)'}</span>
+          <span style="font-size:var(--fs-small); color:var(--text-2); font-weight:var(--fw-regular);">${isEn ? 'Highlighted rows indicate changes' : 'Linhas destacadas indicam modificações'}</span>
         </div>
         <div class="audit-card-value" style="margin-top:8px;">
           <table class="audit-table">
             <thead>
               <tr>
-                <th style="width:22%;">Parâmetro</th>
-                <th style="width:34%;">Visita Anterior (${escapeHtml(lastVisit)})</th>
-                <th style="width:34%;">Visita Atual (Agora)</th>
+                <th style="width:22%;">${isEn ? 'Parameter' : 'Parâmetro'}</th>
+                <th style="width:34%;">${isEn ? 'Previous Visit' : 'Visita Anterior'} (${escapeHtml(lastVisit)})</th>
+                <th style="width:34%;">${isEn ? 'Current Visit (Now)' : 'Visita Atual (Agora)'}</th>
                 <th style="width:10%;">Status</th>
               </tr>
             </thead>
@@ -338,22 +345,22 @@ export function renderDiffTabHtml(diffData) {
                 if (d.isDifferent) {
                   if (d.critical === 'danger') {
                     badgeClass = 'counter-danger';
-                    badgeText = '🚨 CRÍTICO';
+                    badgeText = isEn ? '🚨 CRITICAL' : '🚨 CRÍTICO';
                     rowBg = 'background:rgba(239,68,68,0.1);';
                   } else if (d.critical === 'warn') {
                     badgeClass = 'counter-warn';
-                    badgeText = '⚠️ ALTERADO';
+                    badgeText = isEn ? '⚠️ CHANGED' : '⚠️ ALTERADO';
                     rowBg = 'background:rgba(245,158,11,0.1);';
                   } else {
                     badgeClass = 'counter-good';
-                    badgeText = 'ℹ️ MUDOU';
+                    badgeText = isEn ? 'ℹ️ UPDATED' : 'ℹ️ MUDOU';
                     rowBg = 'background:rgba(56,189,248,0.08);';
                   }
                 }
 
                 const formatDiffVal = (v) => (v !== undefined && v !== null && v !== '')
                   ? escapeHtml(String(v))
-                  : '<em style="color:var(--text-2)">(Vazio)</em>';
+                  : `<em style="color:var(--text-2)">${isEn ? '(Empty)' : '(Vazio)'}</em>`;
 
                 return `
                   <tr style="${rowBg}">

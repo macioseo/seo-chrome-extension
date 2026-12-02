@@ -470,16 +470,17 @@ export function detectTechnologies() {
 // ---------------------------------------------------------------------------
 // RENDERIZAÇÃO VISUAL PARA A ABA DO MODAL
 // ---------------------------------------------------------------------------
-export function renderTechHtml(analysis) {
+export function renderTechHtml(analysis, lang = 'pt-BR') {
+  const isEn = lang === 'en';
   if (!analysis || !analysis.items || analysis.items.length === 0) {
     return `
       <div class="audit-card">
         <div class="audit-card-title">
-          <span>Tecnologias Embarcadas (Stack Detector)</span>
-          <span class="audit-counter counter-neutral">0 Detectadas</span>
+          <span>${isEn ? 'Embedded Technologies (Stack Detector)' : 'Tecnologias Embarcadas (Stack Detector)'}</span>
+          <span class="audit-counter counter-neutral">${isEn ? '0 Detected' : '0 Detectadas'}</span>
         </div>
         <div class="audit-card-value" style="padding:16px; text-align:center; color:var(--text-muted); font-size:14px;">
-          Nenhuma tecnologia padrão (CMS, Framework, Pixel ou CDN) identificada nesta página.
+          ${isEn ? 'No standard technology (CMS, Framework, Pixel, or CDN) detected on this page.' : 'Nenhuma tecnologia padrão (CMS, Framework, Pixel ou CDN) identificada nesta página.'}
         </div>
       </div>
     `;
@@ -492,12 +493,14 @@ export function renderTechHtml(analysis) {
     <div class="audit-grid" style="margin-bottom:16px;">
       <div class="audit-card" style="grid-column: 1 / -1;">
         <div class="audit-card-title">
-          <span>Stack Tecnológica & Inteligência de Plataforma</span>
-          <span class="audit-counter counter-good">${summary.totalCount} Tecnologias Detectadas</span>
+          <span>${isEn ? 'Technology Stack &amp; Platform Intelligence' : 'Stack Tecnológica &amp; Inteligência de Plataforma'}</span>
+          <span class="audit-counter counter-good">${summary.totalCount} ${isEn ? 'Technologies Detected' : 'Tecnologias Detectadas'}</span>
         </div>
         <div class="audit-card-value">
           <div style="font-size:14px; line-height:1.5; color:var(--text-main); margin-bottom:8px;">
-            Auditoria automatizada inspirada no Wappalyzer executada em <strong>todas as páginas visitadas</strong> (Home, Artigos, Produtos, Categorias e Landing Pages), permitindo cruzar os erros encontrados com o ecossistema tecnológico.
+            ${isEn
+              ? 'Automated Wappalyzer-style audit executed across <strong>every visited page</strong> (Home, Articles, Products, Categories, and Landing Pages), helping correlate findings with the underlying tech stack.'
+              : 'Auditoria automatizada inspirada no Wappalyzer executada em <strong>todas as páginas visitadas</strong> (Home, Artigos, Produtos, Categorias e Landing Pages), permitindo cruzar os erros encontrados com o ecossistema tecnológico.'}
           </div>
           <div style="display:flex; flex-wrap:wrap; gap:8px; font-size:14px;">
             <div style="padding:4px 8px; background:rgba(255,255,255,0.06); border-radius:4px; border:1px solid rgba(255,255,255,0.1);">

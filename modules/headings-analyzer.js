@@ -31,7 +31,8 @@ export function deepQuerySelectorAll(selector, root = document) {
   return results;
 }
 
-export function analyzeHeadings() {
+export function analyzeHeadings(lang = 'pt-BR') {
+  const isEn = lang === 'en';
   const elements = deepQuerySelectorAll('h1, h2, h3, h4, h5, h6');
   const counts = { h1: 0, h2: 0, h3: 0, h4: 0, h5: 0, h6: 0 };
   const items = [];
@@ -53,8 +54,8 @@ export function analyzeHeadings() {
 
     // 1. Checa se o primeiro heading da página é H1
     if (index === 0 && level !== 1) {
-      itemIssues.push('Página não inicia com H1 (inicia com ' + tagName + ')');
-      issues.push('Primeiro heading é ' + tagName + ' em vez de H1');
+      itemIssues.push(isEn ? `Page does not start with H1 (starts with ${tagName})` : `Página não inicia com H1 (inicia com ${tagName})`);
+      issues.push(isEn ? `First heading is ${tagName} instead of H1` : `Primeiro heading é ${tagName} em vez de H1`);
     }
 
     // 2. Checa salto de hierarquia (ex: H1 -> H3 sem H2)
@@ -63,20 +64,22 @@ export function analyzeHeadings() {
       for (let s = previousLevel + 1; s < level; s++) {
         skipped.push('H' + s);
       }
-      const issueStr = `Salto hierárquico: pulou ${skipped.join(', ')} (foi de H${previousLevel} para H${level})`;
+      const issueStr = isEn
+        ? `Hierarchy skip: skipped ${skipped.join(', ')} (jumped from H${previousLevel} to H${level})`
+        : `Salto hierárquico: pulou ${skipped.join(', ')} (foi de H${previousLevel} para H${level})`;
       itemIssues.push(issueStr);
       issues.push(issueStr);
     }
 
     // 3. Checa heading vazio
     if (isEmpty) {
-      itemIssues.push('Heading vazio (sem conteúdo textual)');
-      issues.push(`Tag <${tagName}> vazia encontrada`);
+      itemIssues.push(isEn ? 'Empty heading (no text content)' : 'Heading vazio (sem conteúdo textual)');
+      issues.push(isEn ? `Empty <${tagName}> tag found` : `Tag <${tagName}> vazia encontrada`);
     }
 
     // 4. Checa heading muito longo
     if (isTooLong) {
-      itemIssues.push(`Texto muito longo (${rawText.length} caracteres)`);
+      itemIssues.push(isEn ? `Text too long (${rawText.length} characters)` : `Texto muito longo (${rawText.length} caracteres)`);
     }
 
     items.push({
@@ -84,7 +87,7 @@ export function analyzeHeadings() {
       tag: tagName,
       tagName,
       level,
-      text: isEmpty ? '(Vazio)' : rawText,
+      text: isEmpty ? (isEn ? '(Empty)' : '(Vazio)') : rawText,
       length: rawText.length,
       isShadowDom,
       issues: itemIssues,
@@ -96,9 +99,9 @@ export function analyzeHeadings() {
 
   // Alertas globais de H1
   if (counts.h1 === 0) {
-    issues.unshift('CRÍTICO: Nenhum <h1> encontrado na página');
+    issues.unshift(isEn ? 'CRITICAL: No <h1> found on this page' : 'CRÍTICO: Nenhum <h1> encontrado na página');
   } else if (counts.h1 > 1) {
-    issues.push(`ALERTA: Múltiplos <h1> encontrados (${counts.h1} tags)`);
+    issues.push(isEn ? `WARNING: Multiple <h1> tags found (${counts.h1} tags)` : `ALERTA: Múltiplos <h1> encontrados (${counts.h1} tags)`);
   }
 
   // Status resumido para chip
@@ -112,7 +115,7 @@ export function analyzeHeadings() {
     chipText = `${counts.h1}x H1`;
   } else if (issues.length > 0) {
     chipStatus = 'warn';
-    chipText = '⚠️ Salto';
+    chipText = isEn ? '⚠️ Skip' : '⚠️ Salto';
   }
 
   return {
@@ -126,7 +129,8 @@ export function analyzeHeadings() {
   };
 }
 
-export function renderHeadingsHtml(analysis) {
+export function renderHeadingsHtml(analysis, lang = 'pt-BR') {
+  const isEn = lang === 'en';
   const { counts, items, issues } = analysis;
 
   const shadowCount = items.filter(i => i.isShadowDom).length;
@@ -140,17 +144,17 @@ export function renderHeadingsHtml(analysis) {
         <span class="audit-counter" style="background:rgba(255,255,255,0.08);">H4: ${counts.h4}</span>
         <span class="audit-counter" style="background:rgba(255,255,255,0.08);">H5: ${counts.h5}</span>
         <span class="audit-counter" style="background:rgba(255,255,255,0.08);">H6: ${counts.h6}</span>
-        ${shadowCount > 0 ? `<span class="audit-counter" style="background:var(--chip); color:var(--accent); border:1px solid var(--border);" title="Encapsulados em Web Components / Shadow DOM">🔮 ${shadowCount} Shadow DOM</span>` : ''}
+        ${shadowCount > 0 ? `<span class="audit-counter" style="background:var(--chip); color:var(--accent); border:1px solid var(--border);" title="${isEn ? 'Encapsulated in Web Components / Shadow DOM' : 'Encapsulados em Web Components / Shadow DOM'}">🔮 ${shadowCount} Shadow DOM</span>` : ''}
       </div>
       <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
-        <button type="button" class="action-btn action-btn-secondary" id="btn-toggle-headings-hl" style="font-size:14px; padding:4px 10px; cursor:pointer;" title="Destacar tags H1-H6 com contornos e badges coloridos diretamente na página">
-          🎨 Destacar Headings na Página
+        <button type="button" class="action-btn action-btn-secondary" id="btn-toggle-headings-hl" style="font-size:14px; padding:4px 10px; cursor:pointer;" title="${isEn ? 'Highlight H1-H6 tags with colored outlines and badges directly on the page' : 'Destacar tags H1-H6 com contornos e badges coloridos diretamente na página'}">
+          ${isEn ? '🎨 Highlight Headings on Page' : '🎨 Destacar Headings na Página'}
         </button>
         <div style="font-size:14px; font-weight:700;">
           Total: ${items.length} Headings | 
           ${issues.length === 0 
-            ? '<span style="color:var(--good)">✓ Hierarquia Perfeita</span>' 
-            : `<span style="color:var(--warn)">⚠️ ${issues.length} Problema(s) Detectado(s)</span>`}
+            ? `<span style="color:var(--good)">${isEn ? '✓ Perfect Hierarchy' : '✓ Hierarquia Perfeita'}</span>` 
+            : `<span style="color:var(--warn)">⚠️ ${issues.length} ${isEn ? 'Issue(s) Detected' : 'Problema(s) Detectado(s)'}</span>`}
         </div>
       </div>
     </div>
@@ -159,7 +163,7 @@ export function renderHeadingsHtml(analysis) {
   if (issues.length > 0) {
     html += `
       <div style="background:rgba(239,68,68,0.1); border:1px solid var(--danger); border-radius:8px; padding:10px 14px; margin-bottom:14px; font-size:14px; color:var(--danger);">
-        <strong>Problemas Encontrados na Hierarquia:</strong>
+        <strong>${isEn ? 'Hierarchy Issues Found:' : 'Problemas Encontrados na Hierarquia:'}</strong>
         <ul style="margin:4px 0 0 16px; line-height:1.4;">
           ${issues.map(iss => `<li>${escapeHtml(iss)}</li>`).join('')}
         </ul>
@@ -168,7 +172,7 @@ export function renderHeadingsHtml(analysis) {
   }
 
   if (items.length === 0) {
-    return html + '<div style="color:var(--danger); font-size:14px;">Nenhuma tag de cabeçalho (H1 a H6) foi encontrada no DOM desta página.</div>';
+    return html + `<div style="color:var(--danger); font-size:14px;">${isEn ? 'No heading tags (H1 through H6) were found in the DOM of this page.' : 'Nenhuma tag de cabeçalho (H1 a H6) foi encontrada no DOM desta página.'}</div>`;
   }
 
   html += '<div class="headings-tree-list">';
@@ -179,8 +183,8 @@ export function renderHeadingsHtml(analysis) {
     html += `
       <div class="heading-tree-item ${item.hasIssue ? 'heading-has-issue' : ''}" style="margin-left:${indentPx}px;">
         <span class="heading-tag-pill" style="border-color:${badgeColor}; color:${badgeColor};">[${item.tag}]</span>
-        <span class="heading-text-content ${item.text === '(Vazio)' ? 'heading-empty' : ''}">${escapeHtml(item.text)}</span>
-        ${item.isShadowDom ? '<span style="font-size:14px; background:var(--chip); color:var(--accent); border:1px solid var(--border); padding:1px 4px; border-radius:3px; margin-right:4px;" title="Heading encapsulado em Web Component / Shadow DOM">Shadow DOM</span>' : ''}
+        <span class="heading-text-content ${item.text === '(Vazio)' || item.text === '(Empty)' ? 'heading-empty' : ''}">${escapeHtml(item.text)}</span>
+        ${item.isShadowDom ? `<span style="font-size:14px; background:var(--chip); color:var(--accent); border:1px solid var(--border); padding:1px 4px; border-radius:3px; margin-right:4px;" title="${isEn ? 'Heading encapsulated in Web Component / Shadow DOM' : 'Heading encapsulado em Web Component / Shadow DOM'}">Shadow DOM</span>` : ''}
         <span class="heading-char-count">${item.length}ch</span>
         ${item.hasIssue ? `<span class="heading-issue-badge" title="${escapeHtml(item.issues.join(' | '))}">⚠️ ${escapeHtml(item.issues[0])}</span>` : ''}
       </div>

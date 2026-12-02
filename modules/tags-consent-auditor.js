@@ -1143,7 +1143,8 @@ export function analyzeTagsAndConsent() {
 }
 
 // Render HTML view inside the tab pane
-export function renderTagsHtml(analysis) {
+export function renderTagsHtml(analysis, lang = 'pt-BR') {
+  const isEn = lang === 'en';
   const { summary, tagsList, events, cookies, issues, warnings } = analysis;
 
   const statusBg = summary.lgpdStatus === 'danger'
@@ -1162,65 +1163,67 @@ export function renderTagsHtml(analysis) {
       
       <!-- Card 1: Status LGPD -->
       <div style="background:${statusBg}; border:1px solid ${statusBorder}; border-radius:8px; padding:12px;">
-        <div style="font-size:14px; text-transform:uppercase; letter-spacing:0.5px; color:${statusColor}; font-weight:700; margin-bottom:4px;">
-          Auditoria LGPD / Consentimento
+        <div style="font-size:14px; letter-spacing:0.2px; color:${statusColor}; font-weight:700; margin-bottom:4px;">
+          ${isEn ? 'Privacy / Consent Audit' : 'Auditoria LGPD / Consentimento'}
         </div>
         <div style="font-size:16px; font-weight:800; color:var(--text-main);">
           ${summary.lgpdBadgeText}
         </div>
         <div style="font-size:14px; color:var(--text-muted); margin-top:4px;">
-          ${issues.length === 0 ? (summary.isCmpVisible ? '✓ Bloqueio prévio estrito ativo (Conforme LGPD)' : 'Nenhum disparo ilícito prévio detectado') : `${issues.length} não-conformidade(s) registrada(s)`}
+          ${issues.length === 0
+            ? (summary.isCmpVisible ? (isEn ? '✓ Strict pre-consent blocking active' : '✓ Bloqueio prévio estrito ativo (Conforme LGPD)') : (isEn ? 'No unauthorized pre-consent firing detected' : 'Nenhum disparo ilícito prévio detectado'))
+            : `${issues.length} ${isEn ? 'non-compliance issue(s) recorded' : 'não-conformidade(s) registrada(s)'}`}
         </div>
       </div>
 
       <!-- Card 2: Google Consent Mode v2 -->
       <div style="background:var(--modal-card); border:1px solid var(--modal-border); border-radius:8px; padding:12px;">
-        <div style="font-size:14px; text-transform:uppercase; letter-spacing:0.5px; color:var(--accent); font-weight:700; margin-bottom:4px;">
+        <div style="font-size:14px; letter-spacing:0.2px; color:var(--accent); font-weight:700; margin-bottom:4px;">
           Google Consent Mode v2
         </div>
         <div style="font-size:15px; font-weight:800; color:var(--text-main);">
           ${summary.gaConsentModeStatus === 'active_denied'
-            ? '🟢 Ativo (G100 Cookieless)'
+            ? (isEn ? '🟢 Active (G100 Cookieless)' : '🟢 Ativo (G100 Cookieless)')
             : (summary.gaConsentModeStatus === 'active_granted'
-              ? (summary.gaHasFalseConsent ? '🔴 Falso Consentimento' : '🟢 Ativo (G111 Granted)')
-              : (summary.hasGa4 ? '🔴 Não Implementado' : '⚪ N/A (Bloqueado/Pendente)'))}
+              ? (summary.gaHasFalseConsent ? (isEn ? '🔴 False Consent' : '🔴 Falso Consentimento') : (isEn ? '🟢 Active (G111 Granted)' : '🟢 Ativo (G111 Granted)'))
+              : (summary.hasGa4 ? (isEn ? '🔴 Not Implemented' : '🔴 Não Implementado') : (isEn ? '⚪ N/A (Blocked/Pending)' : '⚪ N/A (Bloqueado/Pendente)')))}
         </div>
         <div style="font-size:14px; color:var(--text-muted); margin-top:4px;">
           ${summary.gaConsentModeStatus === 'active_denied'
-            ? 'Respeita modo seguro por padrão'
+            ? (isEn ? 'Respects safe default denied state' : 'Respeita modo seguro por padrão')
             : (summary.gaConsentModeStatus === 'active_granted'
-              ? (summary.gaHasFalseConsent ? 'G111 forçado antes de autorização real' : 'Consentimento legítimo confirmado')
-              : (summary.hasGa4 ? 'Hits sem protocolo de consentimento' : 'Aguardando ação no banner / Sem tags GA4 prévias'))}
+              ? (summary.gaHasFalseConsent ? (isEn ? 'G111 forced before real user opt-in' : 'G111 forçado antes de autorização real') : (isEn ? 'Legitimate consent confirmed' : 'Consentimento legítimo confirmado'))
+              : (summary.hasGa4 ? (isEn ? 'Hits missing consent protocol' : 'Hits sem protocolo de consentimento') : (isEn ? 'Awaiting banner action / No prior GA4 tags' : 'Aguardando ação no banner / Sem tags GA4 prévias')))}
         </div>
       </div>
 
       <!-- Card 3: Plataforma de Consentimento (CMP) -->
       <div style="background:var(--modal-card); border:1px solid var(--modal-border); border-radius:8px; padding:12px;">
-        <div style="font-size:14px; text-transform:uppercase; letter-spacing:0.5px; color:var(--accent); font-weight:700; margin-bottom:4px;">
-          Banner de Cookies (CMP)
+        <div style="font-size:14px; letter-spacing:0.2px; color:var(--accent); font-weight:700; margin-bottom:4px;">
+          ${isEn ? 'Cookie Banner (CMP)' : 'Banner de Cookies (CMP)'}
         </div>
         <div style="font-size:15px; font-weight:800; color:var(--text-main);">
-          ${summary.cmpDetected !== 'Nenhuma CMP detectada no DOM' ? `🛡️ ${summary.cmpDetected}` : '✕ Não Detectado'}
+          ${summary.cmpDetected !== 'Nenhuma CMP detectada no DOM' ? `🛡️ ${summary.cmpDetected}` : (isEn ? '✕ Not Detected' : '✕ Não Detectado')}
         </div>
         <div style="font-size:14px; color:var(--text-muted); margin-top:4px;">
           ${summary.isCmpVisible
-            ? '⚠️ Banner aberto/visível na tela (Aguardando clique)'
+            ? (isEn ? '⚠️ Banner open/visible on screen (Awaiting click)' : '⚠️ Banner aberto/visível na tela (Aguardando clique)')
             : (summary.hasStoredConsent
-              ? '✓ Consentimento prévio armazenado'
-              : (summary.cmpDetected !== 'Nenhuma CMP detectada no DOM' ? 'Banner fechado / pendente' : 'Ausência de CMP reconhecida'))}
+              ? (isEn ? '✓ Prior consent stored' : '✓ Consentimento prévio armazenado')
+              : (summary.cmpDetected !== 'Nenhuma CMP detectada no DOM' ? (isEn ? 'Banner closed / pending' : 'Banner fechado / pendente') : (isEn ? 'No known CMP detected' : 'Ausência de CMP reconhecida')))}
         </div>
       </div>
 
       <!-- Card 4: Tags e Eventos -->
       <div style="background:var(--modal-card); border:1px solid var(--modal-border); border-radius:8px; padding:12px;">
-        <div style="font-size:14px; text-transform:none; letter-spacing:0.2px; color:var(--accent); font-weight:700; margin-bottom:4px;">
-          Inventário de Rastreamento
+        <div style="font-size:14px; letter-spacing:0.2px; color:var(--accent); font-weight:700; margin-bottom:4px;">
+          ${isEn ? 'Tracking Inventory' : 'Inventário de Rastreamento'}
         </div>
         <div style="font-size:15px; font-weight:800; color:var(--text-main);">
-          ${summary.totalTags} Tag(s) | ${summary.totalEvents} Evento(s)
+          ${summary.totalTags} Tag(s) | ${summary.totalEvents} ${isEn ? 'Event(s)' : 'Evento(s)'}
         </div>
         <div style="font-size:14px; color:var(--text-muted); margin-top:4px;">
-          ${summary.totalCookies} cookie(s) de rastreamento no browser
+          ${summary.totalCookies} ${isEn ? 'tracking cookie(s) in browser' : 'cookie(s) de rastreamento no browser'}
         </div>
       </div>
 
@@ -1231,7 +1234,7 @@ export function renderTagsHtml(analysis) {
   if (issues.length > 0) {
     html += `
       <div style="background:var(--rx-red-3); border:1px solid var(--danger); border-radius:8px; padding:12px 16px; margin-bottom:14px; font-size:14px; color:var(--danger);">
-        <strong style="font-size:14px; display:block; margin-bottom:6px;">⚠️ Não Conformidades LGPD / Consentimento Detectadas:</strong>
+        <strong style="font-size:14px; display:block; margin-bottom:6px;">⚠️ ${isEn ? 'Privacy / Consent Non-Compliances Detected:' : 'Não Conformidades LGPD / Consentimento Detectadas:'}</strong>
         <ul style="margin:0 0 0 16px; line-height:1.5;">
           ${issues.map(iss => `<li>${escapeHtml(iss)}</li>`).join('')}
         </ul>
@@ -1243,7 +1246,7 @@ export function renderTagsHtml(analysis) {
   if (warnings.length > 0) {
     html += `
       <div style="background:var(--rx-amber-3); border:1px solid var(--warn); border-radius:8px; padding:10px 14px; margin-bottom:14px; font-size:14px; color:var(--warn);">
-        <strong>Diagnóstico Técnico:</strong>
+        <strong>${isEn ? 'Technical Diagnosis:' : 'Diagnóstico Técnico:'}</strong>
         <ul style="margin:4px 0 0 16px; line-height:1.4;">
           ${warnings.map(w => `<li>${escapeHtml(w)}</li>`).join('')}
         </ul>
@@ -1254,12 +1257,12 @@ export function renderTagsHtml(analysis) {
   // SEÇÃO 1: TABELA DE EVENTOS DISPARADOS
   html += `
     <div style="display:flex; justify-content:space-between; align-items:center; margin:16px 0 8px 0; flex-wrap:wrap; gap:8px;">
-      <h3 style="margin:0; font-size:14px; text-transform:uppercase; letter-spacing:0.5px; color:var(--text-muted);">
-        📡 Eventos de Rede Disparados (${events.length})
+      <h3 style="margin:0; font-size:14px; letter-spacing:0.2px; color:var(--text-muted);">
+        📡 ${isEn ? 'Fired Network Events' : 'Eventos de Rede Disparados'} (${events.length})
       </h3>
       <div style="display:flex; align-items:center; gap:8px;">
-        <button id="btn-refresh-tags" class="action-btn" style="font-size:14px; padding:3px 8px; cursor:pointer;" title="Reanalisar eventos de rede e cookies no estado atual da página">
-          🔄 Reanalisar Tags
+        <button id="btn-refresh-tags" class="action-btn" style="font-size:14px; padding:3px 8px; cursor:pointer;" title="${isEn ? 'Re-analyze network events and cookies in the current page state' : 'Reanalisar eventos de rede e cookies no estado atual da página'}">
+          ${isEn ? '🔄 Re-analyze Tags' : '🔄 Reanalisar Tags'}
         </button>
         <span style="font-size:14px; color:var(--text-muted);">Performance Resource Timing</span>
       </div>
@@ -1269,7 +1272,7 @@ export function renderTagsHtml(analysis) {
   if (events.length === 0) {
     html += `
       <div style="background:var(--modal-card); border:1px solid var(--modal-border); border-radius:8px; padding:16px; text-align:center; color:var(--text-muted); font-size:14px; margin-bottom:16px;">
-        Nenhum disparo de rede de tags conhecidas (GA4, GTM, Meta, TikTok, Ads) foi capturado nesta página.
+        ${isEn ? 'No network hits from known tags (GA4, GTM, Meta, TikTok, Ads) were captured on this page.' : 'Nenhum disparo de rede de tags conhecidas (GA4, GTM, Meta, TikTok, Ads) foi capturado nesta página.'}
       </div>
     `;
   } else {
@@ -1278,12 +1281,12 @@ export function renderTagsHtml(analysis) {
         <table class="audit-table" style="width:100%; border-collapse:collapse; font-size:14px;">
           <thead>
             <tr style="border-bottom:1px solid var(--modal-border); text-align:left; color:var(--text-muted);">
-              <th style="padding:8px 10px;">Ferramenta</th>
-              <th style="padding:8px 10px;">ID / Contêiner</th>
-              <th style="padding:8px 10px;">Evento Disparado</th>
-              <th style="padding:8px 10px;">Momento</th>
+              <th style="padding:8px 10px;">${isEn ? 'Tool' : 'Ferramenta'}</th>
+              <th style="padding:8px 10px;">${isEn ? 'ID / Container' : 'ID / Contêiner'}</th>
+              <th style="padding:8px 10px;">${isEn ? 'Fired Event' : 'Evento Disparado'}</th>
+              <th style="padding:8px 10px;">${isEn ? 'Timing' : 'Momento'}</th>
               <th style="padding:8px 10px;">Consent Mode v2</th>
-              <th style="padding:8px 10px;">Diagnóstico LGPD</th>
+              <th style="padding:8px 10px;">${isEn ? 'Privacy Diagnosis' : 'Diagnóstico LGPD'}</th>
             </tr>
           </thead>
           <tbody>
@@ -1325,17 +1328,17 @@ export function renderTagsHtml(analysis) {
   // SEÇÃO 2: AUDITORIA DE COOKIES NO NAVEGADOR
   html += `
     <div style="display:flex; justify-content:space-between; align-items:center; margin:16px 0 8px 0;">
-      <h3 style="margin:0; font-size:14px; text-transform:uppercase; letter-spacing:0.5px; color:var(--text-muted);">
-        🍪 Cookies de Rastreamento no Domínio (${cookies.length})
+      <h3 style="margin:0; font-size:14px; letter-spacing:0.2px; color:var(--text-muted);">
+        🍪 ${isEn ? 'Domain Tracking Cookies' : 'Cookies de Rastreamento no Domínio'} (${cookies.length})
       </h3>
-      <span style="font-size:14px; color:var(--text-muted);">Inspecionado via document.cookie</span>
+      <span style="font-size:14px; color:var(--text-muted);">${isEn ? 'Inspected via document.cookie' : 'Inspecionado via document.cookie'}</span>
     </div>
   `;
 
   if (cookies.length === 0) {
     html += `
       <div style="background:var(--modal-card); border:1px solid var(--modal-border); border-radius:8px; padding:14px; text-align:center; color:var(--good); font-size:14px;">
-        ✓ Nenhum cookie de terceiros de marketing ou analytics invasivo gravado no navegador.
+        ✓ ${isEn ? 'No invasive third-party marketing or analytics cookies stored in browser.' : 'Nenhum cookie de terceiros de marketing ou analytics invasivo gravado no navegador.'}
       </div>
     `;
   } else {
@@ -1344,11 +1347,11 @@ export function renderTagsHtml(analysis) {
         <table class="audit-table" style="width:100%; border-collapse:collapse; font-size:14px;">
           <thead>
             <tr style="border-bottom:1px solid var(--modal-border); text-align:left; color:var(--text-muted);">
-              <th style="padding:8px 10px;">Nome do Cookie</th>
-              <th style="padding:8px 10px;">Fornecedor</th>
-              <th style="padding:8px 10px;">Categoria</th>
-              <th style="padding:8px 10px;">Finalidade</th>
-              <th style="padding:8px 10px;">Conformidade</th>
+              <th style="padding:8px 10px;">${isEn ? 'Cookie Name' : 'Nome do Cookie'}</th>
+              <th style="padding:8px 10px;">${isEn ? 'Vendor' : 'Fornecedor'}</th>
+              <th style="padding:8px 10px;">${isEn ? 'Category' : 'Categoria'}</th>
+              <th style="padding:8px 10px;">${isEn ? 'Purpose' : 'Finalidade'}</th>
+              <th style="padding:8px 10px;">${isEn ? 'Compliance' : 'Conformidade'}</th>
             </tr>
           </thead>
           <tbody>
