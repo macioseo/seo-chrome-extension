@@ -5742,11 +5742,15 @@ const state = {
       list.push({
         id: 'card-tags',
         tabId: 'tab-tags',
-        name: 'Tags & LGPD',
+        name: isEn ? 'Tags & Privacy' : 'Tags & LGPD',
         category: 'Privacidade',
         severity: 'err',
-        value: `${state.tagsQuick?.count || 1} tag(s) não autorizada(s)`,
-        verdictText: 'Disparo de tags de rastreamento antes do consentimento do usuário (LGPD).'
+        value: isEn
+          ? `${state.tagsQuick?.count || 1} unauthorized tag(s)`
+          : `${state.tagsQuick?.count || 1} tag(s) não autorizada(s)`,
+        verdictText: isEn
+          ? 'Tracking tags firing before user consent.'
+          : 'Disparo de tags de rastreamento antes do consentimento do usuário (LGPD).'
       });
     }
 
@@ -5754,17 +5758,19 @@ const state = {
       list.push({
         id: 'card-assets-html',
         tabId: 'tab-assets',
-        name: 'Tamanho do HTML',
+        name: isEn ? 'HTML Size' : 'Tamanho do HTML',
         category: 'Assets & Mídia',
         severity: 'err',
         value: `${(state.htmlBytes / 1024).toFixed(1)} KB`,
-        verdictText: 'Documento HTML excessivamente pesado (acima de 250 KB).'
+        verdictText: isEn
+          ? 'Excessively heavy HTML document (over 250 KB).'
+          : 'Documento HTML excessivamente pesado (acima de 250 KB).'
       });
     } else if (state.htmlBytes >= 100 * 1024) {
       list.push({
         id: 'card-assets-html',
         tabId: 'tab-assets',
-        name: 'Tamanho do HTML',
+        name: isEn ? 'HTML Size' : 'Tamanho do HTML',
         category: 'Assets & Mídia',
         severity: 'warn',
         value: `${(state.htmlBytes / 1024).toFixed(1)} KB`,
