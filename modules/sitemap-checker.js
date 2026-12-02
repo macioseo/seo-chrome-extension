@@ -65,8 +65,8 @@ export function renderSitemapHtml(result, llmsResult, lang = 'pt-BR') {
             <div style="color:var(--good); font-weight:700;">
               ✓ ${isEn ? 'This domain has an active <code>/llms.txt</code> file for autonomous agents and generative search!' : 'O domínio possui arquivo <code>/llms.txt</code> ativo para agentes autônomos e busca generativa!'}
             </div>
-            <div><strong>${isEn ? 'Declared Title:' : 'Título Declarado:'}</strong> ${escapeHtml(llmsResult.title)}</div>
-            ${llmsResult.summary ? `<div><strong>${isEn ? 'Summary:' : 'Sumário:'}</strong> <em>"${escapeHtml(llmsResult.summary)}"</em></div>` : ''}
+            <div><strong>${isEn ? 'Declared Title:' : 'Título Declarado:'}</strong> ${escapeHtml(isEn && llmsResult.title === 'Título não especificado (# )' ? 'Title not specified (# )' : llmsResult.title)}</div>
+            ${llmsResult.summary ? `<div><strong>${isEn ? 'Summary:' : 'Sumário:'}</strong> <em>"${escapeHtml(isEn && llmsResult.summary === 'Sumário de contexto não especificado (> )' ? 'Context summary not specified (> )' : llmsResult.summary)}"</em></div>` : ''}
             <div style="display:flex; gap:10px; margin-top:6px; flex-wrap:wrap; align-items:center;">
               <a href="${escapeHtml(llmsResult.url)}" target="_blank" rel="noopener" class="action-btn action-btn-secondary" style="font-size:var(--fs-small); padding:4px 10px; min-height:var(--target-secondary); text-decoration:none; display:inline-flex; align-items:center; gap:6px;">
                 📄 ${isEn ? 'Open' : 'Abrir'} /llms.txt (${(llmsResult.charCount || 0).toLocaleString()} chars) ↗
