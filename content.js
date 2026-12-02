@@ -321,6 +321,14 @@
     if (s.startsWith('Cache Temporário (')) {
       return s.replace('Cache Temporário (', 'Temporary Cache (');
     }
+    if (s.startsWith('LIBERADA: A URL foi permitida pela regra ')) {
+      return s.replace('LIBERADA: A URL foi permitida pela regra ', 'ALLOWED: URL permitted by rule ');
+    }
+    if (s.startsWith('BLOQUEADA: A URL corresponde à regra ')) {
+      return s
+        .replace('BLOQUEADA: A URL corresponde à regra ', 'BLOCKED: URL matched rule ')
+        .replace(' no robots.txt.', ' in robots.txt.');
+    }
     if (s.includes('Cache-Control')) {
       return s.replace('Cache-Control configurado', 'Cache-Control configured');
     }
