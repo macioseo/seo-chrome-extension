@@ -255,6 +255,58 @@
     return (dict && dict[key]) || fallback || key;
   }
 
+  function trDynamic(text) {
+    if (!text || getActiveLanguage() !== 'en') return text;
+    const s = String(text);
+    const exactMap = {
+      'SSL Válido': 'Valid SSL',
+      'SSL válido': 'Valid SSL',
+      'Ausente': 'Missing',
+      'Não detectado': 'Not detected',
+      'Não detectada': 'Not detected',
+      'Não configurado': 'Not set',
+      'Não informado pelo servidor': 'Not provided by server',
+      'Auto-referencial (OK)': 'Self-referencing (OK)',
+      'Diverge da URL atual': 'Differs from current URL',
+      'Página institucional / Não editorial': 'Institutional / Non-editorial page',
+      'Página Editorial': 'Editorial Page',
+      'Página Geral': 'General Page',
+      'Não declarado no Schema': 'Not declared in Schema',
+      'Não avaliado': 'Not evaluated',
+      'Ausente (Frontend e Schema)': 'Missing (Frontend & Schema)',
+      'Nenhum autor identificado nem no frontend visual nem nos dados estruturados Schema.org.': 'No author identified in the visual frontend or in Schema.org structured data.',
+      'Nenhuma regra Disallow correspondente. Rastreamento liberado.': 'No matching Disallow rule. Crawling allowed.',
+      'Tipografia web moderna utilizando WOFF2 comprimido.': 'Modern web typography using compressed WOFF2.',
+      'Nenhum recurso bloqueante detectado no carregamento inicial.': 'No blocking resources detected during initial load.',
+      'no-store (Cache desativado)': 'no-store (Caching disabled)',
+      'Navegadores e CDNs estão proibidos de armazenar em cache. Adequado para dados autenticados/sensíveis.': 'Browsers and CDNs are forbidden from caching. Suitable for authenticated/sensitive data.',
+      'Conexão HTTPS criptografada com algoritmos modernos compatíveis com os navegadores atuais.': 'Encrypted HTTPS connection using modern algorithms compatible with current browsers.',
+      'Padrão ouro de segurança (RFC 8446). Handshake acelerado de 1-RTT, criptografia moderna por curva elíptica e remoção completa de cifras fracas legadas. Excelente para SEO e Core Web Vitals.': 'Security gold standard (RFC 8446). Fast 1-RTT handshake, modern elliptic-curve cryptography, and legacy weak ciphers removed. Great for SEO and Core Web Vitals.',
+      'Dica de LCP: Se a imagem principal do topo for o elemento LCP, configure fetchpriority="high" ou declare <link rel="preload" as="image"> no <head>.': 'LCP Tip: If the main hero image is the LCP element, set fetchpriority="high" or declare <link rel="preload" as="image"> in <head>.',
+      'Scripts síncronos no <head> paralisam a montagem do DOM e atrasam FCP e LCP. Adicione os atributos `defer` ou `async` nesses scripts.': 'Synchronous scripts in <head> block DOM construction and delay FCP and LCP. Add `defer` or `async` to these scripts.',
+      'Árvore DOM enxuta e bem estruturada.': 'Lean and well-structured DOM tree.',
+      'Uso saudável de regras CSS.': 'Healthy CSS rule count.',
+      'Todas as imagens possuem atributos width/height.': 'All images have width/height attributes.'
+    };
+    if (exactMap[s]) return exactMap[s];
+    if (s.startsWith('Dado estruturado BreadcrumbList presente no Schema.org com ')) {
+      return s
+        .replace('Dado estruturado BreadcrumbList presente no Schema.org com ', 'BreadcrumbList structured data present in Schema.org with ')
+        .replace(' níveis. Também visível no frontend.', ' levels. Also visible on the frontend.')
+        .replace(' nível. Também visível no frontend.', ' level. Also visible on the frontend.');
+    }
+    if (s.startsWith('CSS declarado após script síncrono: ')) {
+      return s.replace('CSS declarado após script síncrono: ', 'CSS declared after synchronous script: ');
+    }
+    if (s.includes('Ausente (Frontend')) {
+      return s.replace('Ausente (Frontend', 'Missing (Frontend');
+    }
+    if (s.includes('Cache-Control')) {
+      return s.replace('Cache-Control configurado', 'Cache-Control configured');
+    }
+    return s;
+  }
+
   function saveMaciotaTheme(newTheme) {
     activeThemeSetting = newTheme;
     currentSettings.theme = newTheme;
@@ -7103,7 +7155,7 @@ function getModalSkeletonHtml() {
           </div>
           <div class="audit-card-value">
             <div style="font-size:14px; line-height:1.5; color:var(--text-main);">
-              ${escapeHtml(bc.summary || (isEn ? 'Breadcrumb trail analysis completed.' : 'Análise de migalhas de pão realizada.'))}
+              ${escapeHtml(trDynamic(bc.summary) || (isEn ? 'Breadcrumb trail analysis completed.' : 'Análise de migalhas de pão realizada.'))}
             </div>
             <div style="font-size:14px; color:var(--text-muted); margin-top:6px; line-height:1.4;">
               ${isEn
@@ -7168,7 +7220,7 @@ function getModalSkeletonHtml() {
     const ed = state.editorial || {};
     const isContent = Boolean(ed.isContentPage);
     const badgeClass = ed.status === 'good' ? 'counter-good' : (ed.status === 'warn' ? 'counter-warn' : (ed.status === 'danger' ? 'counter-danger' : 'counter-neutral'));
-    const badgeText = ed.label || (isContent ? (isEn ? 'Editorial Page' : 'Página Editorial') : (isEn ? 'General Page' : 'Página Geral'));
+    const badgeText = trDynamic(ed.label) || (isContent ? (isEn ? 'Editorial Page' : 'Página Editorial') : (isEn ? 'General Page' : 'Página Geral'));
 
     const comp = ed.authorComparison || { match: 'none', label: isEn ? 'Not evaluated' : 'Não avaliado', details: '' };
     const compBadgeClass = comp.status === 'good' ? 'counter-good' : (comp.status === 'danger' ? 'counter-danger' : (comp.status === 'warn' ? 'counter-warn' : 'counter-neutral'));
@@ -7204,7 +7256,7 @@ function getModalSkeletonHtml() {
           </div>
           <div class="audit-card-value">
             <div style="font-size:14px; font-weight:700; color:var(--text-main); margin-bottom:4px;">
-              ${escapeHtml(ed.authorName || t('not_detected'))}
+              ${escapeHtml(trDynamic(ed.authorName) || t('not_detected'))}
             </div>
             <div style="font-size:14px; color:var(--text-muted);">
               ${ed.hasAuthor
@@ -7224,7 +7276,7 @@ function getModalSkeletonHtml() {
           </div>
           <div class="audit-card-value">
             <div style="font-size:14px; font-weight:700; color:var(--text-main); margin-bottom:4px;">
-              ${escapeHtml(ed.schemaAuthorName || (isEn ? 'Not declared in structured data' : 'Não declarado nos dados estruturados'))}
+              ${escapeHtml(trDynamic(ed.schemaAuthorName) || (isEn ? 'Not declared in structured data' : 'Não declarado nos dados estruturados'))}
             </div>
             <div style="font-size:14px; color:var(--text-muted); line-height:1.4;">
               ${ed.schemaAuthors && ed.schemaAuthors.length > 0
@@ -7238,11 +7290,11 @@ function getModalSkeletonHtml() {
         <div class="audit-card" style="grid-column: 1 / -1;">
           <div class="audit-card-title">
             <span>3. ${isEn ? 'Consistency Check: Frontend vs Schema.org' : 'Validação de Coerência: Frontend vs Schema.org'}</span>
-            <span class="audit-counter ${compBadgeClass}">${escapeHtml(comp.label)}</span>
+            <span class="audit-counter ${compBadgeClass}">${escapeHtml(trDynamic(comp.label))}</span>
           </div>
           <div class="audit-card-value">
             <div style="font-size:14px; line-height:1.4; color:var(--text-main); margin-bottom:4px;">
-              ${escapeHtml(comp.details)}
+              ${escapeHtml(trDynamic(comp.details))}
             </div>
             <div style="font-size:14px; color:var(--text-muted); line-height:1.4;">
               ${isEn
@@ -7344,10 +7396,12 @@ function getModalSkeletonHtml() {
             ` : `
               <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
                 <div style="font-size:14px; color:var(--text-muted); line-height:1.4; flex:1; min-width:260px;">
-                  Compara a contagem de palavras do HTML bruto enviado pelo servidor contra o DOM final renderizado no navegador para diagnosticar dependência de Client-Side Rendering (CSR).
+                  ${isEn
+                    ? 'Compares raw server HTML word count against the final browser-rendered DOM to diagnose Client-Side Rendering (CSR) dependency.'
+                    : 'Compara a contagem de palavras do HTML bruto enviado pelo servidor contra o DOM final renderizado no navegador para diagnosticar dependência de Client-Side Rendering (CSR).'}
                 </div>
                 <button type="button" class="action-btn action-btn-primary" id="btn-calc-word-diff" style="font-size:14px; padding:6px 14px; cursor:pointer;">
-                  ⚡ Calcular Dependência de JS
+                  ${isEn ? '⚡ Calculate JS Dependency' : '⚡ Calcular Dependência de JS'}
                 </button>
               </div>
             `}
@@ -7422,7 +7476,7 @@ function getModalSkeletonHtml() {
               ` : `
                 <div style="display:flex; flex-direction:column; gap:6px; font-size:14px; line-height:1.4;">
                   <div style="display:grid; grid-template-columns: 1fr 1fr; gap:8px; padding-bottom:6px; border-bottom:1px solid rgba(255,255,255,0.08);">
-                    <div><strong>${getActiveLanguage() === 'en' ? 'Certificate Status:' : 'Status do Certificado:'}</strong> <span style="color:${state.ssl.valid ? 'var(--good)' : 'var(--danger)'}; font-weight:600;">${escapeHtml(state.ssl.statusText)}</span></div>
+                    <div><strong>${getActiveLanguage() === 'en' ? 'Certificate Status:' : 'Status do Certificado:'}</strong> <span style="color:${state.ssl.valid ? 'var(--good)' : 'var(--danger)'}; font-weight:600;">${escapeHtml(trDynamic(state.ssl.statusText))}</span></div>
                     <div>
                       <strong>${getActiveLanguage() === 'en' ? 'TLS Version:' : 'Versão do TLS:'}</strong>
                       <span style="color:${state.ssl.tlsGrade === 'danger' ? 'var(--danger)' : 'var(--good)'}; font-weight:700;">
@@ -7436,7 +7490,7 @@ function getModalSkeletonHtml() {
 
                   ${state.ssl.tlsRecommendation ? `
                     <div style="background:rgba(255,255,255,0.03); border-left:3px solid ${state.ssl.tlsGrade === 'danger' ? 'var(--danger)' : (state.ssl.tlsGrade === 'excellent' ? 'var(--good)' : 'var(--accent)')}; padding:6px 8px; border-radius:0 6px 6px 0; font-size:14px; color:var(--text-muted); line-height:1.4;">
-                      <strong style="color:var(--text-main);">${getActiveLanguage() === 'en' ? 'TLS Analysis:' : 'Análise de TLS:'}</strong> ${escapeHtml(state.ssl.tlsRecommendation)}
+                      <strong style="color:var(--text-main);">${getActiveLanguage() === 'en' ? 'TLS Analysis:' : 'Análise de TLS:'}</strong> ${escapeHtml(trDynamic(state.ssl.tlsRecommendation))}
                     </div>
                   ` : ''}
 
@@ -7577,12 +7631,12 @@ function getModalSkeletonHtml() {
                   <div>
                     <strong>${getActiveLanguage() === 'en' ? 'Last-Modified Header:' : 'Cabeçalho Last-Modified:'}</strong>
                     <span style="color:${state.networkPerf?.lastModified?.hasHeader ? 'var(--good)' : 'var(--text-muted)'};">
-                      ${escapeHtml(state.networkPerf?.lastModified?.date || (getActiveLanguage() === 'en' ? 'Not declared' : 'Não declarado'))}
+                      ${escapeHtml(trDynamic(state.networkPerf?.lastModified?.date) || (getActiveLanguage() === 'en' ? 'Not declared' : 'Não declarado'))}
                     </span>
                   </div>
                   <div>
                     <strong>${getActiveLanguage() === 'en' ? 'ETag (Conditional Validation):' : 'ETag (Validação Condicional):'}</strong>
-                    <code>${escapeHtml(state.networkPerf?.caching?.etag || t('missing'))}</code>
+                    <code>${escapeHtml(trDynamic(state.networkPerf?.caching?.etag) || t('missing'))}</code>
                   </div>
                 </div>
 
@@ -7590,15 +7644,15 @@ function getModalSkeletonHtml() {
                   <div style="display:flex; justify-content:space-between; align-items:center;">
                     <strong>Cache-Control:</strong>
                     <span style="font-size:14px; padding:2px 7px; border-radius:4px; font-weight:700; background:${state.networkPerf?.caching?.status === 'good' ? 'var(--rx-green-3)' : (state.networkPerf?.caching?.status === 'warn' ? 'var(--rx-amber-3)' : 'var(--rx-red-3)')}; color:${state.networkPerf?.caching?.status === 'good' ? 'var(--good)' : (state.networkPerf?.caching?.status === 'warn' ? 'var(--warn)' : 'var(--danger)')};">
-                      ${escapeHtml(state.networkPerf?.caching?.summary || (getActiveLanguage() === 'en' ? 'Default' : 'Padrão'))}
+                      ${escapeHtml(trDynamic(state.networkPerf?.caching?.summary) || (getActiveLanguage() === 'en' ? 'Default' : 'Padrão'))}
                     </span>
                   </div>
                   <div style="font-size:14px; color:var(--text-muted); margin-top:3px; font-family:monospace; word-break:break-all;">
-                    ${escapeHtml(state.networkPerf?.caching?.cacheControl || t('missing'))}
+                    ${escapeHtml(trDynamic(state.networkPerf?.caching?.cacheControl) || t('missing'))}
                   </div>
                   ${state.networkPerf?.caching?.recommendation ? `
                     <div style="font-size:14px; color:var(--text-muted); margin-top:4px;">
-                      💡 ${escapeHtml(state.networkPerf.caching.recommendation)}
+                      💡 ${escapeHtml(trDynamic(state.networkPerf.caching.recommendation))}
                     </div>
                   ` : ''}
                 </div>
@@ -7645,7 +7699,7 @@ function getModalSkeletonHtml() {
                 ` : ''}
 
                 <div style="font-size:14px; color:var(--text-muted); margin-top:2px;">
-                  💡 ${escapeHtml(state.domDiagnostics?.recommendation || '')}
+                  💡 ${escapeHtml(trDynamic(state.domDiagnostics?.recommendation) || '')}
                 </div>
               </div>
             </div>
@@ -7812,7 +7866,7 @@ function getModalSkeletonHtml() {
             <div class="audit-card-title">
               <span>${getActiveLanguage() === 'en' ? 'Canonical URL' : 'URL Canônica'}</span>
               <span class="audit-counter ${state.canonicalStatus === 'good' ? 'counter-good' : 'counter-warn'}">
-                ${state.canonicalText}
+                ${escapeHtml(trDynamic(state.canonicalText))}
               </span>
             </div>
             <div class="audit-card-value url-truncate" style="max-width:100%;" title="${escapeHtml(state.canonical || '')}">
@@ -7860,7 +7914,7 @@ function getModalSkeletonHtml() {
                   ✓ ${getActiveLanguage() === 'en' ? 'Allowed for Googlebot crawling' : 'Permitido para rastreamento pelo Googlebot'}
                 </div>
                 <div style="font-size:14px; color:var(--text-muted); line-height:1.4;">
-                  ${escapeHtml(state.robotsTxt?.reason || (getActiveLanguage() === 'en' ? 'No Disallow rule blocks this URL.' : 'Nenhuma regra Disallow bloqueia esta URL.'))}
+                  ${escapeHtml(trDynamic(state.robotsTxt?.reason) || (getActiveLanguage() === 'en' ? 'No Disallow rule blocks this URL.' : 'Nenhuma regra Disallow bloqueia esta URL.'))}
                 </div>
                 ${state.robotsTxt?.robotsUrl ? `
                   <div style="font-size:14px; margin-top:6px;">
@@ -8084,7 +8138,7 @@ function getModalSkeletonHtml() {
                   `).join('')}
                 </div>
               ` : ''}
-              <div style="font-size:14px; color:var(--text-muted);">${escapeHtml(state.webfontsDiagnostics?.recommendation || '')}</div>
+              <div style="font-size:14px; color:var(--text-muted);">${escapeHtml(trDynamic(state.webfontsDiagnostics?.recommendation) || '')}</div>
             </div>
           </div>
 
@@ -8284,7 +8338,7 @@ function getModalSkeletonHtml() {
 
               ${state.renderBlockingDiagnostics?.cascadeIssues?.length > 0 ? `
                 <div style="background:rgba(239,68,68,0.1); border-left:3px solid var(--danger); padding:6px 8px; border-radius:0 6px 6px 0; font-size:14px; color:var(--danger);">
-                  <strong>${getActiveLanguage() === 'en' ? 'Waterfall Issue:' : 'Falha de Cascata:'}</strong> ${state.renderBlockingDiagnostics.cascadeIssues.join(' | ')}
+                  <strong>${getActiveLanguage() === 'en' ? 'Waterfall Issue:' : 'Falha de Cascata:'}</strong> ${state.renderBlockingDiagnostics.cascadeIssues.map(ci => escapeHtml(trDynamic(ci))).join(' | ')}
                 </div>
               ` : ''}
 
@@ -8319,12 +8373,12 @@ function getModalSkeletonHtml() {
                 </div>
                 <div style="font-size:14px; color:var(--text-muted); margin-top:3px;">
                   ${state.lazyloadAboveFold?.lcpPreloadDetected ? (getActiveLanguage() === 'en' ? '✓ &lt;link rel="preload" as="image"&gt; tag detected to accelerate LCP rendering.' : '✓ Tag &lt;link rel="preload" as="image"&gt; detectada para acelerar a renderização LCP.') : (getActiveLanguage() === 'en' ? 'No explicit LCP image preload in &lt;head&gt;.' : 'Sem preload explícito de imagem LCP no &lt;head&gt;.')}
-                  ${escapeHtml(state.lazyloadAboveFold?.recommendation || '')}
+                  ${escapeHtml(trDynamic(state.lazyloadAboveFold?.recommendation) || '')}
                 </div>
               </div>
 
               <div style="font-size:14px; color:var(--text-muted); margin-top:2px;">
-                💡 ${escapeHtml(state.renderBlockingDiagnostics?.recommendation || '')}
+                💡 ${escapeHtml(trDynamic(state.renderBlockingDiagnostics?.recommendation) || '')}
               </div>
             </div>
           </div>
@@ -8334,20 +8388,20 @@ function getModalSkeletonHtml() {
         <div class="audit-card" style="margin-top:14px;">
           <div class="audit-card-title" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
             <span>
-              <strong>Histórico de Cliques do Mouse (INP Log)</strong>
+              <strong>${getActiveLanguage() === 'en' ? 'Mouse Click History (INP Log)' : 'Histórico de Cliques do Mouse (INP Log)'}</strong>
               <span class="audit-counter ${state.vitals.interactions.length > 0 ? 'counter-good' : 'counter-warn'}" id="inp-interactions-count" style="margin-left:6px;">
-                ${state.vitals.interactions.length} registrada(s)
+                ${state.vitals.interactions.length} ${getActiveLanguage() === 'en' ? 'recorded' : 'registrada(s)'}
               </span>
             </span>
             <div style="display:flex; gap:6px; flex-wrap:wrap;">
-              <button class="hud-btn hud-btn-copy" id="btn-export-inp-csv" title="Baixar CSV padronizado (dominio+data+hora_inp.csv) pronto para concatenação">
-                📥 Baixar CSV INP
+              <button class="hud-btn hud-btn-copy" id="btn-export-inp-csv" title="${getActiveLanguage() === 'en' ? 'Download standardized CSV (domain+date+time_inp.csv)' : 'Baixar CSV padronizado (dominio+data+hora_inp.csv) pronto para concatenação'}">
+                📥 ${getActiveLanguage() === 'en' ? 'Download INP CSV' : 'Baixar CSV INP'}
               </button>
-              <button class="hud-btn hud-btn-copy" id="btn-copy-inp-excel" title="Copiar todos os cliques para colar no Excel ou Google Sheets (TSV)">
-                📊 Copiar p/ Excel
+              <button class="hud-btn hud-btn-copy" id="btn-copy-inp-excel" title="${getActiveLanguage() === 'en' ? 'Copy all clicks to paste into Excel or Google Sheets (TSV)' : 'Copiar todos os cliques para colar no Excel ou Google Sheets (TSV)'}">
+                📊 ${getActiveLanguage() === 'en' ? 'Copy for Excel' : 'Copiar p/ Excel'}
               </button>
-              <button class="hud-btn hud-btn-copy" id="btn-copy-inp-md" title="Copiar todos os cliques formatados em tabela Markdown">
-                📝 Copiar Markdown
+              <button class="hud-btn hud-btn-copy" id="btn-copy-inp-md" title="${getActiveLanguage() === 'en' ? 'Copy all clicks formatted as Markdown table' : 'Copiar todos os cliques formatados em tabela Markdown'}">
+                📝 ${getActiveLanguage() === 'en' ? 'Copy Markdown' : 'Copiar Markdown'}
               </button>
             </div>
           </div>
@@ -8357,7 +8411,7 @@ function getModalSkeletonHtml() {
         </div>
 
         <div style="margin-top:12px; font-size:13px; color:var(--text-muted); display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
-          <span>Métricas Core Web Vitals alinhadas ao padrão W3C / Chrome CrUX &amp; <a href="https://github.com/nucliweb/webperf-snippets" target="_blank" rel="noopener" style="color:var(--accent); text-decoration:none;">WebPerf Snippets (MIT) ↗</a></span>
+          <span>${getActiveLanguage() === 'en' ? 'Core Web Vitals metrics aligned with W3C / Chrome CrUX &amp;' : 'Métricas Core Web Vitals alinhadas ao padrão W3C / Chrome CrUX &amp;'} <a href="https://github.com/nucliweb/webperf-snippets" target="_blank" rel="noopener" style="color:var(--accent); text-decoration:none;">WebPerf Snippets (MIT) ↗</a></span>
         </div>
       </div>
 
@@ -8758,15 +8812,16 @@ function getModalSkeletonHtml() {
   }
 
   function renderInteractionsTableRowsHtml() {
+    const isEn = getActiveLanguage() === 'en';
     if (!state.vitals.interactions || state.vitals.interactions.length === 0) {
       return `
         <tr>
           <td colspan="11" style="padding:16px; text-align:center; color:var(--text-muted); font-size:14px; line-height:1.5;">
-            Nenhum clique registrado ainda.<br>
+            ${isEn ? 'No clicks recorded yet.' : 'Nenhum clique registrado ainda.'}<br>
             <span style="font-size:14px; opacity:0.8;">
               ${currentSettings.measureLiveInp
-          ? 'A medição está ativa. Clique em qualquer botão ou link da página para registrar a latência.'
-          : 'Ative a caixa de seleção acima ou clique em "🐢 Simular CPU 4x + 4G Lento" para medir cliques em cenário simulado.'}
+          ? (isEn ? 'Measurement is active. Click any button or link on the page to log latency.' : 'A medição está ativa. Clique em qualquer botão ou link da página para registrar a latência.')
+          : (isEn ? 'Enable the checkbox above or click "🐢 Simulate 4x CPU + Slow 4G" to measure clicks under throttling.' : 'Ative a caixa de seleção acima ou clique em "🐢 Simular CPU 4x + 4G Lento" para medir cliques em cenário simulado.')}
             </span>
           </td>
         </tr>
@@ -8821,22 +8876,23 @@ function getModalSkeletonHtml() {
   }
 
   function renderInteractionsTableHtml() {
+    const isEn = getActiveLanguage() === 'en';
     return `
       <div class="inp-table-wrap">
         <table class="inp-table">
           <thead>
             <tr>
               <th>#</th>
-              <th>Horário</th>
-              <th>Elemento Clicado</th>
-              <th>Seletor CSS</th>
-              <th>Cenário</th>
-              <th>INP Total</th>
-              <th>Atraso Entrada</th>
-              <th>Processamento</th>
-              <th>Atraso Render</th>
+              <th>${isEn ? 'Time' : 'Horário'}</th>
+              <th>${isEn ? 'Clicked Element' : 'Elemento Clicado'}</th>
+              <th>${isEn ? 'CSS Selector' : 'Seletor CSS'}</th>
+              <th>${isEn ? 'Scenario' : 'Cenário'}</th>
+              <th>${isEn ? 'Total INP' : 'INP Total'}</th>
+              <th>${isEn ? 'Input Delay' : 'Atraso Entrada'}</th>
+              <th>${isEn ? 'Processing' : 'Processamento'}</th>
+              <th>${isEn ? 'Render Delay' : 'Atraso Render'}</th>
               <th>Script (LoAF)</th>
-              <th>Classificação</th>
+              <th>${isEn ? 'Rating' : 'Classificação'}</th>
             </tr>
           </thead>
           <tbody id="inp-interactions-table-rows">
