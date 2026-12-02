@@ -300,6 +300,9 @@
       'Árvore DOM excessiva (> 1.400 nós). Isso eleva o consumo de memória, atrasa o cálculo de layout e prejudica o INP.': 'Excessive DOM tree (> 1,400 nodes). This increases memory usage, slows layout calculation, and hurts INP.',
       'Aninhamento de DOM profundo (≥ 32 níveis). Considere achatar a estrutura HTML para acelerar o cálculo de estilos.': 'Deep DOM nesting (≥ 32 levels). Consider flattening the HTML structure to speed up style calculation.',
       'Uso saudável de regras CSS.': 'Healthy CSS rule count.',
+      'Estrutura de regras CSS, especificidade e imports dentro dos padrões de alta performance.': 'CSS rules, specificity, and imports follow high-performance standards.',
+      'Evite regras @import em CSS: elas criam cascatas de download em série que atrasam o FCP e LCP. Prefira <link rel="stylesheet"> ou combine os estilos.': 'Avoid CSS @import rules: they create serial download waterfalls that delay FCP and LCP. Prefer <link rel="stylesheet"> or bundle styles.',
+      'Uso elevado de !important detectado. Isso gera dívida técnica de especificidade e impede sobreposição limpa de temas/responsividade.': 'High !important usage detected. This creates specificity technical debt and hinders clean theme/responsive overrides.',
       'Todas as imagens possuem atributos width/height.': 'All images have width/height attributes.'
     };
     if (exactMap[s]) return exactMap[s];
@@ -8200,7 +8203,7 @@ function getModalSkeletonHtml() {
                   @import: <code>${escapeHtml(state.cssDiagnostics.importRules.join(', '))}</code>
                 </div>
               ` : ''}
-              <div style="font-size:14px; color:var(--text-muted);">${escapeHtml(state.cssDiagnostics?.recommendation || '')}</div>
+              <div style="font-size:14px; color:var(--text-muted);">${escapeHtml(trDynamic(state.cssDiagnostics?.recommendation) || '')}</div>
             </div>
           </div>
 
