@@ -8843,14 +8843,14 @@ function getModalSkeletonHtml() {
         <div style="margin-bottom:18px;">
           <div style="font-size:14px; font-weight:700; color:var(--text-main); margin-bottom:6px; display:flex; align-items:center; gap:8px;">
             <span>${title}</span>
-            <span class="audit-counter ${badgeColor}">${list.length} item(ns)</span>
+            <span class="audit-counter ${badgeColor}">${list.length} ${isEn ? (list.length === 1 ? 'item' : 'items') : 'item(ns)'}</span>
           </div>
           <table class="audit-table">
             <thead>
               <tr>
-                <th>Arquivo</th>
-                <th>Tamanho</th>
-                <th>URL Completa</th>
+                <th>${isEn ? 'File' : 'Arquivo'}</th>
+                <th>${isEn ? 'Size' : 'Tamanho'}</th>
+                <th>${isEn ? 'Full URL' : 'URL Completa'}</th>
               </tr>
             </thead>
             <tbody>
