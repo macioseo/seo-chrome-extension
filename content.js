@@ -7268,7 +7268,7 @@ function getModalSkeletonHtml() {
           </div>
           <div class="audit-card-value">
             <div style="font-size:14px; line-height:1.5; color:var(--text-main);">
-              ${escapeHtml(ed.summary || (isContent
+              ${escapeHtml(trDynamic(ed.summary) || (isContent
                 ? (isEn ? 'Editorial content page evaluated for E-E-A-T compliance.' : 'Página de conteúdo editorial avaliada para conformidade E-E-A-T.')
                 : (isEn ? 'This URL does not match an editorial pattern (/blog, /news, /articles) or Article schema.' : 'Esta URL não possui padrão editorial (/blog, /noticias, /artigos) nem schema Article.')))}
             </div>
