@@ -1142,10 +1142,41 @@ export function analyzeTagsAndConsent() {
   };
 }
 
+function trTagsDynamic(text, isEn) {
+  if (!text || !isEn) return text;
+  let s = String(text);
+  const exactMap = {
+    'Banner de Consentimento (Detectado no DOM)': 'Consent Banner (Detected in DOM)',
+    'Nenhuma CMP detectada no DOM': 'No CMP detected in DOM',
+    'Contêiner Base Carregado': 'Base Container Loaded',
+    'Contêiner GTM': 'GTM Container',
+    'VIOLAÇÃO LGPD: Disparo de Ads c/ banner aberto': 'PRIVACY VIOLATION: Ads fired with banner open',
+    'Gravado s/ Consentimento': 'Stored w/o Consent',
+    'Presente com Banner Aberto': 'Present with Banner Open',
+    'Conversion Linker para campanhas do Google Ads': 'Conversion Linker for Google Ads campaigns',
+    'Identificador único do visitante (Client ID)': 'Unique visitor identifier (Client ID)',
+    'Rastreamento de conversão e anúncios do Facebook': 'Facebook conversion & ad tracking',
+    '(Carregamento)': '(Page Load)',
+    'Conforme LGPD': 'Compliant'
+  };
+  if (exactMap[s]) return exactMap[s];
+  s = s
+    .replace(/Violação\(ões\) Detectada\(s\)/g, 'Violation(s) Detected')
+    .replace(/disparado sem consentimento do usuário \(banner de cookies aberto\)\./g, 'fired without user consent (cookie banner open).')
+    .replace(/disparou '([^']+)' sem consentimento do usuário \(banner de privacidade ativo na tela\)\./g, "fired '$1' without user consent (privacy banner active on screen).")
+    .replace(/^Cookie invasivo '([^']+)' \(([^)]+)\) gravado no navegador sem consentimento válido\.$/g, "Invasive cookie '$1' ($2) stored in browser without valid consent.")
+    .replace(/VIOLAÇÃO LGPD:/g, 'PRIVACY VIOLATION:')
+    .replace(/Disparo de /g, 'Firing of ')
+    .replace(/c\/ banner aberto/g, 'with banner open')
+    .replace(/sem consentimento/g, 'without consent');
+  return s;
+}
+
 // Render HTML view inside the tab pane
 export function renderTagsHtml(analysis, lang = 'pt-BR') {
   const isEn = lang === 'en';
   const { summary, tagsList, events, cookies, issues, warnings } = analysis;
+  const tr = (v) => trTagsDynamic(v, isEn);
 
   const statusBg = summary.lgpdStatus === 'danger'
     ? 'var(--rx-red-3)'
@@ -1167,7 +1198,7 @@ export function renderTagsHtml(analysis, lang = 'pt-BR') {
           ${isEn ? 'Privacy / Consent Audit' : 'Auditoria LGPD / Consentimento'}
         </div>
         <div style="font-size:16px; font-weight:800; color:var(--text-main);">
-          ${summary.lgpdBadgeText}
+          ${escapeHtml(tr(summary.lgpdBadgeText))}
         </div>
         <div style="font-size:14px; color:var(--text-muted); margin-top:4px;">
           ${issues.length === 0
@@ -1203,7 +1234,7 @@ export function renderTagsHtml(analysis, lang = 'pt-BR') {
           ${isEn ? 'Cookie Banner (CMP)' : 'Banner de Cookies (CMP)'}
         </div>
         <div style="font-size:15px; font-weight:800; color:var(--text-main);">
-          ${summary.cmpDetected !== 'Nenhuma CMP detectada no DOM' ? `🛡️ ${summary.cmpDetected}` : (isEn ? '✕ Not Detected' : '✕ Não Detectado')}
+          ${summary.cmpDetected !== 'Nenhuma CMP detectada no DOM' ? `🛡️ ${escapeHtml(tr(summary.cmpDetected))}` : (isEn ? '✕ Not Detected' : '✕ Não Detectado')}
         </div>
         <div style="font-size:14px; color:var(--text-muted); margin-top:4px;">
           ${summary.isCmpVisible
@@ -1236,7 +1267,7 @@ export function renderTagsHtml(analysis, lang = 'pt-BR') {
       <div style="background:var(--rx-red-3); border:1px solid var(--danger); border-radius:8px; padding:12px 16px; margin-bottom:14px; font-size:14px; color:var(--danger);">
         <strong style="font-size:14px; display:block; margin-bottom:6px;">⚠️ ${isEn ? 'Privacy / Consent Non-Compliances Detected:' : 'Não Conformidades LGPD / Consentimento Detectadas:'}</strong>
         <ul style="margin:0 0 0 16px; line-height:1.5;">
-          ${issues.map(iss => `<li>${escapeHtml(iss)}</li>`).join('')}
+          ${issues.map(iss => `<li>${escapeHtml(tr(iss))}</li>`).join('')}
         </ul>
       </div>
     `;
@@ -1304,17 +1335,17 @@ export function renderTagsHtml(analysis, lang = 'pt-BR') {
                   </td>
                   <td style="padding:8px 10px;">
                     <span style="background:var(--chip); padding:2px 6px; border-radius:4px; font-weight:600;">
-                      ${escapeHtml(ev.eventName)}
+                      ${escapeHtml(tr(ev.eventName))}
                     </span>
                   </td>
                   <td style="padding:8px 10px; color:var(--text-muted); font-family:monospace;">
                     ${ev.timeMs}ms
                   </td>
                   <td style="padding:8px 10px;">
-                    ${ev.gcsInfo ? `<span title="${escapeHtml(ev.gcsInfo.detail + (gcdTooltip ? ' | ' + gcdTooltip : ''))}">${escapeHtml(ev.gcsInfo.label)}</span>` : '<span style="color:var(--text-muted);">-</span>'}
+                    ${ev.gcsInfo ? `<span title="${escapeHtml(ev.gcsInfo.detail + (gcdTooltip ? ' | ' + gcdTooltip : ''))}">${escapeHtml(tr(ev.gcsInfo.label))}</span>` : '<span style="color:var(--text-muted);">-</span>'}
                   </td>
                   <td style="padding:8px 10px; font-weight:600; color:${badgeColor};">
-                    ${escapeHtml(ev.complianceMsg)}
+                    ${escapeHtml(tr(ev.complianceMsg))}
                   </td>
                 </tr>
               `;
@@ -1372,10 +1403,10 @@ export function renderTagsHtml(analysis, lang = 'pt-BR') {
                     </span>
                   </td>
                   <td style="padding:8px 10px; color:var(--text-muted); font-size:14px;">
-                    ${escapeHtml(c.desc)}
+                    ${escapeHtml(tr(c.desc))}
                   </td>
                   <td style="padding:8px 10px; font-weight:600; color:${color};">
-                    ${escapeHtml(c.statusLabel)}
+                    ${escapeHtml(tr(c.statusLabel))}
                   </td>
                 </tr>
               `;

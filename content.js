@@ -298,6 +298,9 @@
     if (s.startsWith('CSS declarado após script síncrono: ')) {
       return s.replace('CSS declarado após script síncrono: ', 'CSS declared after synchronous script: ');
     }
+    if (s.includes('imagem(ns) sem atributos HTML width/height explícitos. O navegador não reserva espaço antecipado, causando Layout Shifts (CLS). Adicione width e height ou aspect-ratio.')) {
+      return s.replace('imagem(ns) sem atributos HTML width/height explícitos. O navegador não reserva espaço antecipado, causando Layout Shifts (CLS). Adicione width e height ou aspect-ratio.', 'image(s) missing explicit HTML width/height attributes. The browser cannot reserve space ahead of time, causing Layout Shifts (CLS). Add width/height or aspect-ratio.');
+    }
     if (s.includes('Ausente (Frontend')) {
       return s.replace('Ausente (Frontend', 'Missing (Frontend');
     }
@@ -8187,7 +8190,7 @@ function getModalSkeletonHtml() {
               ` : `
                 <div style="color:var(--good); margin-top:2px;">✓ ${getActiveLanguage() === 'en' ? 'All images have width and height attributes.' : 'Todas as imagens com atributos width e height.'}</div>
               `}
-              <div style="font-size:14px; color:var(--text-muted); margin-top:3px;">${escapeHtml(state.imageDimensions?.recommendation || '')}</div>
+              <div style="font-size:14px; color:var(--text-muted); margin-top:3px;">${escapeHtml(trDynamic(state.imageDimensions?.recommendation) || '')}</div>
             </div>
           </div>
         </div>
@@ -8515,30 +8518,30 @@ function getModalSkeletonHtml() {
           <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px; margin-top:6px; padding-top:10px; border-top:1px solid rgba(255,255,255,0.08);">
             <div>
               <label style="display:block; font-size:14px; font-weight:700; color:var(--text-main); margin-bottom:4px;">
-                Mesma Página (mesma URL):
+                ${getActiveLanguage() === 'en' ? 'Same Page (same URL):' : 'Mesma Página (mesma URL):'}
               </label>
               <select id="modal-select-persist-same-page" class="settings-select" style="width:100%;">
-                <option value="always" ${currentSettings.persistentSamePageFreq === 'always' ? 'selected' : ''}>Todas as vezes</option>
-                <option value="1h" ${currentSettings.persistentSamePageFreq === '1h' ? 'selected' : ''}>A cada 1 hora</option>
-                <option value="6h" ${currentSettings.persistentSamePageFreq === '6h' ? 'selected' : ''}>A cada 6 horas</option>
-                <option value="12h" ${currentSettings.persistentSamePageFreq === '12h' ? 'selected' : ''}>A cada 12 horas</option>
-                <option value="24h" ${(currentSettings.persistentSamePageFreq || '24h') === '24h' ? 'selected' : ''}>A cada 24 horas (1 dia)</option>
-                <option value="7d" ${currentSettings.persistentSamePageFreq === '7d' ? 'selected' : ''}>A cada 7 dias</option>
-                <option value="never" ${currentSettings.persistentSamePageFreq === 'never' ? 'selected' : ''}>Apenas 1 vez (nunca)</option>
+                <option value="always" ${currentSettings.persistentSamePageFreq === 'always' ? 'selected' : ''}>${getActiveLanguage() === 'en' ? 'Every time' : 'Todas as vezes'}</option>
+                <option value="1h" ${currentSettings.persistentSamePageFreq === '1h' ? 'selected' : ''}>${getActiveLanguage() === 'en' ? 'Every 1 hour' : 'A cada 1 hora'}</option>
+                <option value="6h" ${currentSettings.persistentSamePageFreq === '6h' ? 'selected' : ''}>${getActiveLanguage() === 'en' ? 'Every 6 hours' : 'A cada 6 horas'}</option>
+                <option value="12h" ${currentSettings.persistentSamePageFreq === '12h' ? 'selected' : ''}>${getActiveLanguage() === 'en' ? 'Every 12 hours' : 'A cada 12 horas'}</option>
+                <option value="24h" ${(currentSettings.persistentSamePageFreq || '24h') === '24h' ? 'selected' : ''}>${getActiveLanguage() === 'en' ? 'Every 24 hours (1 day)' : 'A cada 24 horas (1 dia)'}</option>
+                <option value="7d" ${currentSettings.persistentSamePageFreq === '7d' ? 'selected' : ''}>${getActiveLanguage() === 'en' ? 'Every 7 days' : 'A cada 7 dias'}</option>
+                <option value="never" ${currentSettings.persistentSamePageFreq === 'never' ? 'selected' : ''}>${getActiveLanguage() === 'en' ? 'Once only (never)' : 'Apenas 1 vez (nunca)'}</option>
               </select>
             </div>
             <div>
               <label style="display:block; font-size:14px; font-weight:700; color:var(--text-main); margin-bottom:4px;">
-                Entre Páginas Diferentes (Espera):
+                ${getActiveLanguage() === 'en' ? 'Between Different Pages (Cooldown):' : 'Entre Páginas Diferentes (Espera):'}
               </label>
               <select id="modal-select-persist-cooldown" class="settings-select" style="width:100%;">
-                <option value="0" ${Number(currentSettings.persistentCooldownMin) === 0 ? 'selected' : ''}>Sem espera (0 min)</option>
-                <option value="1" ${Number(currentSettings.persistentCooldownMin) === 1 ? 'selected' : ''}>Mínimo 1 minuto</option>
-                <option value="2" ${(currentSettings.persistentCooldownMin ?? 2) === 2 ? 'selected' : ''}>Mínimo 2 minutos</option>
-                <option value="5" ${Number(currentSettings.persistentCooldownMin) === 5 ? 'selected' : ''}>Mínimo 5 minutos</option>
-                <option value="10" ${Number(currentSettings.persistentCooldownMin) === 10 ? 'selected' : ''}>Mínimo 10 minutos</option>
-                <option value="15" ${Number(currentSettings.persistentCooldownMin) === 15 ? 'selected' : ''}>Mínimo 15 minutos</option>
-                <option value="30" ${Number(currentSettings.persistentCooldownMin) === 30 ? 'selected' : ''}>Mínimo 30 minutos</option>
+                <option value="0" ${Number(currentSettings.persistentCooldownMin) === 0 ? 'selected' : ''}>${getActiveLanguage() === 'en' ? 'No wait (0 min)' : 'Sem espera (0 min)'}</option>
+                <option value="1" ${Number(currentSettings.persistentCooldownMin) === 1 ? 'selected' : ''}>${getActiveLanguage() === 'en' ? 'Minimum 1 minute' : 'Mínimo 1 minuto'}</option>
+                <option value="2" ${(currentSettings.persistentCooldownMin ?? 2) === 2 ? 'selected' : ''}>${getActiveLanguage() === 'en' ? 'Minimum 2 minutes' : 'Mínimo 2 minutos'}</option>
+                <option value="5" ${Number(currentSettings.persistentCooldownMin) === 5 ? 'selected' : ''}>${getActiveLanguage() === 'en' ? 'Minimum 5 minutes' : 'Mínimo 5 minutos'}</option>
+                <option value="10" ${Number(currentSettings.persistentCooldownMin) === 10 ? 'selected' : ''}>${getActiveLanguage() === 'en' ? 'Minimum 10 minutes' : 'Mínimo 10 minutos'}</option>
+                <option value="15" ${Number(currentSettings.persistentCooldownMin) === 15 ? 'selected' : ''}>${getActiveLanguage() === 'en' ? 'Minimum 15 minutes' : 'Mínimo 15 minutos'}</option>
+                <option value="30" ${Number(currentSettings.persistentCooldownMin) === 30 ? 'selected' : ''}>${getActiveLanguage() === 'en' ? 'Minimum 30 minutes' : 'Mínimo 30 minutos'}</option>
               </select>
             </div>
           </div>
@@ -8657,53 +8660,53 @@ function getModalSkeletonHtml() {
             </select>
           </div>
           <div>
-            <label style="font-size:14px; color:var(--text-muted); display:block; margin-bottom:4px;">Tamanho da Fonte:</label>
+            <label style="font-size:14px; color:var(--text-muted); display:block; margin-bottom:4px;">${getActiveLanguage() === 'en' ? 'Font Size:' : 'Tamanho da Fonte:'}</label>
             <select class="settings-select" id="select-font-size">
-              <option value="small" ${currentSettings.fontSize === 'small' ? 'selected' : ''}>Pequeno (11px)</option>
-              <option value="medium" ${currentSettings.fontSize === 'medium' ? 'selected' : ''}>Médio (13px)</option>
-              <option value="large" ${currentSettings.fontSize === 'large' ? 'selected' : ''}>Grande (15px)</option>
+              <option value="small" ${currentSettings.fontSize === 'small' ? 'selected' : ''}>${getActiveLanguage() === 'en' ? 'Small (11px)' : 'Pequeno (11px)'}</option>
+              <option value="medium" ${currentSettings.fontSize === 'medium' ? 'selected' : ''}>${getActiveLanguage() === 'en' ? 'Medium (13px)' : 'Médio (13px)'}</option>
+              <option value="large" ${currentSettings.fontSize === 'large' ? 'selected' : ''}>${getActiveLanguage() === 'en' ? 'Large (15px)' : 'Grande (15px)'}</option>
             </select>
           </div>
         </div>
 
-        <div class="settings-section-title">Formato de Exportação CSV / Planilhas (v2.4.9)</div>
+        <div class="settings-section-title">${getActiveLanguage() === 'en' ? 'CSV / Spreadsheet Export Format (v2.4.9)' : 'Formato de Exportação CSV / Planilhas (v2.4.9)'}</div>
         <div style="background:var(--modal-card); border:1px solid var(--modal-border); border-radius:8px; padding:12px; margin-bottom:14px;">
           <div style="font-size:14px; color:var(--text-muted); margin-bottom:8px;">
-            Escolha o caractere delimitador compatível com o idioma das suas planilhas:
+            ${getActiveLanguage() === 'en' ? 'Choose the delimiter character compatible with your spreadsheet locale:' : 'Escolha o caractere delimitador compatível com o idioma das suas planilhas:'}
           </div>
           <div style="display:flex; gap:12px; flex-wrap:wrap;">
             <label class="settings-label" style="flex:1; min-width:200px; cursor:pointer;">
               <input type="radio" name="modal-csv-delimiter" value="," ${currentSettings.csvDelimiter !== ';' ? 'checked' : ''}>
               <div>
-                <strong>Vírgula (,) — Internacional</strong>
-                <div style="font-size:14px; color:var(--text-muted);">Recomendado para Excel e Google Sheets em Inglês (EN / US)</div>
+                <strong>${getActiveLanguage() === 'en' ? 'Comma (,) — International' : 'Vírgula (,) — Internacional'}</strong>
+                <div style="font-size:14px; color:var(--text-muted);">${getActiveLanguage() === 'en' ? 'Recommended for English Excel &amp; Google Sheets (EN / US)' : 'Recomendado para Excel e Google Sheets em Inglês (EN / US)'}</div>
               </div>
             </label>
             <label class="settings-label" style="flex:1; min-width:200px; cursor:pointer;">
               <input type="radio" name="modal-csv-delimiter" value=";" ${currentSettings.csvDelimiter === ';' ? 'checked' : ''}>
               <div>
-                <strong>Ponto e vírgula (;) — Brasil / Europa</strong>
-                <div style="font-size:14px; color:var(--text-muted);">Recomendado para Excel em Português (PT / BR)</div>
+                <strong>${getActiveLanguage() === 'en' ? 'Semicolon (;) — Brazil / Europe' : 'Ponto e vírgula (;) — Brasil / Europa'}</strong>
+                <div style="font-size:14px; color:var(--text-muted);">${getActiveLanguage() === 'en' ? 'Recommended for Portuguese / European Excel' : 'Recomendado para Excel em Português (PT / BR)'}</div>
               </div>
             </label>
           </div>
         </div>
 
-        <div class="settings-section-title">Padrões de Exclusão de URLs</div>
+        <div class="settings-section-title">${getActiveLanguage() === 'en' ? 'URL Exclusion Patterns' : 'Padrões de Exclusão de URLs'}</div>
         <div style="background:var(--modal-card); border:1px solid var(--modal-border); border-radius:8px; padding:12px; margin-bottom:14px;">
           <div style="font-size:14px; color:var(--text-muted); margin-bottom:6px;">
-            A legenda não será exibida nos domínios abaixo (separados por vírgula):
+            ${getActiveLanguage() === 'en' ? 'Hide HUD on the domains below (comma-separated):' : 'A legenda não será exibida nos domínios abaixo (separados por vírgula):'}
           </div>
           <textarea id="modal-txt-excluded" class="settings-select" style="width:100%; height:50px; resize:vertical; font-family:inherit; box-sizing:border-box;">${(currentSettings.excludedUrls || []).join(', ')}</textarea>
           <div style="display:flex; justify-content:space-between; align-items:center; margin-top:8px;">
-            <button id="modal-btn-save-excluded" class="action-btn" style="font-size:14px;">Salvar Exclusões</button>
+            <button id="modal-btn-save-excluded" class="action-btn" style="font-size:14px;">${getActiveLanguage() === 'en' ? 'Save Exclusions' : 'Salvar Exclusões'}</button>
             <a href="https://www.linkedin.com/in/joseseoayres/" target="_blank" rel="noopener" style="color:var(--accent); text-decoration:none; font-size:14px; font-weight:600;">
               By José SEO Ayres ↗
             </a>
           </div>
         </div>
 
-        <div class="settings-section-title">Chips a Exibir na Barra de Legenda</div>
+        <div class="settings-section-title">${getActiveLanguage() === 'en' ? 'Chips to Display on HUD Bar' : 'Chips a Exibir na Barra de Legenda'}</div>
         <div class="settings-grid" id="chips-checkboxes-container">
           ${renderChipCheckboxes()}
         </div>
@@ -8761,13 +8764,14 @@ function getModalSkeletonHtml() {
   }
 
   function renderHeavyAssetsTables() {
+    const isEn = getActiveLanguage() === 'en';
     const { images, js, css, fonts } = state.heavyAssets;
     if (state.totalHeavyCount === 0) {
       return `
         <div class="audit-card">
-          <div class="audit-card-title">Tudo Otimizado!</div>
+          <div class="audit-card-title">${isEn ? 'All Optimized!' : 'Tudo Otimizado!'}</div>
           <div class="audit-card-value" style="color:var(--good); font-size:14px;">
-            ✓ Nenhum recurso ultrapassou os limites de peso definidos (Imagens &gt;100k, JS &gt;850k, CSS &gt;250k, Fontes &gt;100k).
+            ✓ ${isEn ? 'No asset exceeded the defined size thresholds (Images >100k, JS >850k, CSS >250k, Fonts >100k).' : 'Nenhum recurso ultrapassou os limites de peso definidos (Imagens &gt;100k, JS &gt;850k, CSS &gt;250k, Fontes &gt;100k).'}
           </div>
         </div>
       `;
@@ -8804,10 +8808,10 @@ function getModalSkeletonHtml() {
       `;
     }
 
-    html += makeSection('Imagens Pesadas (&gt; 100 KB)', images, 'counter-warn');
-    html += makeSection('JavaScript Pesado (&gt; 850 KB)', js, 'counter-danger');
-    html += makeSection('Folhas de Estilo CSS Pesadas (&gt; 250 KB)', css, 'counter-warn');
-    html += makeSection('Fontes Web Pesadas (&gt; 100 KB)', fonts, 'counter-warn');
+    html += makeSection(isEn ? 'Heavy Images (&gt; 100 KB)' : 'Imagens Pesadas (&gt; 100 KB)', images, 'counter-warn');
+    html += makeSection(isEn ? 'Heavy JavaScript (&gt; 850 KB)' : 'JavaScript Pesado (&gt; 850 KB)', js, 'counter-danger');
+    html += makeSection(isEn ? 'Heavy CSS Stylesheets (&gt; 250 KB)' : 'Folhas de Estilo CSS Pesadas (&gt; 250 KB)', css, 'counter-warn');
+    html += makeSection(isEn ? 'Heavy Web Fonts (&gt; 100 KB)' : 'Fontes Web Pesadas (&gt; 100 KB)', fonts, 'counter-warn');
     return html;
   }
 
@@ -9140,27 +9144,28 @@ function getModalSkeletonHtml() {
   }
 
   function renderChipCheckboxes() {
+    const isEn = getActiveLanguage() === 'en';
     const chipsMap = [
-      { key: 'status', label: 'Status HTTP (Redirect / 200)' },
-      { key: 'ssl', label: 'Certificado SSL / HTTPS' },
+      { key: 'status', label: isEn ? 'HTTP Status (Redirect / 200)' : 'Status HTTP (Redirect / 200)' },
+      { key: 'ssl', label: isEn ? 'SSL Certificate / HTTPS' : 'Certificado SSL / HTTPS' },
       { key: 'doctype', label: 'DocType (HTML5 / W3C)' },
       { key: 'lang', label: 'HTML Lang & Hreflang' },
       { key: 'contentType', label: 'Content-Type / Charset' },
       { key: 'social', label: 'Social (OpenGraph & Twitter Card)' },
-      { key: 'ttfb', label: 'TTFB (Tempo até o 1º Byte)' },
+      { key: 'ttfb', label: isEn ? 'TTFB (Time to First Byte)' : 'TTFB (Tempo até o 1º Byte)' },
       { key: 'vitals', label: 'Core Web Vitals (LCP, CLS, INP)' },
-      { key: 'title', label: 'Title (Tamanho & Contagem)' },
+      { key: 'title', label: isEn ? 'Title (Length & Count)' : 'Title (Tamanho & Contagem)' },
       { key: 'desc', label: 'Meta Description' },
-      { key: 'canonical', label: 'URL Canônica' },
+      { key: 'canonical', label: isEn ? 'Canonical URL' : 'URL Canônica' },
       { key: 'robots', label: 'Meta Robots (index/noindex)' },
-      { key: 'robotsTxt', label: 'Robots.txt (Bloqueio do Googlebot)' },
+      { key: 'robotsTxt', label: isEn ? 'Robots.txt (Googlebot Crawl)' : 'Robots.txt (Bloqueio do Googlebot)' },
       { key: 'headings', label: 'Headings (v2.0)' },
-      { key: 'sitemap', label: 'Presença em Sitemap XML (v2.0)' },
-      { key: 'schema', label: 'Tipos de Schemas' },
-      { key: 'tags', label: 'Tags de Rastreamento & LGPD (v2.5)' },
-      { key: 'htmlSize', label: 'Tamanho do HTML' },
-      { key: 'heavyAssets', label: 'Assets Pesados (&gt;Limites)' },
-      { key: 'variants', label: 'Variantes de URL' }
+      { key: 'sitemap', label: isEn ? 'XML Sitemap Presence (v2.0)' : 'Presença em Sitemap XML (v2.0)' },
+      { key: 'schema', label: isEn ? 'Schema Types' : 'Tipos de Schemas' },
+      { key: 'tags', label: isEn ? 'Tracking Tags & Privacy (v2.5)' : 'Tags de Rastreamento & LGPD (v2.5)' },
+      { key: 'htmlSize', label: isEn ? 'HTML Size' : 'Tamanho do HTML' },
+      { key: 'heavyAssets', label: isEn ? 'Heavy Assets (&gt;Limits)' : 'Assets Pesados (&gt;Limites)' },
+      { key: 'variants', label: isEn ? 'URL Variants' : 'Variantes de URL' }
     ];
 
     return chipsMap.map(({ key, label }) => `

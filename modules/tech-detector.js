@@ -504,16 +504,16 @@ export function renderTechHtml(analysis, lang = 'pt-BR') {
           </div>
           <div style="display:flex; flex-wrap:wrap; gap:8px; font-size:14px;">
             <div style="padding:4px 8px; background:rgba(255,255,255,0.06); border-radius:4px; border:1px solid rgba(255,255,255,0.1);">
-              <strong>CMS / E-comm:</strong> <span style="color:var(--accent);">${escapeHtml(summary.primaryCms)}</span>
+              <strong>CMS / E-comm:</strong> <span style="color:var(--accent);">${escapeHtml(isEn && summary.primaryCms === 'Custom / Outro' ? 'Custom / Other' : summary.primaryCms)}</span>
             </div>
             <div style="padding:4px 8px; background:rgba(255,255,255,0.06); border-radius:4px; border:1px solid rgba(255,255,255,0.1);">
               <strong>Framework:</strong> <span style="color:var(--accent);">${escapeHtml(summary.primaryFramework)}</span>
             </div>
             <div style="padding:4px 8px; background:rgba(255,255,255,0.06); border-radius:4px; border:1px solid rgba(255,255,255,0.1);">
-              <strong>CDN / Edge:</strong> <span style="color:var(--accent);">${escapeHtml(summary.primaryCdn)}</span>
+              <strong>CDN / Edge:</strong> <span style="color:var(--accent);">${escapeHtml(isEn && summary.primaryCdn === 'Direto' ? 'Direct' : summary.primaryCdn)}</span>
             </div>
             <div style="padding:4px 8px; background:rgba(255,255,255,0.06); border-radius:4px; border:1px solid rgba(255,255,255,0.1);">
-              <strong>Tag Manager:</strong> <span style="color:var(--accent);">${escapeHtml(summary.tagManager)}</span>
+              <strong>Tag Manager:</strong> <span style="color:var(--accent);">${escapeHtml(isEn && summary.tagManager === 'Nenhum' ? 'None' : summary.tagManager)}</span>
             </div>
           </div>
         </div>

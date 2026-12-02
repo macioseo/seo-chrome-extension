@@ -362,9 +362,19 @@ export function renderDiffTabHtml(diffData, lang = 'pt-BR') {
                   ? escapeHtml(String(v))
                   : `<em style="color:var(--text-2)">${isEn ? '(Empty)' : '(Vazio)'}</em>`;
 
+                const diffLabelMap = {
+                  'URL Canônica (rel="canonical")': 'Canonical URL (rel="canonical")',
+                  'Diretivas Robots (noindex/nofollow)': 'Robots Directives (noindex/nofollow)',
+                  'Heading Principal (H1)': 'Primary Heading (H1)',
+                  'Contagem de Headings (H1-H6)': 'Headings Count (H1-H6)',
+                  'Contagem de Links': 'Links Count',
+                  'Schemas Estruturados': 'Structured Schemas'
+                };
+                const displayLabel = isEn ? (diffLabelMap[d.label] || d.label) : d.label;
+
                 return `
                   <tr style="${rowBg}">
-                    <td><strong>${escapeHtml(d.label)}</strong></td>
+                    <td><strong>${escapeHtml(displayLabel)}</strong></td>
                     <td style="word-break:break-word; font-size:var(--fs-small); color:${d.isDifferent ? 'var(--text-2)' : 'var(--text)'};">
                       ${formatDiffVal(d.previous)}
                     </td>
