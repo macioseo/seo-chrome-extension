@@ -293,6 +293,9 @@
       'Dica de LCP: Se a imagem principal do topo for o elemento LCP, configure fetchpriority="high" ou declare <link rel="preload" as="image"> no <head>.': 'LCP Tip: If the main hero image is the LCP element, set fetchpriority="high" or declare <link rel="preload" as="image"> in <head>.',
       'Scripts síncronos no <head> paralisam a montagem do DOM e atrasam FCP e LCP. Adicione os atributos `defer` ou `async` nesses scripts.': 'Synchronous scripts in <head> block DOM construction and delay FCP and LCP. Add `defer` or `async` to these scripts.',
       'Árvore DOM enxuta e bem estruturada.': 'Lean and well-structured DOM tree.',
+      'Tamanho e profundidade do DOM perfeitamente equilibrados.': 'DOM size and depth are well balanced.',
+      'Árvore DOM excessiva (> 1.400 nós). Isso eleva o consumo de memória, atrasa o cálculo de layout e prejudica o INP.': 'Excessive DOM tree (> 1,400 nodes). This increases memory usage, slows layout calculation, and hurts INP.',
+      'Aninhamento de DOM profundo (≥ 32 níveis). Considere achatar a estrutura HTML para acelerar o cálculo de estilos.': 'Deep DOM nesting (≥ 32 levels). Consider flattening the HTML structure to speed up style calculation.',
       'Uso saudável de regras CSS.': 'Healthy CSS rule count.',
       'Todas as imagens possuem atributos width/height.': 'All images have width/height attributes.'
     };
