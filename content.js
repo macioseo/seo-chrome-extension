@@ -303,7 +303,8 @@
       'Estrutura de regras CSS, especificidade e imports dentro dos padrões de alta performance.': 'CSS rules, specificity, and imports follow high-performance standards.',
       'Evite regras @import em CSS: elas criam cascatas de download em série que atrasam o FCP e LCP. Prefira <link rel="stylesheet"> ou combine os estilos.': 'Avoid CSS @import rules: they create serial download waterfalls that delay FCP and LCP. Prefer <link rel="stylesheet"> or bundle styles.',
       'Uso elevado de !important detectado. Isso gera dívida técnica de especificidade e impede sobreposição limpa de temas/responsividade.': 'High !important usage detected. This creates specificity technical debt and hinders clean theme/responsive overrides.',
-      'Todas as imagens possuem atributos width/height.': 'All images have width/height attributes.'
+      'Todas as imagens possuem atributos width/height.': 'All images have width/height attributes.',
+      'Todas as imagens possuem atributos de dimensão e resolução equilibrada.': 'All images have dimension attributes and balanced resolution.'
     };
     if (exactMap[s]) return exactMap[s];
     if (s.startsWith('Dado estruturado BreadcrumbList presente no Schema.org com ')) {
@@ -314,6 +315,14 @@
     }
     if (s.startsWith('CSS declarado após script síncrono: ')) {
       return s.replace('CSS declarado após script síncrono: ', 'CSS declared after synchronous script: ');
+    }
+    if (s.includes('imagem(ns) sem width/height (risco de CLS) e ')) {
+      return s
+        .replace('imagem(ns) sem width/height (risco de CLS) e ', 'image(s) missing width/height (CLS risk) and ')
+        .replace('imagem(ns) com resolução excessiva (desperdício de dados).', 'image(s) with excessive resolution (wasted data).');
+    }
+    if (s.includes('imagem(ns) com resolução intrínseca mais de 2.5x maior que a renderizada na tela. Sirva imagens responsivas via srcset ou cdn de imagens.')) {
+      return s.replace('imagem(ns) com resolução intrínseca mais de 2.5x maior que a renderizada na tela. Sirva imagens responsivas via srcset ou cdn de imagens.', 'image(s) with intrinsic resolution over 2.5x larger than rendered size. Serve responsive images via srcset or an image CDN.');
     }
     if (s.includes('imagem(ns) sem atributos HTML width/height explícitos. O navegador não reserva espaço antecipado, causando Layout Shifts (CLS). Adicione width e height ou aspect-ratio.')) {
       return s.replace('imagem(ns) sem atributos HTML width/height explícitos. O navegador não reserva espaço antecipado, causando Layout Shifts (CLS). Adicione width e height ou aspect-ratio.', 'image(s) missing explicit HTML width/height attributes. The browser cannot reserve space ahead of time, causing Layout Shifts (CLS). Add width/height or aspect-ratio.');
