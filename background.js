@@ -1,4 +1,4 @@
-// Maciota Technical SEO v2.10.2 - Service Worker (Background)
+// Maciota Technical SEO v2.11.0 - Service Worker (Background)
 // Manages Google Algorithm Updates, Search Central RSS, Sitemap verification,
 // URL variant probes, and keyboard commands with Manifest V3 ephemeral persistence.
 
@@ -58,6 +58,10 @@ chrome.alarms.onAlarm.addListener((alarm) => {
     checkGoogleIncidents();
   } else if (alarm.name === ALARM_FEED) {
     checkSearchCentralFeed();
+  } else if (alarm.name === 'maciota_pomodoro_done') {
+    handlePomodoroBlockDone();
+  } else if (alarm.name === 'maciota_pomodoro_drift_check') {
+    handlePomodoroDriftCheck();
   }
 });
 
@@ -2257,7 +2261,328 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     });
     return true;
   }
+
+  if (request.action === 'POMODORO_SET_ENABLED') {
+    setPomodoroEnabledState(Boolean(request.enabled)).then(sendResponse).catch((err) => {
+      sendResponse({ success: false, error: err?.message });
+    });
+    return true;
+  }
+
+  if (request.action === 'POMODORO_CONTROL') {
+    handlePomodoroControl(request).then(sendResponse).catch((err) => {
+      sendResponse({ success: false, error: err?.message });
+    });
+    return true;
+  }
+
+  if (request.action === 'FETCH_POMODORO_FEED') {
+    fetchPomodoroFeedUrl(request.url).then(sendResponse).catch((err) => {
+      sendResponse({ success: false, error: err?.message || 'Erro ao buscar feed' });
+    });
+    return true;
+  }
 });
+
+// ---------------------------------------------------------------------------
+// 9. POMODORO & TAB-LINKED FOCUS ENGINE (v2.11.0 - Opt-in, 0 overhead when off)
+// ---------------------------------------------------------------------------
+const ALARM_POMO_DONE = 'maciota_pomodoro_done';
+const ALARM_POMO_DRIFT = 'maciota_pomodoro_drift_check';
+
+function getTodayIsoDateSw() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function getDefaultPomodoroState() {
+  return {
+    status: 'idle',
+    mode: 'focus',
+    endTime: null,
+    startedAt: null,
+    remainingMs: 25 * 60 * 1000,
+    totalMs: 25 * 60 * 1000,
+    activeTaskId: null,
+    completedCycles: 0
+  };
+}
+
+function urlMatchesPatternSw(tabUrl, pattern) {
+  if (!tabUrl || !pattern) return false;
+  return String(tabUrl).toLowerCase().includes(String(pattern).trim().toLowerCase());
+}
+
+function findMatchingTaskForActiveTabSw(activeTab, allWindowTabs, todayTasks) {
+  if (!activeTab?.url) return null;
+  const pending = (todayTasks || []).filter(t => !t.done && t.tabRules?.patterns?.length > 0);
+  for (const task of pending) {
+    const patterns = task.tabRules.patterns;
+    const activeMatches = patterns.some(p => urlMatchesPatternSw(activeTab.url, p));
+    if (!activeMatches) continue;
+    if (task.tabRules.matchMode === 'ALL') {
+      const allOpen = patterns.every(p => allWindowTabs.some(t => urlMatchesPatternSw(t.url, p)));
+      if (allOpen) return task;
+    } else {
+      return task;
+    }
+  }
+  return null;
+}
+
+async function broadcastPomodoroToTabs(payload) {
+  try {
+    const tabs = await chrome.tabs.query({});
+    for (const tab of tabs) {
+      if (tab.id && /^https?:|^file:/i.test(tab.url || '')) {
+        chrome.tabs.sendMessage(tab.id, payload).catch(() => {});
+      }
+    }
+  } catch (_) {}
+}
+
+function commitElapsedOnActiveTask(tasks, pomoState) {
+  if (pomoState.status !== 'running' || !pomoState.activeTaskId || !pomoState.startedAt) return tasks;
+  const deltaSec = Math.max(0, Math.round((Date.now() - pomoState.startedAt) / 1000));
+  if (deltaSec <= 0) return tasks;
+  return tasks.map(t => (t.id === pomoState.activeTaskId ? { ...t, elapsedSec: (t.elapsedSec || 0) + deltaSec } : t));
+}
+
+async function setPomodoroEnabledState(enabled) {
+  await chrome.storage.local.set({ 'maciota.pomodoroEnabled': enabled });
+  if (enabled) {
+    chrome.alarms.create(ALARM_POMO_DRIFT, { periodInMinutes: 30 });
+  } else {
+    await chrome.alarms.clear(ALARM_POMO_DRIFT);
+    await chrome.alarms.clear(ALARM_POMO_DONE);
+    const { 'maciota.pomodoroState': cur } = await chrome.storage.local.get(['maciota.pomodoroState']);
+    if (cur && cur.status === 'running') {
+      const rem = cur.endTime ? Math.max(0, cur.endTime - Date.now()) : cur.remainingMs;
+      await chrome.storage.local.set({
+        'maciota.pomodoroState': { ...cur, status: 'paused', endTime: null, startedAt: null, remainingMs: rem }
+      });
+    }
+  }
+  await broadcastPomodoroToTabs({ action: 'POMODORO_STATE_UPDATED' });
+  return { success: true, enabled };
+}
+
+async function handlePomodoroControl(req) {
+  const data = await chrome.storage.local.get(['maciota.pomodoroState', 'maciota.pomodoroTasks']);
+  let tasks = Array.isArray(data['maciota.pomodoroTasks']) ? data['maciota.pomodoroTasks'] : [];
+  let st = { ...getDefaultPomodoroState(), ...(data['maciota.pomodoroState'] || {}) };
+  const today = getTodayIsoDateSw();
+  const todayPending = tasks.filter(t => t.dueDate === today && !t.done);
+
+  if (req.command === 'toggleDone' && req.taskId) {
+    tasks = tasks.map(t => (t.id === req.taskId ? { ...t, done: !t.done } : t));
+    await chrome.storage.local.set({ 'maciota.pomodoroTasks': tasks });
+    await broadcastPomodoroToTabs({ action: 'POMODORO_STATE_UPDATED', tasks, state: st });
+    return { success: true, tasks, state: st };
+  }
+
+  if (req.command === 'selectTask' && req.taskId) {
+    tasks = commitElapsedOnActiveTask(tasks, st);
+    const target = tasks.find(t => t.id === req.taskId);
+    const durMs = Math.max(1, target?.durationMin || 25) * 60 * 1000;
+    const wasRunning = st.status === 'running';
+    st = {
+      ...st,
+      mode: 'focus',
+      activeTaskId: req.taskId,
+      totalMs: durMs,
+      remainingMs: durMs,
+      startedAt: wasRunning ? Date.now() : null,
+      endTime: wasRunning ? Date.now() + durMs : null
+    };
+    if (wasRunning) {
+      chrome.alarms.create(ALARM_POMO_DONE, { when: st.endTime });
+    }
+  } else if (req.command === 'start') {
+    let activeTask = tasks.find(t => t.id === st.activeTaskId && !t.done) || todayPending[0] || null;
+    const durMs = st.status === 'paused' && st.remainingMs > 0
+      ? st.remainingMs
+      : Math.max(1, activeTask?.durationMin || 25) * 60 * 1000;
+    st = {
+      ...st,
+      status: 'running',
+      activeTaskId: activeTask ? activeTask.id : st.activeTaskId,
+      totalMs: st.status === 'paused' ? (st.totalMs || durMs) : durMs,
+      remainingMs: durMs,
+      startedAt: Date.now(),
+      endTime: Date.now() + durMs
+    };
+    chrome.alarms.create(ALARM_POMO_DONE, { when: st.endTime });
+  } else if (req.command === 'pause') {
+    tasks = commitElapsedOnActiveTask(tasks, st);
+    const rem = st.endTime ? Math.max(0, st.endTime - Date.now()) : st.remainingMs;
+    st = { ...st, status: 'paused', remainingMs: rem, endTime: null, startedAt: null };
+    await chrome.alarms.clear(ALARM_POMO_DONE);
+  } else if (req.command === 'stop') {
+    tasks = commitElapsedOnActiveTask(tasks, st);
+    const activeTask = tasks.find(t => t.id === st.activeTaskId);
+    const resetMs = Math.max(1, activeTask?.durationMin || 25) * 60 * 1000;
+    st = { ...st, status: 'idle', mode: 'focus', remainingMs: resetMs, totalMs: resetMs, endTime: null, startedAt: null };
+    await chrome.alarms.clear(ALARM_POMO_DONE);
+  } else if (req.command === 'next') {
+    tasks = commitElapsedOnActiveTask(tasks, st);
+    await chrome.alarms.clear(ALARM_POMO_DONE);
+    if (st.mode === 'focus') {
+      const nextCycles = (st.completedCycles || 0) + 1;
+      const isLong = nextCycles % 4 === 0;
+      const breakMs = (isLong ? 15 : 5) * 60 * 1000;
+      st = {
+        ...st,
+        status: 'idle',
+        mode: isLong ? 'longBreak' : 'shortBreak',
+        completedCycles: nextCycles,
+        remainingMs: breakMs,
+        totalMs: breakMs,
+        endTime: null,
+        startedAt: null
+      };
+    } else {
+      const idx = todayPending.findIndex(t => t.id === st.activeTaskId);
+      const nextTask = todayPending[(idx + 1) % Math.max(1, todayPending.length)] || null;
+      const focusMs = Math.max(1, nextTask?.durationMin || 25) * 60 * 1000;
+      st = {
+        ...st,
+        status: 'idle',
+        mode: 'focus',
+        activeTaskId: nextTask ? nextTask.id : null,
+        remainingMs: focusMs,
+        totalMs: focusMs,
+        endTime: null,
+        startedAt: null
+      };
+    }
+  }
+
+  await chrome.storage.local.set({ 'maciota.pomodoroTasks': tasks, 'maciota.pomodoroState': st });
+  await broadcastPomodoroToTabs({ action: 'POMODORO_STATE_UPDATED', tasks, state: st });
+  return { success: true, tasks, state: st };
+}
+
+async function handlePomodoroBlockDone() {
+  const { 'maciota.pomodoroEnabled': enabled } = await chrome.storage.local.get(['maciota.pomodoroEnabled']);
+  if (!enabled) return;
+  const res = await handlePomodoroControl({ command: 'next' });
+  const [activeTab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+  if (activeTab?.id) {
+    chrome.tabs.sendMessage(activeTab.id, {
+      action: 'POMODORO_BALLOON',
+      kind: 'block-done',
+      mode: res.state?.mode || 'shortBreak'
+    }).catch(() => {});
+  }
+}
+
+async function handlePomodoroDriftCheck() {
+  const data = await chrome.storage.local.get(['maciota.pomodoroEnabled', 'maciota.pomodoroTasks', 'maciota.pomodoroState']);
+  if (!data['maciota.pomodoroEnabled']) return;
+  const tasks = Array.isArray(data['maciota.pomodoroTasks']) ? data['maciota.pomodoroTasks'] : [];
+  const st = data['maciota.pomodoroState'] || getDefaultPomodoroState();
+  const pendingToday = tasks.filter(t => t.dueDate === getTodayIsoDateSw() && !t.done);
+  if (pendingToday.length === 0) return;
+
+  const [activeTab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+  if (!activeTab?.id) return;
+  const windowTabs = await chrome.tabs.query({ windowId: activeTab.windowId });
+  const isLinked = Boolean(findMatchingTaskForActiveTabSw(activeTab, windowTabs, pendingToday));
+  const isRunningToday = st.status === 'running' && pendingToday.some(t => t.id === st.activeTaskId);
+
+  if (!isLinked && !isRunningToday) {
+    const nextTask = pendingToday[0];
+    chrome.tabs.sendMessage(activeTab.id, {
+      action: 'POMODORO_BALLOON',
+      kind: 'drift-reminder',
+      title: nextTask.title,
+      moment: nextTask.moment
+    }).catch(() => {});
+  }
+}
+
+async function evaluateActiveTabForPomodoro(tabId) {
+  const data = await chrome.storage.local.get(['maciota.pomodoroEnabled', 'maciota.pomodoroTasks', 'maciota.pomodoroState']);
+  if (!data['maciota.pomodoroEnabled']) return;
+  const tasks = Array.isArray(data['maciota.pomodoroTasks']) ? data['maciota.pomodoroTasks'] : [];
+  const todayTasks = tasks.filter(t => t.dueDate === getTodayIsoDateSw() && !t.done);
+  if (todayTasks.length === 0) return;
+
+  let activeTab;
+  try { activeTab = await chrome.tabs.get(tabId); } catch (_) { return; }
+  if (!activeTab?.url || !/^https?:/i.test(activeTab.url)) return;
+
+  const windowTabs = await chrome.tabs.query({ windowId: activeTab.windowId });
+  const matched = findMatchingTaskForActiveTabSw(activeTab, windowTabs, todayTasks);
+  if (!matched) return;
+
+  let st = { ...getDefaultPomodoroState(), ...(data['maciota.pomodoroState'] || {}) };
+  if (matched.id === st.activeTaskId && st.status === 'running') return;
+
+  const updatedTasks = commitElapsedOnActiveTask(tasks, st);
+  const durMs = Math.max(1, matched.durationMin || 25) * 60 * 1000;
+  st = {
+    ...st,
+    status: 'running',
+    mode: 'focus',
+    activeTaskId: matched.id,
+    totalMs: durMs,
+    remainingMs: durMs,
+    startedAt: Date.now(),
+    endTime: Date.now() + durMs
+  };
+  chrome.alarms.create(ALARM_POMO_DONE, { when: st.endTime });
+  await chrome.storage.local.set({ 'maciota.pomodoroTasks': updatedTasks, 'maciota.pomodoroState': st });
+  await broadcastPomodoroToTabs({ action: 'POMODORO_STATE_UPDATED', tasks: updatedTasks, state: st });
+
+  chrome.tabs.sendMessage(tabId, {
+    action: 'POMODORO_BALLOON',
+    kind: 'context-switch',
+    title: matched.title,
+    moment: matched.moment,
+    durationMin: matched.durationMin
+  }).catch(() => {});
+}
+
+chrome.tabs.onActivated.addListener((activeInfo) => {
+  evaluateActiveTabForPomodoro(activeInfo.tabId);
+});
+
+chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
+  if (tab?.active && (changeInfo.url || changeInfo.status === 'complete')) {
+    evaluateActiveTabForPomodoro(tabId);
+  }
+});
+
+chrome.windows.onFocusChanged.addListener(async (windowId) => {
+  if (windowId === chrome.windows.WINDOW_ID_NONE) return;
+  try {
+    const [tab] = await chrome.tabs.query({ active: true, windowId });
+    if (tab?.id) evaluateActiveTabForPomodoro(tab.id);
+  } catch (_) {}
+});
+
+async function fetchPomodoroFeedUrl(rawUrl) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 5000);
+  try {
+    const res = await fetch(rawUrl, { method: 'GET', cache: 'no-store', signal: controller.signal });
+    if (!res.ok) return { success: false, error: `HTTP ${res.status}` };
+    const ct = (res.headers.get('content-type') || '').toLowerCase();
+    const text = await res.text();
+    if (ct.includes('json') || text.trim().startsWith('[') || text.trim().startsWith('{')) {
+      const parsed = JSON.parse(text);
+      const items = Array.isArray(parsed) ? parsed : (Array.isArray(parsed.tasks) ? parsed.tasks : (Array.isArray(parsed.items) ? parsed.items : []));
+      return { success: true, format: 'json', items };
+    }
+    return { success: true, format: 'xml', rawText: text.slice(0, 120000) };
+  } catch (err) {
+    return { success: false, error: err?.message || 'Feed error' };
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 async function fetchAgenticEndpoint(url, options = {}) {
   const timeoutMs = options.timeoutMs || 4500;
