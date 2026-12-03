@@ -1,5 +1,5 @@
 
-// Maciota Technical SEO v2.15.2 - Content Script
+// Maciota Technical SEO v2.15.3 - Content Script
 // Real-time, ultra-lightweight SEO Subtitle HUD & Full Audit Engine
 
 (function () {
@@ -4681,17 +4681,32 @@ const state = {
   }
 
   function sendPomodoroControl(command, extra = {}) {
-    if (!isContextValid()) return;
-    chrome.runtime.sendMessage({ action: 'POMODORO_CONTROL', command, ...extra }, (res) => {
-      if (chrome.runtime.lastError || !res) return;
-      if (Array.isArray(res.tasks)) pomodoroTasksCache = res.tasks;
-      if (res.state) pomodoroStateCache = { ...pomodoroStateCache, ...res.state };
-      updateHudView();
-      startPomodoroUiTick();
-      if (state.isModalOpen && activeModalTabId === 'tab-pomodoro') {
-        loadPomodoroTabContent(shadowRoot && shadowRoot.getElementById('tab-pomodoro'));
-      }
-    });
+    const isEn = getActiveLanguage() === 'en';
+    if (!isContextValid()) {
+      showToast(isEn ? 'Extension updated. Reload this page (F5) to reconnect.' : 'Extensão atualizada. Recarregue a página (F5) para reconectar.');
+      return;
+    }
+    try {
+      chrome.runtime.sendMessage({ action: 'POMODORO_CONTROL', command, ...extra }, (res) => {
+        if (chrome.runtime.lastError || !res) {
+          if (chrome.runtime.lastError?.message?.includes('context invalidated')) {
+            showToast(isEn ? 'Extension updated. Reload this page (F5) to reconnect.' : 'Extensão atualizada. Recarregue a página (F5) para reconectar.');
+          }
+          return;
+        }
+        if (Array.isArray(res.tasks)) pomodoroTasksCache = res.tasks;
+        if (res.state) pomodoroStateCache = { ...pomodoroStateCache, ...res.state };
+        if (!pomodoroStateCache.overtimeSince) restorePomodoroTabTitle();
+        updateHudView();
+        updatePomodoroHudTicker();
+        startPomodoroUiTick();
+        if (state.isModalOpen && activeModalTabId === 'tab-pomodoro') {
+          loadPomodoroTabContent(shadowRoot && shadowRoot.getElementById('tab-pomodoro'));
+        }
+      });
+    } catch (_) {
+      showToast(isEn ? 'Extension updated. Reload this page (F5) to reconnect.' : 'Extensão atualizada. Recarregue a página (F5) para reconectar.');
+    }
   }
 
   function renderPomodoroHudHtml() {
@@ -11988,7 +12003,7 @@ function getModalSkeletonHtml() {
       } catch (_) { }
     });
 
-    console.log('%c[Maciota Technical SEO v2.15.2] Barra inicializada. Pressione Alt+S para alternar exibição.', 'color:#facc15; font-weight:bold;');
+    console.log('%c[Maciota Technical SEO v2.15.3] Barra inicializada. Pressione Alt+S para alternar exibição.', 'color:#facc15; font-weight:bold;');
   }
 
   if (document.readyState === 'complete' || document.readyState === 'interactive') {
