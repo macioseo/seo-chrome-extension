@@ -1,5 +1,5 @@
 
-// Maciota Technical SEO v2.13.3 - Content Script
+// Maciota Technical SEO v2.13.4 - Content Script
 // Real-time, ultra-lightweight SEO Subtitle HUD & Full Audit Engine
 
 (function () {
@@ -4681,7 +4681,7 @@ const state = {
       <div class="hud-pomo-wrap" id="hud-pomo-wrap">
         <button type="button" class="hud-btn hud-pomo-clock-btn" id="hud-pomo-clock-btn" title="${escapeHtml(clockTitle)}" aria-label="${escapeHtml(clockTitle)}">
           <svg width="14" height="14" viewBox="0 0 15 15" fill="none" aria-hidden="true"><path d="M7.5 1.5a6 6 0 1 0 0 12 6 6 0 0 0 0-12Zm0 1a5 5 0 1 1 0 10 5 5 0 0 1 0-10Zm-.5 2v3.25l2.25 1.35.5-.86-1.75-1.04V4.5H7Z" fill="currentColor"/></svg>
-          <span id="hud-pomo-time" style="font-family:var(--font-mono); font-weight:700; font-size:13px;">${formatCountdownMmSs(rem)}</span>
+          <span id="hud-pomo-time" style="font-family:var(--font-mono); font-variant-numeric:tabular-nums; font-weight:700; font-size:13px; display:inline-block; width:54px; text-align:center; white-space:nowrap; flex-shrink:0;">${formatCountdownMmSs(rem)}</span>
           <span class="hud-pomo-progress" aria-hidden="true"><span class="hud-pomo-progress-fill" id="hud-pomo-progress-fill" style="width:${pct}%"></span></span>
         </button>
         <button type="button" class="hud-btn hud-pomo-ctrl-btn" id="hud-pomo-play-btn" title="${isRunning ? (isEn ? 'Pause' : 'Pausar') : (isEn ? 'Start' : 'Iniciar')}" aria-label="${isRunning ? 'Pause' : 'Play'}">
@@ -10317,32 +10317,6 @@ function getModalSkeletonHtml() {
     if (selPersistCooldown) {
       selPersistCooldown.addEventListener('change', () => {
         saveSettings({ persistentCooldownMin: Number(selPersistCooldown.value) });
-        showToast(`Espera entre páginas: ${selPersistCooldown.selectedOptions[0]?.text}`);
-      });
-    }
-
-    const chkApps = shadowRoot.getElementById('modal-chk-apps-bar');
-    if (chkApps) {
-      chkApps.addEventListener('change', () => {
-        saveSettings({ showAppsBar: chkApps.checked });
-      });
-    }
-
-    const chkMeasureInp = shadowRoot.getElementById('modal-chk-measure-inp');
-    if (chkMeasureInp) {
-      chkMeasureInp.addEventListener('change', () => {
-        currentSettings.measureLiveInp = Boolean(chkMeasureInp.checked);
-        saveSettings({ measureLiveInp: currentSettings.measureLiveInp });
-        showToast(currentSettings.measureLiveInp
-          ? 'Medição de cliques ativada!'
-          : 'Modo leve ativado (apenas INP do carregamento)');
-      });
-    }
-
-    const chkSettingsLab = shadowRoot.getElementById('modal-chk-webperf-lab');
-    if (chkSettingsLab) {
-      chkSettingsLab.addEventListener('change', () => {
-        currentSettings.webperfLabEnabled = Boolean(chkSettingsLab.checked);
         saveSettings({ webperfLabEnabled: currentSettings.webperfLabEnabled });
         const vitalsChk = shadowRoot.getElementById('chk-toggle-webperf-lab');
         if (vitalsChk) vitalsChk.checked = currentSettings.webperfLabEnabled;
@@ -11880,7 +11854,7 @@ function getModalSkeletonHtml() {
       } catch (_) { }
     });
 
-    console.log('%c[Maciota Technical SEO v2.13.3] Barra inicializada. Pressione Alt+S para alternar exibição.', 'color:#facc15; font-weight:bold;');
+    console.log('%c[Maciota Technical SEO v2.13.4] Barra inicializada. Pressione Alt+S para alternar exibição.', 'color:#facc15; font-weight:bold;');
   }
 
   if (document.readyState === 'complete' || document.readyState === 'interactive') {
