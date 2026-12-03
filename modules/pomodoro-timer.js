@@ -1,4 +1,4 @@
-// Maciota Technical SEO v2.13.0 - Pomodoro & Tasks Module (Lazy-Loaded)
+// Maciota Technical SEO v2.13.1 - Pomodoro & Tasks Module (Lazy-Loaded)
 // Zero-overhead when disabled. Supports Momentos, MD/JSON/RSS-Atom intake, and Tab-Linked Auto-Tracking.
 
 export const MOMENTS = ['Planejamento', 'Raciocínio', 'Mecânico', 'Comunicação'];
@@ -196,8 +196,10 @@ export function renderTodayPopoverHtml(tasks = [], pomoState = {}, lang = 'pt-BR
   const pendingCount = todayTasks.filter((t) => !t.done).length;
 
   const rowsHtml = todayTasks.length === 0
-    ? `<div style="padding:12px; font-size:13px; color:var(--text-2); text-align:center;">
-        ${isEn ? 'No tasks scheduled for today. Open the Pomodoro tab in Details to add or import.' : 'Nenhuma tarefa programada para hoje. Abra a aba Pomodoro em Detalhes para adicionar ou importar.'}
+    ? `<div style="padding:12px; font-size:13px; color:var(--text-2); text-align:center; line-height:1.45;">
+        ${isEn
+          ? 'No tasks registered in the dashboard for today. Open <strong>Details → Pomodoro &amp; Tasks</strong> to add or import.'
+          : 'Nenhuma tarefa foi cadastrada no dashboard para hoje. Abra <strong>Detalhes → Pomodoro &amp; Tarefas</strong> para cadastrar ou importar.'}
        </div>`
     : todayTasks.map((t) => {
         const isActive = pomoState?.activeTaskId === t.id;
