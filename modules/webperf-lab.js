@@ -1,4 +1,4 @@
-// Maciota Technical SEO v2.10.1 - WebPerf Lab (Lazy-Loaded Advanced Diagnostics Module)
+// Maciota Technical SEO v2.10.2 - WebPerf Lab (Lazy-Loaded Advanced Diagnostics Module)
 // Diagnostics inspired by and aligned with nucliweb/webperf-snippets (Joan León & WebPerf team)
 // License: MIT — https://github.com/nucliweb/webperf-snippets
 
