@@ -1,5 +1,5 @@
 
-// Maciota Technical SEO v2.12.2 - Content Script
+// Maciota Technical SEO v2.12.3 - Content Script
 // Real-time, ultra-lightweight SEO Subtitle HUD & Full Audit Engine
 
 (function () {
@@ -4219,13 +4219,14 @@ const state = {
   let pomodoroModulePromise = null;
   let pomodoroTasksCache = [];
   let pomodoroStateCache = {
-    running: false,
+    status: 'idle',
     mode: 'focus',
-    remainingSec: 25 * 60,
-    totalSec: 25 * 60,
-    endTimestamp: null,
+    remainingMs: 25 * 60 * 1000,
+    totalMs: 25 * 60 * 1000,
+    endTime: null,
+    startedAt: null,
     activeTaskId: null,
-    completedBlocks: 0
+    completedCycles: 0
   };
   let pomodoroUiTickId = null;
   let crosstagMinuteTickId = null;
@@ -4296,11 +4297,19 @@ const state = {
     return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
   }
 
+  function isPomodoroRunning() {
+    return pomodoroStateCache.status === 'running';
+  }
+
   function getPomodoroRemainingSec() {
-    if (pomodoroStateCache.running && pomodoroStateCache.endTimestamp) {
-      return Math.max(0, Math.ceil((pomodoroStateCache.endTimestamp - Date.now()) / 1000));
+    if (pomodoroStateCache.status === 'running' && pomodoroStateCache.endTime) {
+      return Math.max(0, Math.ceil((pomodoroStateCache.endTime - Date.now()) / 1000));
     }
-    return Math.max(0, Math.floor(Number(pomodoroStateCache.remainingSec) || 0));
+    return Math.max(0, Math.floor((Number(pomodoroStateCache.remainingMs) || 0) / 1000));
+  }
+
+  function getPomodoroTotalSec() {
+    return Math.max(1, Math.floor((Number(pomodoroStateCache.totalMs) || (25 * 60 * 1000)) / 1000));
   }
 
   async function ensurePomodoroModuleLoaded() {
@@ -4326,11 +4335,11 @@ const state = {
   function syncPomodoroStateFromStorage(callback) {
     if (!isContextValid()) return;
     try {
-      chrome.storage.local.get(['maciotaPomodoroTasks', 'maciotaPomodoroState'], (res) => {
+      chrome.storage.local.get(['maciota.pomodoroTasks', 'maciota.pomodoroState'], (res) => {
         if (chrome.runtime.lastError) return;
-        if (Array.isArray(res.maciotaPomodoroTasks)) pomodoroTasksCache = res.maciotaPomodoroTasks;
-        if (res.maciotaPomodoroState && typeof res.maciotaPomodoroState === 'object') {
-          pomodoroStateCache = { ...pomodoroStateCache, ...res.maciotaPomodoroState };
+        if (Array.isArray(res['maciota.pomodoroTasks'])) pomodoroTasksCache = res['maciota.pomodoroTasks'];
+        if (res['maciota.pomodoroState'] && typeof res['maciota.pomodoroState'] === 'object') {
+          pomodoroStateCache = { ...pomodoroStateCache, ...res['maciota.pomodoroState'] };
         }
         if (typeof callback === 'function') callback();
       });
@@ -4342,9 +4351,9 @@ const state = {
       clearInterval(pomodoroUiTickId);
       pomodoroUiTickId = null;
     }
-    if (!currentSettings.pomodoroEnabled || !pomodoroStateCache.running) return;
+    if (!currentSettings.pomodoroEnabled || !isPomodoroRunning()) return;
     pomodoroUiTickId = setInterval(() => {
-      if (!currentSettings.pomodoroEnabled || !pomodoroStateCache.running) {
+      if (!currentSettings.pomodoroEnabled || !isPomodoroRunning()) {
         clearInterval(pomodoroUiTickId);
         pomodoroUiTickId = null;
         return;
@@ -4379,7 +4388,7 @@ const state = {
     if (timeEl) timeEl.textContent = formatCountdownMmSs(rem);
     const fillEl = shadowRoot.getElementById('hud-pomo-progress-fill');
     if (fillEl) {
-      const total = Math.max(1, Number(pomodoroStateCache.totalSec) || 1500);
+      const total = getPomodoroTotalSec();
       const pct = Math.max(0, Math.min(100, Math.round(((total - rem) / total) * 100)));
       fillEl.style.width = `${pct}%`;
     }
@@ -4464,9 +4473,9 @@ const state = {
     const lang = getActiveLanguage();
     const isEn = lang === 'en';
     const rem = getPomodoroRemainingSec();
-    const total = Math.max(1, Number(pomodoroStateCache.totalSec) || 1500);
+    const total = getPomodoroTotalSec();
     const pct = Math.max(0, Math.min(100, Math.round(((total - rem) / total) * 100)));
-    const isRunning = Boolean(pomodoroStateCache.running);
+    const isRunning = isPomodoroRunning();
     const activeTask = pomodoroTasksCache.find(tk => tk.id === pomodoroStateCache.activeTaskId);
     const clockTitle = activeTask
       ? `${activeTask.title} (${isEn ? "Click for today's tasks" : 'Clique para tarefas de hoje'})`
@@ -4757,7 +4766,7 @@ const state = {
         }
         if (e.target.closest('#hud-pomo-play-btn')) {
           e.stopPropagation();
-          sendPomodoroControl(pomodoroStateCache.running ? 'pause' : 'start');
+          sendPomodoroControl(isPomodoroRunning() ? 'pause' : 'start');
           return;
         }
         if (e.target.closest('#hud-pomo-stop-btn')) {
@@ -7208,10 +7217,10 @@ function getModalSkeletonHtml() {
       return;
     }
 
-    chrome.storage.local.get(['maciotaPomodoroTasks', 'maciotaPomodoroState', 'maciotaPomodoroFeedUrl'], (res) => {
-      if (Array.isArray(res.maciotaPomodoroTasks)) pomodoroTasksCache = res.maciotaPomodoroTasks;
-      if (res.maciotaPomodoroState) pomodoroStateCache = { ...pomodoroStateCache, ...res.maciotaPomodoroState };
-      if (typeof res.maciotaPomodoroFeedUrl === 'string') cachedPomodoroFeedUrl = res.maciotaPomodoroFeedUrl;
+    chrome.storage.local.get(['maciota.pomodoroTasks', 'maciota.pomodoroState', 'maciota.pomodoroFeedUrl'], (res) => {
+      if (Array.isArray(res['maciota.pomodoroTasks'])) pomodoroTasksCache = res['maciota.pomodoroTasks'];
+      if (res['maciota.pomodoroState']) pomodoroStateCache = { ...pomodoroStateCache, ...res['maciota.pomodoroState'] };
+      if (typeof res['maciota.pomodoroFeedUrl'] === 'string') cachedPomodoroFeedUrl = res['maciota.pomodoroFeedUrl'];
 
       pane.innerHTML = mod.renderPomodoroTabHtml({
         enabled: Boolean(currentSettings.pomodoroEnabled),
@@ -7274,7 +7283,7 @@ function getModalSkeletonHtml() {
           };
           const updated = [...pomodoroTasksCache, newTask];
           pomodoroTasksCache = updated;
-          chrome.storage.local.set({ maciotaPomodoroTasks: updated }, () => {
+          chrome.storage.local.set({ 'maciota.pomodoroTasks': updated }, () => {
             loadPomodoroTabContent(pane);
             showToast(isEn ? 'Task added!' : 'Tarefa adicionada!');
           });
@@ -7298,7 +7307,7 @@ function getModalSkeletonHtml() {
           const id = btn.dataset.taskId;
           const updated = pomodoroTasksCache.filter(t => t.id !== id);
           pomodoroTasksCache = updated;
-          chrome.storage.local.set({ maciotaPomodoroTasks: updated }, () => {
+          chrome.storage.local.set({ 'maciota.pomodoroTasks': updated }, () => {
             loadPomodoroTabContent(pane);
           });
         });
@@ -7310,22 +7319,24 @@ function getModalSkeletonHtml() {
           const feedUrl = (pane.querySelector('#pomo-feed-url')?.value || '').trim();
           if (!feedUrl) return;
           cachedPomodoroFeedUrl = feedUrl;
-          chrome.storage.local.set({ maciotaPomodoroFeedUrl: feedUrl });
+          chrome.storage.local.set({ 'maciota.pomodoroFeedUrl': feedUrl });
           btnSyncFeed.disabled = true;
           chrome.runtime.sendMessage({ action: 'FETCH_POMODORO_FEED', url: feedUrl }, (resp) => {
             btnSyncFeed.disabled = false;
-            if (chrome.runtime.lastError || !resp || !resp.ok) {
+            if (chrome.runtime.lastError || !resp || !resp.success) {
               showToast(isEn ? 'Failed to fetch feed.' : 'Erro ao buscar feed.');
               return;
             }
-            const parsed = mod.parseTasksFromFeedPayload(resp.body, resp.contentType);
+            const payload = resp.format === 'json' ? JSON.stringify(resp.items || []) : (resp.rawText || '');
+            const ctype = resp.format === 'json' ? 'application/json' : 'application/xml';
+            const parsed = mod.parseTasksFromFeedPayload(payload, ctype);
             if (!parsed.length) {
               showToast(isEn ? 'No tasks found in feed.' : 'Nenhuma tarefa encontrada no feed.');
               return;
             }
             const updated = [...pomodoroTasksCache, ...parsed];
             pomodoroTasksCache = updated;
-            chrome.storage.local.set({ maciotaPomodoroTasks: updated }, () => {
+            chrome.storage.local.set({ 'maciota.pomodoroTasks': updated }, () => {
               loadPomodoroTabContent(pane);
               showToast(isEn ? `Imported ${parsed.length} task(s)!` : `${parsed.length} tarefa(s) importada(s)!`);
             });
@@ -7344,7 +7355,7 @@ function getModalSkeletonHtml() {
           }
           const updated = [...pomodoroTasksCache, ...parsed];
           pomodoroTasksCache = updated;
-          chrome.storage.local.set({ maciotaPomodoroTasks: updated }, () => {
+          chrome.storage.local.set({ 'maciota.pomodoroTasks': updated }, () => {
             loadPomodoroTabContent(pane);
             showToast(isEn ? `Imported ${parsed.length} task(s)!` : `${parsed.length} tarefa(s) importada(s)!`);
           });
@@ -11629,7 +11640,7 @@ function getModalSkeletonHtml() {
       } catch (_) { }
     });
 
-    console.log('%c[Maciota Technical SEO v2.12.2] Barra inicializada. Pressione Alt+S para alternar exibição.', 'color:#facc15; font-weight:bold;');
+    console.log('%c[Maciota Technical SEO v2.12.3] Barra inicializada. Pressione Alt+S para alternar exibição.', 'color:#facc15; font-weight:bold;');
   }
 
   if (document.readyState === 'complete' || document.readyState === 'interactive') {
