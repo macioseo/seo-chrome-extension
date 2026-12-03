@@ -1,5 +1,5 @@
 
-// Maciota Technical SEO v2.12.0 - Content Script
+// Maciota Technical SEO v2.12.1 - Content Script
 // Real-time, ultra-lightweight SEO Subtitle HUD & Full Audit Engine
 
 (function () {
@@ -4280,7 +4280,7 @@ const state = {
       ? String(currentSettings.crosstagPrefix)
       : '++';
     const matchedRule = resolveMatchedCrosstagRule();
-    const tabText = String((matchedRule && matchedRule.text) || currentSettings.crosstagSuffix || '').trim().replace(/\s+/g, '');
+    const tabText = matchedRule ? String(matchedRule.text || '').trim().replace(/\s+/g, '') : '';
     const userText = String(currentSettings.crosstagUser || '').trim().replace(/\s+/g, '');
     let tail = '';
     if (tabText && userText) tail = `${tabText}-${userText}`;
@@ -7363,13 +7363,12 @@ function getModalSkeletonHtml() {
     const matchedRule = resolveMatchedCrosstagRule();
     const preview = formatCrosstagCode();
     const prefix = (currentSettings.crosstagPrefix !== undefined && currentSettings.crosstagPrefix !== null) ? currentSettings.crosstagPrefix : '++';
-    const suffix = currentSettings.crosstagSuffix || '';
     const crosstagUser = currentSettings.crosstagUser || '';
     const rules = Array.isArray(currentSettings.crosstagTabRules) ? currentSettings.crosstagTabRules : [];
     const currentHost = window.location.hostname || '';
 
     const rulesHtml = rules.length === 0
-      ? `<div style="padding:10px; font-size:13px; color:var(--text-muted);">${isEn ? 'No tab-linked rules configured yet. Using fallback text.' : 'Nenhuma regra de aba configurada. Usando texto padrão.'}</div>`
+      ? `<div style="padding:10px; font-size:13px; color:var(--text-muted);">${isEn ? 'No tab-linked rules configured. Without a match, only numeric data (and optional user) is shown.' : 'Nenhuma regra de aba configurada. Sem correspondência, apenas os dados numéricos (e usuário opcional) são exibidos.'}</div>`
       : rules.map((r) => {
           const isMatched = matchedRule && matchedRule.id === r.id;
           return `
@@ -7403,7 +7402,7 @@ function getModalSkeletonHtml() {
           <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap; padding:10px 12px; background:var(--chip); border:1px solid var(--border); border-radius:8px;">
             <span style="font-size:13px; color:var(--text-2);">${isEn ? 'Live Crosstag:' : 'Crosstag Atual:'}</span>
             <code id="crosstag-tab-preview" style="font-size:16px; font-weight:700; color:var(--accent); font-family:var(--font-mono);">${escapeHtml(preview)}</code>
-            <span style="font-size:12px; color:var(--text-2);">${matchedRule ? `(${isEn ? 'Matched tab rule:' : 'Regra da aba:'} <strong>${escapeHtml(matchedRule.text)}</strong>)` : `(${isEn ? 'Fallback mode' : 'Modo padrão'})`}</span>
+            <span style="font-size:12px; color:var(--text-2);">${matchedRule ? `(${isEn ? 'Matched tab rule:' : 'Regra da aba:'} <strong>${escapeHtml(matchedRule.text)}</strong>)` : `(${isEn ? 'No matching rule — clean numeric' : 'Sem regra correspondente — limpo'})`}</span>
             <button type="button" id="crosstag-tab-copy-btn" class="action-btn action-btn-primary" style="min-height:32px; padding:4px 12px; font-size:13px; margin-left:auto;">
               ${isEn ? '📋 Copy Plain Text' : '📋 Copiar Sem Formatação'}
             </button>
@@ -7412,18 +7411,14 @@ function getModalSkeletonHtml() {
 
         <div class="audit-card">
           <div class="audit-card-title"><span>⚙️ ${isEn ? 'User &amp; Base Structure' : 'Usuário &amp; Estrutura Base'}</span></div>
-          <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap:10px;">
+          <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap:10px;">
             <div>
               <label style="display:block; font-size:12px; color:var(--text-2); margin-bottom:4px;">${isEn ? 'Prefix (e.g. ++)' : 'Prefixo (ex: ++)'}</label>
               <input type="text" id="crosstag-input-prefix" value="${escapeHtml(prefix)}" maxlength="4" class="settings-select" style="width:100%; font-family:var(--font-mono);">
             </div>
             <div>
-              <label style="display:block; font-size:12px; color:var(--text-2); margin-bottom:4px;">${isEn ? 'User / Collaborator (optional)' : 'Usuário / Colaborador (opcional)'}</label>
-              <input type="text" id="crosstag-input-user" value="${escapeHtml(crosstagUser)}" placeholder="ayres" maxlength="20" class="settings-select" style="width:100%; font-family:var(--font-mono);">
-            </div>
-            <div>
-              <label style="display:block; font-size:12px; color:var(--text-2); margin-bottom:4px;">${isEn ? 'Fallback Text (when no tab matches)' : 'Texto Padrão (sem aba vinculada)'}</label>
-              <input type="text" id="crosstag-input-suffix" value="${escapeHtml(suffix)}" placeholder="c15 / geral" maxlength="20" class="settings-select" style="width:100%; font-family:var(--font-mono);">
+              <label style="display:block; font-size:12px; color:var(--text-2); margin-bottom:4px;">${isEn ? 'User / Collaborator (optional — blank = solo/numeric)' : 'Usuário / Colaborador (opcional — vazio = só números)'}</label>
+              <input type="text" id="crosstag-input-user" value="${escapeHtml(crosstagUser)}" placeholder="${isEn ? 'Blank for solo (e.g. ayres)' : 'Vazio se trabalhar sozinho (ex: ayres)'}" maxlength="20" class="settings-select" style="width:100%; font-family:var(--font-mono);">
             </div>
           </div>
         </div>
@@ -7458,9 +7453,9 @@ function getModalSkeletonHtml() {
           </div>
           <div style="font-size:13px; color:var(--text-2); line-height:1.55;">
             <ul style="padding-left:18px; display:flex; flex-direction:column; gap:5px;">
-              <li><strong>${isEn ? 'Client Page (ANY):' : 'Página do Cliente (ANY):'}</strong> ${isEn ? 'URL contains <code>docs.google.com</code> → text <code>c15</code> + user <code>ayres</code> = <code>++2612031225c15-ayres</code>' : 'URL contém <code>docs.google.com</code> → texto <code>c15</code> + usuário <code>ayres</code> = <code>++2612031225c15-ayres</code>'}</li>
-              <li><strong>${isEn ? 'Multi-Tab Combo (ALL):' : 'Combinação de Abas (ALL):'}</strong> ${isEn ? 'Both <code>mail.google.com</code> &amp; <code>web.whatsapp.com</code> open → text <code>suporte</code> + user <code>ayres</code> = <code>++2612031225suporte-ayres</code>' : '<code>mail.google.com</code> e <code>web.whatsapp.com</code> abertas juntas → texto <code>suporte</code> + usuário <code>ayres</code> = <code>++2612031225suporte-ayres</code>'}</li>
-              <li><strong>${isEn ? 'Physical → Digital:' : 'Físico → Digital:'}</strong> ${isEn ? 'Stamp the generated code on printed reports or notebooks and find the exact thread later in any digital tool.' : 'Anote o código gerado em relatórios impressos ou cadernos e localize a thread exata em qualquer ferramenta digital.'}</li>
+              <li><strong>${isEn ? 'Solo / No matching rule:' : 'Sozinho / Sem regra correspondente:'}</strong> ${isEn ? 'Leaves no extra text for easier memorization → <code>++2612031240</code>' : 'Sem texto extra para facilitar a memorização → <code>++2612031240</code>'}</li>
+              <li><strong>${isEn ? 'Client Page (ANY):' : 'Página do Cliente (ANY):'}</strong> ${isEn ? 'URL contains <code>docs.google.com</code> → <code>++2612031240c15</code> (or <code>++2612031240c15-ayres</code> with user set)' : 'URL contém <code>docs.google.com</code> → <code>++2612031240c15</code> (ou <code>++2612031240c15-ayres</code> com usuário)'}</li>
+              <li><strong>${isEn ? 'Multi-Tab Combo (ALL):' : 'Combinação de Abas (ALL):'}</strong> ${isEn ? 'Both <code>mail.google.com</code> &amp; <code>web.whatsapp.com</code> open → <code>++2612031240suporte</code>' : '<code>mail.google.com</code> e <code>web.whatsapp.com</code> abertas juntas → <code>++2612031240suporte</code>'}</li>
             </ul>
           </div>
         </div>
@@ -7484,7 +7479,6 @@ function getModalSkeletonHtml() {
 
     const inpPrefix = pane.querySelector('#crosstag-input-prefix');
     const inpUser = pane.querySelector('#crosstag-input-user');
-    const inpSuffix = pane.querySelector('#crosstag-input-suffix');
     const refreshPreview = () => {
       const prevEl = pane.querySelector('#crosstag-tab-preview');
       if (prevEl) prevEl.textContent = formatCrosstagCode();
@@ -7501,13 +7495,6 @@ function getModalSkeletonHtml() {
       inpUser.addEventListener('input', () => {
         currentSettings.crosstagUser = inpUser.value;
         saveSettings({ crosstagUser: inpUser.value });
-        refreshPreview();
-      });
-    }
-    if (inpSuffix) {
-      inpSuffix.addEventListener('input', () => {
-        currentSettings.crosstagSuffix = inpSuffix.value;
-        saveSettings({ crosstagSuffix: inpSuffix.value });
         refreshPreview();
       });
     }
@@ -7569,8 +7556,7 @@ function getModalSkeletonHtml() {
           if (!merged.some(r => r.id === pr.id)) merged.push(pr);
         }
         currentSettings.crosstagTabRules = merged;
-        if (!currentSettings.crosstagUser) currentSettings.crosstagUser = 'ayres';
-        saveSettings({ crosstagTabRules: merged, crosstagUser: currentSettings.crosstagUser });
+        saveSettings({ crosstagTabRules: merged });
         refreshCrosstagOpenTabRules();
         updateHudView();
         loadCrosstagsTabContent(pane);
@@ -11629,7 +11615,7 @@ function getModalSkeletonHtml() {
       } catch (_) { }
     });
 
-    console.log('%c[Maciota Technical SEO v2.12.0] Barra inicializada. Pressione Alt+S para alternar exibição.', 'color:#facc15; font-weight:bold;');
+    console.log('%c[Maciota Technical SEO v2.12.1] Barra inicializada. Pressione Alt+S para alternar exibição.', 'color:#facc15; font-weight:bold;');
   }
 
   if (document.readyState === 'complete' || document.readyState === 'interactive') {
