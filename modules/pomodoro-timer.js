@@ -1,4 +1,4 @@
-// Maciota Technical SEO v2.13.4 - Pomodoro & Tasks Module (Lazy-Loaded)
+// Maciota Technical SEO v2.14.0 - Pomodoro & Tasks Module (Lazy-Loaded)
 // Zero-overhead when disabled. Supports Momentos, MD/JSON/RSS-Atom intake, and Tab-Linked Auto-Tracking.
 
 export const MOMENTS = ['Planejamento', 'Raciocínio', 'Mecânico', 'Comunicação'];
@@ -235,7 +235,7 @@ export function renderTodayPopoverHtml(tasks = [], pomoState = {}, lang = 'pt-BR
   `;
 }
 
-export function renderPomodoroTabHtml({ enabled, tasks = [], pomoState = {}, scope = 'day', feedUrl = '', alerts = {}, lang = 'pt-BR' }) {
+export function renderPomodoroTabHtml({ enabled, tasks = [], pomoState = {}, scope = 'day', feedUrl = '', alerts = {}, volume = 70, lang = 'pt-BR' }) {
   const isEn = lang === 'en';
   const alertCfg = {
     pulse: alerts.pulse !== false,
@@ -244,6 +244,7 @@ export function renderPomodoroTabHtml({ enabled, tasks = [], pomoState = {}, sco
     balloonActions: alerts.balloonActions !== false,
     tabBadge: alerts.tabBadge !== false
   };
+  const safeVol = Math.max(0, Math.min(100, Number(volume ?? 70)));
   const filtered = filterTasksByScope(tasks, scope);
   const today = getTodayIsoDate();
 
@@ -365,9 +366,16 @@ export function renderPomodoroTabHtml({ enabled, tasks = [], pomoState = {}, sco
       <div class="audit-card">
         <div class="audit-card-title" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
           <span>🔔 ${isEn ? 'Gentle End-of-Block Microinteractions (ADHD-Friendly)' : 'Alertas Suaves ao Zerar (TDAH-Friendly)'}</span>
-          <button type="button" id="pomo-btn-test-sound" class="action-btn action-btn-secondary" style="min-height:28px; padding:2px 10px; font-size:12px;">
-            ${isEn ? '🔊 Test Chime' : '🔊 Testar Som'}
-          </button>
+          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+            <label style="display:inline-flex; align-items:center; gap:6px; font-size:12px; font-weight:600; color:var(--text-2); text-transform:none;">
+              <span>${isEn ? 'Volume:' : 'Altura:'}</span>
+              <input type="range" id="pomo-alert-volume" min="0" max="100" step="5" value="${safeVol}" style="width:90px; cursor:pointer;">
+              <span id="pomo-alert-volume-val" style="min-width:34px; font-family:var(--font-mono); color:var(--text);">${safeVol}%</span>
+            </label>
+            <button type="button" id="pomo-btn-test-sound" class="action-btn action-btn-secondary" style="min-height:28px; padding:2px 10px; font-size:12px;">
+              ${isEn ? '🔊 Test Chime' : '🔊 Testar Som'}
+            </button>
+          </div>
         </div>
         <div style="font-size:12px; color:var(--text-2); margin-bottom:10px;">
           ${isEn

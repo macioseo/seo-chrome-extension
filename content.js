@@ -1,5 +1,5 @@
 
-// Maciota Technical SEO v2.13.4 - Content Script
+// Maciota Technical SEO v2.14.0 - Content Script
 // Real-time, ultra-lightweight SEO Subtitle HUD & Full Audit Engine
 
 (function () {
@@ -70,6 +70,7 @@
       balloonActions: true,
       tabBadge: true
     },
+    pomodoroVolume: 70,
     crosstagEnabled: false,
     crosstagPrefix: '++',
     crosstagSuffix: '',
@@ -4300,6 +4301,9 @@ const state = {
 
   async function playPomodoroChime() {
     if (!getPomodoroAlertCfg().sound) return;
+    const volPct = Math.max(0, Math.min(100, Number(currentSettings.pomodoroVolume ?? 70)));
+    if (volPct <= 0) return;
+    const peakGain = (volPct / 100) * 0.65;
     try {
       const ctx = unlockPomodoroAudio();
       if (!ctx) return;
@@ -4312,15 +4316,15 @@ const state = {
         const startAt = now + idx * 0.14;
         const osc = ctx.createOscillator();
         const gain = ctx.createGain();
-        osc.type = 'sine';
+        osc.type = 'triangle';
         osc.frequency.setValueAtTime(freq, startAt);
         gain.gain.setValueAtTime(0.001, startAt);
-        gain.gain.linearRampToValueAtTime(0.22, startAt + 0.025);
-        gain.gain.exponentialRampToValueAtTime(0.0005, startAt + 0.55);
+        gain.gain.linearRampToValueAtTime(peakGain, startAt + 0.025);
+        gain.gain.exponentialRampToValueAtTime(0.0005, startAt + 0.6);
         osc.connect(gain);
         gain.connect(ctx.destination);
         osc.start(startAt);
-        osc.stop(startAt + 0.58);
+        osc.stop(startAt + 0.62);
       });
     } catch (_) { }
   }
@@ -7430,8 +7434,24 @@ function getModalSkeletonHtml() {
         scope: activePomodoroScope,
         feedUrl: cachedPomodoroFeedUrl,
         alerts: getPomodoroAlertCfg(),
+        volume: currentSettings.pomodoroVolume ?? 70,
         lang
       });
+
+      const volSlider = pane.querySelector('#pomo-alert-volume');
+      const volLabel = pane.querySelector('#pomo-alert-volume-val');
+      if (volSlider) {
+        volSlider.addEventListener('input', () => {
+          const val = Math.max(0, Math.min(100, parseInt(volSlider.value, 10) || 0));
+          currentSettings.pomodoroVolume = val;
+          if (volLabel) volLabel.textContent = `${val}%`;
+        });
+        volSlider.addEventListener('change', () => {
+          const val = Math.max(0, Math.min(100, parseInt(volSlider.value, 10) || 0));
+          currentSettings.pomodoroVolume = val;
+          saveSettings({ pomodoroVolume: val });
+        });
+      }
 
       pane.querySelectorAll('.pomo-alert-chk').forEach((alertChk) => {
         alertChk.addEventListener('change', () => {
@@ -11854,7 +11874,7 @@ function getModalSkeletonHtml() {
       } catch (_) { }
     });
 
-    console.log('%c[Maciota Technical SEO v2.13.4] Barra inicializada. Pressione Alt+S para alternar exibição.', 'color:#facc15; font-weight:bold;');
+    console.log('%c[Maciota Technical SEO v2.14.0] Barra inicializada. Pressione Alt+S para alternar exibição.', 'color:#facc15; font-weight:bold;');
   }
 
   if (document.readyState === 'complete' || document.readyState === 'interactive') {
