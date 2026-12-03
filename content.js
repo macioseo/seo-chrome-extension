@@ -1,5 +1,5 @@
 
-// Maciota Technical SEO v2.11.0 - Content Script
+// Maciota Technical SEO v2.12.0 - Content Script
 // Real-time, ultra-lightweight SEO Subtitle HUD & Full Audit Engine
 
 (function () {
@@ -65,7 +65,9 @@
     pomodoroEnabled: false,
     crosstagEnabled: false,
     crosstagPrefix: '++',
-    crosstagSuffix: ''
+    crosstagSuffix: '',
+    crosstagUser: '',
+    crosstagTabRules: []
   };
 
   let currentSettings = { ...DEFAULT_SETTINGS };
@@ -4229,6 +4231,43 @@ const state = {
   let crosstagMinuteTickId = null;
   let isPomodoroPopoverOpen = false;
   let pomodoroBalloonTimerId = null;
+  let crosstagOpenTabUrlsCache = null;
+
+  function resolveMatchedCrosstagRule() {
+    const rules = Array.isArray(currentSettings.crosstagTabRules) ? currentSettings.crosstagTabRules : [];
+    if (rules.length === 0) return null;
+    const currentUrl = (window.location.href || '').toLowerCase();
+    for (const rule of rules) {
+      const patterns = Array.isArray(rule.patterns) ? rule.patterns.map(p => String(p || '').trim().toLowerCase()).filter(Boolean) : [];
+      if (!patterns.length) continue;
+      if (rule.matchMode === 'ALL') {
+        if (Array.isArray(crosstagOpenTabUrlsCache) && crosstagOpenTabUrlsCache.length > 0) {
+          const allOpen = patterns.every(p => crosstagOpenTabUrlsCache.some(u => u.includes(p)));
+          if (allOpen) return rule;
+        }
+      } else {
+        if (patterns.some(p => currentUrl.includes(p))) return rule;
+      }
+    }
+    return null;
+  }
+
+  function refreshCrosstagOpenTabRules() {
+    if (!currentSettings.crosstagEnabled || !isContextValid()) return;
+    const rules = Array.isArray(currentSettings.crosstagTabRules) ? currentSettings.crosstagTabRules : [];
+    if (!rules.some(r => r.matchMode === 'ALL')) {
+      crosstagOpenTabUrlsCache = null;
+      return;
+    }
+    try {
+      chrome.runtime.sendMessage({ action: 'CROSSTAG_CHECK_OPEN_TABS' }, (resp) => {
+        if (chrome.runtime.lastError || !resp || !Array.isArray(resp.openUrls)) return;
+        crosstagOpenTabUrlsCache = resp.openUrls;
+        const codeEl = shadowRoot && shadowRoot.getElementById('hud-crosstag-code');
+        if (codeEl) codeEl.textContent = formatCrosstagCode();
+      });
+    } catch (_) { }
+  }
 
   function formatCrosstagCode() {
     const d = new Date();
@@ -4240,8 +4279,14 @@ const state = {
     const prefix = (currentSettings.crosstagPrefix !== undefined && currentSettings.crosstagPrefix !== null)
       ? String(currentSettings.crosstagPrefix)
       : '++';
-    const suffix = String(currentSettings.crosstagSuffix || '').trim().replace(/\s+/g, '');
-    return `${prefix}${yy}${mm}${dd}${hh}${min}${suffix}`;
+    const matchedRule = resolveMatchedCrosstagRule();
+    const tabText = String((matchedRule && matchedRule.text) || currentSettings.crosstagSuffix || '').trim().replace(/\s+/g, '');
+    const userText = String(currentSettings.crosstagUser || '').trim().replace(/\s+/g, '');
+    let tail = '';
+    if (tabText && userText) tail = `${tabText}-${userText}`;
+    else if (tabText) tail = tabText;
+    else if (userText) tail = userText;
+    return `${prefix}${yy}${mm}${dd}${hh}${min}${tail}`;
   }
 
   function formatCountdownMmSs(sec) {
@@ -4314,12 +4359,14 @@ const state = {
       crosstagMinuteTickId = null;
     }
     if (!currentSettings.crosstagEnabled) return;
+    refreshCrosstagOpenTabRules();
     crosstagMinuteTickId = setInterval(() => {
       if (!currentSettings.crosstagEnabled) {
         clearInterval(crosstagMinuteTickId);
         crosstagMinuteTickId = null;
         return;
       }
+      refreshCrosstagOpenTabRules();
       const el = shadowRoot && shadowRoot.getElementById('hud-crosstag-code');
       if (el) el.textContent = formatCrosstagCode();
     }, 15000);
@@ -7313,9 +7360,30 @@ function getModalSkeletonHtml() {
     if (!pane) return;
     const lang = getActiveLanguage();
     const isEn = lang === 'en';
+    const matchedRule = resolveMatchedCrosstagRule();
     const preview = formatCrosstagCode();
     const prefix = (currentSettings.crosstagPrefix !== undefined && currentSettings.crosstagPrefix !== null) ? currentSettings.crosstagPrefix : '++';
     const suffix = currentSettings.crosstagSuffix || '';
+    const crosstagUser = currentSettings.crosstagUser || '';
+    const rules = Array.isArray(currentSettings.crosstagTabRules) ? currentSettings.crosstagTabRules : [];
+    const currentHost = window.location.hostname || '';
+
+    const rulesHtml = rules.length === 0
+      ? `<div style="padding:10px; font-size:13px; color:var(--text-muted);">${isEn ? 'No tab-linked rules configured yet. Using fallback text.' : 'Nenhuma regra de aba configurada. Usando texto padrão.'}</div>`
+      : rules.map((r) => {
+          const isMatched = matchedRule && matchedRule.id === r.id;
+          return `
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; padding:8px 10px; border:1px solid ${isMatched ? 'var(--good)' : 'var(--modal-border)'}; background:${isMatched ? 'var(--rx-green-3)' : 'var(--modal-card)'}; border-radius:8px; margin-bottom:6px;">
+              <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; flex:1; min-width:200px;">
+                <code style="font-weight:700; color:var(--accent); font-family:var(--font-mono); font-size:13px;">${escapeHtml(r.text)}</code>
+                <span style="font-size:11px; padding:2px 6px; border-radius:999px; background:var(--chip); border:1px solid var(--border);">${r.matchMode === 'ALL' ? (isEn ? 'ALL open' : 'TODAS abertas') : (isEn ? 'ANY tab' : 'QUALQUER aba')}</span>
+                <span style="font-size:12px; color:var(--text-2); font-family:var(--font-mono);">${escapeHtml((r.patterns || []).join(', '))}</span>
+                ${isMatched ? `<span style="font-size:11px; font-weight:700; color:var(--good);">● ${isEn ? 'ACTIVE ON THIS TAB' : 'ATIVA NESTA ABA'}</span>` : ''}
+              </div>
+              <button type="button" class="action-btn action-btn-secondary crosstag-rule-del-btn" data-rule-id="${escapeHtml(r.id)}" style="min-height:28px; padding:2px 8px; font-size:12px;" title="${isEn ? 'Delete rule' : 'Remover regra'}">✕</button>
+            </div>
+          `;
+        }).join('');
 
     pane.innerHTML = `
       <div style="display:flex; flex-direction:column; gap:14px;">
@@ -7329,12 +7397,13 @@ function getModalSkeletonHtml() {
           </div>
           <p style="font-size:14px; color:var(--text); line-height:1.55; margin-bottom:10px;">
             ${isEn
-              ? '<strong>Crosstags act as a universal link between the physical and digital worlds for threads.</strong> By stamping a compact chronological index (<code>prefix + yymmddhhmm + optional suffix</code>) on paper notes, printed contracts, WhatsApp messages, emails, CRM tickets, and browser documents, any team member can search that single code years later and reconstruct the entire conversation thread across all channels.'
-              : '<strong>As Crosstags funcionam como um Link entre o mundo físico e o digital para threads.</strong> Ao carimbar um índice cronológico compacto (<code>prefixo + aammddhhmm + sufixo opcional</code>) em cadernos físicos, contratos impressos, mensagens de WhatsApp, e-mails, tickets de CRM e documentos digitais, qualquer colaborador localiza toda a linha do tempo daquela conversa com uma única busca.'}
+              ? '<strong>Crosstags act as a universal link between the physical and digital worlds for threads.</strong> By stamping a compact chronological index (<code>prefix + yymmddhhmm + [tab/client]-[user]</code>) on paper notes, printed contracts, WhatsApp messages, emails, CRM tickets, and browser documents, any team member can search that single code years later and reconstruct the entire conversation thread across all channels.'
+              : '<strong>As Crosstags funcionam como um Link entre o mundo físico e o digital para threads.</strong> Ao carimbar um índice cronológico compacto (<code>prefixo + aammddhhmm + [aba/cliente]-[usuário]</code>) em cadernos físicos, contratos impressos, mensagens de WhatsApp, e-mails, tickets de CRM e documentos digitais, qualquer colaborador localiza toda a linha do tempo daquela conversa com uma única busca.'}
           </p>
           <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap; padding:10px 12px; background:var(--chip); border:1px solid var(--border); border-radius:8px;">
             <span style="font-size:13px; color:var(--text-2);">${isEn ? 'Live Crosstag:' : 'Crosstag Atual:'}</span>
             <code id="crosstag-tab-preview" style="font-size:16px; font-weight:700; color:var(--accent); font-family:var(--font-mono);">${escapeHtml(preview)}</code>
+            <span style="font-size:12px; color:var(--text-2);">${matchedRule ? `(${isEn ? 'Matched tab rule:' : 'Regra da aba:'} <strong>${escapeHtml(matchedRule.text)}</strong>)` : `(${isEn ? 'Fallback mode' : 'Modo padrão'})`}</span>
             <button type="button" id="crosstag-tab-copy-btn" class="action-btn action-btn-primary" style="min-height:32px; padding:4px 12px; font-size:13px; margin-left:auto;">
               ${isEn ? '📋 Copy Plain Text' : '📋 Copiar Sem Formatação'}
             </button>
@@ -7342,31 +7411,58 @@ function getModalSkeletonHtml() {
         </div>
 
         <div class="audit-card">
-          <div class="audit-card-title"><span>⚙️ ${isEn ? 'Structure &amp; Customization' : 'Estrutura &amp; Personalização'}</span></div>
-          <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap:10px;">
+          <div class="audit-card-title"><span>⚙️ ${isEn ? 'User &amp; Base Structure' : 'Usuário &amp; Estrutura Base'}</span></div>
+          <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap:10px;">
             <div>
-              <label style="display:block; font-size:12px; color:var(--text-2); margin-bottom:4px;">${isEn ? 'Identifier Prefix (e.g. ++)' : 'Prefixo Identificador (ex: ++)'}</label>
+              <label style="display:block; font-size:12px; color:var(--text-2); margin-bottom:4px;">${isEn ? 'Prefix (e.g. ++)' : 'Prefixo (ex: ++)'}</label>
               <input type="text" id="crosstag-input-prefix" value="${escapeHtml(prefix)}" maxlength="4" class="settings-select" style="width:100%; font-family:var(--font-mono);">
             </div>
             <div>
-              <label style="display:block; font-size:12px; color:var(--text-2); margin-bottom:4px;">${isEn ? 'Client / Collaborator Suffix (optional)' : 'Sufixo Cliente / Colaborador (opcional)'}</label>
-              <input type="text" id="crosstag-input-suffix" value="${escapeHtml(suffix)}" placeholder="c15 / ayres" maxlength="20" class="settings-select" style="width:100%; font-family:var(--font-mono);">
+              <label style="display:block; font-size:12px; color:var(--text-2); margin-bottom:4px;">${isEn ? 'User / Collaborator (optional)' : 'Usuário / Colaborador (opcional)'}</label>
+              <input type="text" id="crosstag-input-user" value="${escapeHtml(crosstagUser)}" placeholder="ayres" maxlength="20" class="settings-select" style="width:100%; font-family:var(--font-mono);">
             </div>
-          </div>
-          <div style="font-size:12px; color:var(--text-2); margin-top:8px;">
-            ${isEn
-              ? 'Tip: <code>++</code> sits directly on the numeric keypad (+), avoids conflicts with social <code>#hashtags</code>, and is effortless to type on any keyboard.'
-              : 'Dica: <code>++</code> está direto no teclado numérico (+), evita conflito com <code>#hashtags</code> sociais ou markdown e é rápido de digitar.'}
+            <div>
+              <label style="display:block; font-size:12px; color:var(--text-2); margin-bottom:4px;">${isEn ? 'Fallback Text (when no tab matches)' : 'Texto Padrão (sem aba vinculada)'}</label>
+              <input type="text" id="crosstag-input-suffix" value="${escapeHtml(suffix)}" placeholder="c15 / geral" maxlength="20" class="settings-select" style="width:100%; font-family:var(--font-mono);">
+            </div>
           </div>
         </div>
 
         <div class="audit-card">
-          <div class="audit-card-title"><span>💡 ${isEn ? 'Practical Use Cases' : 'Casos de Uso Práticos'}</span></div>
-          <ul style="padding-left:18px; font-size:13px; color:var(--text-2); line-height:1.6; display:flex; flex-direction:column; gap:6px;">
-            <li><strong>${isEn ? 'Physical → Digital:' : 'Físico → Digital:'}</strong> ${isEn ? 'Write ++2611031209 on a meeting notebook or printed invoice; later search the exact code in Gmail, Drive, or Slack.' : 'Anote ++2611031209 no caderno de reunião ou boleto impresso; depois pesquise o mesmo código no Gmail, Drive ou WhatsApp.'}</li>
-            <li><strong>${isEn ? 'Client Tracking:' : 'Rastreio por Cliente:'}</strong> ${isEn ? '++2611101544c15 links all calls, SEO audits, and deliverables for Client 15.' : '++2611101544c15 conecta todas as entregas, auditorias de SEO e aprovações do Cliente 15.'}</li>
-            <li><strong>${isEn ? 'Multi-Person Teams:' : 'Equipes com Colaboradores:'}</strong> ${isEn ? '++2504081455ayres identifies who originated the thread without needing a centralized ticketing server.' : '++2504081455ayres identifica quem abriu a thread sem depender de um sistema centralizado.'}</li>
-          </ul>
+          <div class="audit-card-title" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+            <span>🧩 ${isEn ? 'Tab / Page Linking Rules → Crosstag Text' : 'Vinculação de Abas/Páginas → Texto da Crosstag'}</span>
+            <button type="button" id="crosstag-btn-use-current" class="action-btn action-btn-secondary" style="min-height:28px; padding:2px 10px; font-size:12px;">
+              ${isEn ? '↗ Use current domain' : '↗ Usar domínio atual'}
+            </button>
+          </div>
+          <div style="display:grid; grid-template-columns: 1fr 2fr 1fr auto; gap:8px; align-items:center; margin-bottom:10px;">
+            <input type="text" id="crosstag-rule-text" placeholder="${isEn ? 'Text (e.g. c15)' : 'Texto (ex: c15)'}" maxlength="20" class="settings-select" style="font-family:var(--font-mono);">
+            <input type="text" id="crosstag-rule-patterns" placeholder="${isEn ? 'URL patterns (comma, e.g. docs.google.com)' : 'Padrões de URL (vírgula, ex: abbacursos.com.br)'}" class="settings-select">
+            <select id="crosstag-rule-mode" class="settings-select">
+              <option value="ANY">${isEn ? 'ANY tab' : 'Qualquer aba (ANY)'}</option>
+              <option value="ALL">${isEn ? 'ALL open (Combo)' : 'Todas abertas (ALL)'}</option>
+            </select>
+            <button type="button" id="crosstag-btn-add-rule" class="action-btn action-btn-primary" style="min-height:34px; padding:6px 12px;">
+              ${isEn ? '+ Bind Page' : '+ Vincular'}
+            </button>
+          </div>
+          ${rulesHtml}
+        </div>
+
+        <div class="audit-card">
+          <div class="audit-card-title" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+            <span>🧪 ${isEn ? 'Proof of Concept (POC) — Dynamic Crosstag Resolution' : 'Prova de Conceito (POC) — Resolução Dinâmica'}</span>
+            <button type="button" id="crosstag-btn-load-poc" class="action-btn action-btn-secondary" style="min-height:28px; padding:2px 10px; font-size:12px;">
+              ${isEn ? '⚡ Load POC Examples' : '⚡ Carregar Exemplos POC'}
+            </button>
+          </div>
+          <div style="font-size:13px; color:var(--text-2); line-height:1.55;">
+            <ul style="padding-left:18px; display:flex; flex-direction:column; gap:5px;">
+              <li><strong>${isEn ? 'Client Page (ANY):' : 'Página do Cliente (ANY):'}</strong> ${isEn ? 'URL contains <code>docs.google.com</code> → text <code>c15</code> + user <code>ayres</code> = <code>++2612031225c15-ayres</code>' : 'URL contém <code>docs.google.com</code> → texto <code>c15</code> + usuário <code>ayres</code> = <code>++2612031225c15-ayres</code>'}</li>
+              <li><strong>${isEn ? 'Multi-Tab Combo (ALL):' : 'Combinação de Abas (ALL):'}</strong> ${isEn ? 'Both <code>mail.google.com</code> &amp; <code>web.whatsapp.com</code> open → text <code>suporte</code> + user <code>ayres</code> = <code>++2612031225suporte-ayres</code>' : '<code>mail.google.com</code> e <code>web.whatsapp.com</code> abertas juntas → texto <code>suporte</code> + usuário <code>ayres</code> = <code>++2612031225suporte-ayres</code>'}</li>
+              <li><strong>${isEn ? 'Physical → Digital:' : 'Físico → Digital:'}</strong> ${isEn ? 'Stamp the generated code on printed reports or notebooks and find the exact thread later in any digital tool.' : 'Anote o código gerado em relatórios impressos ou cadernos e localize a thread exata em qualquer ferramenta digital.'}</li>
+            </ul>
+          </div>
         </div>
       </div>
     `;
@@ -7387,6 +7483,7 @@ function getModalSkeletonHtml() {
     }
 
     const inpPrefix = pane.querySelector('#crosstag-input-prefix');
+    const inpUser = pane.querySelector('#crosstag-input-user');
     const inpSuffix = pane.querySelector('#crosstag-input-suffix');
     const refreshPreview = () => {
       const prevEl = pane.querySelector('#crosstag-tab-preview');
@@ -7400,11 +7497,84 @@ function getModalSkeletonHtml() {
         refreshPreview();
       });
     }
+    if (inpUser) {
+      inpUser.addEventListener('input', () => {
+        currentSettings.crosstagUser = inpUser.value;
+        saveSettings({ crosstagUser: inpUser.value });
+        refreshPreview();
+      });
+    }
     if (inpSuffix) {
       inpSuffix.addEventListener('input', () => {
         currentSettings.crosstagSuffix = inpSuffix.value;
         saveSettings({ crosstagSuffix: inpSuffix.value });
         refreshPreview();
+      });
+    }
+
+    const btnUseCurrent = pane.querySelector('#crosstag-btn-use-current');
+    if (btnUseCurrent) {
+      btnUseCurrent.addEventListener('click', () => {
+        const patInput = pane.querySelector('#crosstag-rule-patterns');
+        if (patInput && currentHost) patInput.value = currentHost;
+      });
+    }
+
+    const btnAddRule = pane.querySelector('#crosstag-btn-add-rule');
+    if (btnAddRule) {
+      btnAddRule.addEventListener('click', () => {
+        const textVal = (pane.querySelector('#crosstag-rule-text')?.value || '').trim().replace(/\s+/g, '');
+        const rawPat = (pane.querySelector('#crosstag-rule-patterns')?.value || '').trim();
+        const matchMode = pane.querySelector('#crosstag-rule-mode')?.value || 'ANY';
+        const patterns = rawPat ? rawPat.split(',').map(s => s.trim()).filter(Boolean) : [];
+        if (!textVal || !patterns.length) {
+          showToast(isEn ? 'Enter Crosstag text and at least one URL pattern.' : 'Informe o texto da Crosstag e ao menos um padrão de URL.');
+          return;
+        }
+        const nextRules = [
+          ...(Array.isArray(currentSettings.crosstagTabRules) ? currentSettings.crosstagTabRules : []),
+          { id: `ct-${Date.now()}`, text: textVal, matchMode, patterns }
+        ];
+        currentSettings.crosstagTabRules = nextRules;
+        saveSettings({ crosstagTabRules: nextRules });
+        refreshCrosstagOpenTabRules();
+        updateHudView();
+        loadCrosstagsTabContent(pane);
+        showToast(isEn ? 'Page rule bound to Crosstag!' : 'Regra de página vinculada à Crosstag!');
+      });
+    }
+
+    pane.querySelectorAll('.crosstag-rule-del-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset.ruleId;
+        const nextRules = (currentSettings.crosstagTabRules || []).filter(r => r.id !== id);
+        currentSettings.crosstagTabRules = nextRules;
+        saveSettings({ crosstagTabRules: nextRules });
+        refreshCrosstagOpenTabRules();
+        updateHudView();
+        loadCrosstagsTabContent(pane);
+      });
+    });
+
+    const btnLoadPoc = pane.querySelector('#crosstag-btn-load-poc');
+    if (btnLoadPoc) {
+      btnLoadPoc.addEventListener('click', () => {
+        const existing = Array.isArray(currentSettings.crosstagTabRules) ? currentSettings.crosstagTabRules : [];
+        const pocRules = [
+          { id: 'poc-c15', text: 'c15', matchMode: 'ANY', patterns: ['docs.google.com', currentHost || 'abbacursos.com.br'] },
+          { id: 'poc-suporte', text: 'suporte', matchMode: 'ALL', patterns: ['mail.google.com', 'web.whatsapp.com'] }
+        ];
+        const merged = [...existing];
+        for (const pr of pocRules) {
+          if (!merged.some(r => r.id === pr.id)) merged.push(pr);
+        }
+        currentSettings.crosstagTabRules = merged;
+        if (!currentSettings.crosstagUser) currentSettings.crosstagUser = 'ayres';
+        saveSettings({ crosstagTabRules: merged, crosstagUser: currentSettings.crosstagUser });
+        refreshCrosstagOpenTabRules();
+        updateHudView();
+        loadCrosstagsTabContent(pane);
+        showToast(isEn ? 'POC examples loaded!' : 'Exemplos POC carregados!');
       });
     }
 
@@ -11459,7 +11629,7 @@ function getModalSkeletonHtml() {
       } catch (_) { }
     });
 
-    console.log('%c[Maciota Technical SEO v2.11.0] Barra inicializada. Pressione Alt+S para alternar exibição.', 'color:#facc15; font-weight:bold;');
+    console.log('%c[Maciota Technical SEO v2.12.0] Barra inicializada. Pressione Alt+S para alternar exibição.', 'color:#facc15; font-weight:bold;');
   }
 
   if (document.readyState === 'complete' || document.readyState === 'interactive') {

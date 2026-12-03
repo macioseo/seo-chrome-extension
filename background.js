@@ -1,4 +1,4 @@
-// Maciota Technical SEO v2.11.0 - Service Worker (Background)
+// Maciota Technical SEO v2.12.0 - Service Worker (Background)
 // Manages Google Algorithm Updates, Search Central RSS, Sitemap verification,
 // URL variant probes, and keyboard commands with Manifest V3 ephemeral persistence.
 
@@ -2279,6 +2279,14 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   if (request.action === 'FETCH_POMODORO_FEED') {
     fetchPomodoroFeedUrl(request.url).then(sendResponse).catch((err) => {
       sendResponse({ success: false, error: err?.message || 'Erro ao buscar feed' });
+    });
+    return true;
+  }
+
+  if (request.action === 'CROSSTAG_CHECK_OPEN_TABS') {
+    chrome.tabs.query({ currentWindow: true }, (tabs) => {
+      const openUrls = (tabs || []).map(t => String(t.url || '').toLowerCase()).filter(Boolean);
+      sendResponse({ success: true, openUrls });
     });
     return true;
   }
