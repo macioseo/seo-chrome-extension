@@ -1,5 +1,5 @@
 
-// Maciota Technical SEO v2.15.1 - Content Script
+// Maciota Technical SEO v2.15.2 - Content Script
 // Real-time, ultra-lightweight SEO Subtitle HUD & Full Audit Engine
 
 (function () {
@@ -4124,7 +4124,7 @@ const state = {
   }
 
   function loadAppsBarIntoSlot(appsBarSlot) {
-    if (!appsBarSlot) return;
+    if (!appsBarSlot || !isContextValid()) return;
     if (state.isJsDisabled) {
       renderAppsBarFallback(appsBarSlot);
       return;
@@ -4248,22 +4248,24 @@ const state = {
     window.__maciotaPomoAudioUnlockBound = true;
     const onFirstGesture = () => {
       if (currentSettings.pomodoroEnabled && getPomodoroAlertCfg().sound) {
-        unlockPomodoroAudio();
+        unlockPomodoroAudio(true);
       }
     };
     document.addEventListener('pointerdown', onFirstGesture, { capture: true, passive: true, once: true });
     document.addEventListener('keydown', onFirstGesture, { capture: true, passive: true, once: true });
   }
 
-  function unlockPomodoroAudio() {
+  function unlockPomodoroAudio(fromGesture = false) {
     if (!getPomodoroAlertCfg().sound) return null;
+    const hasActivation = Boolean(fromGesture || (navigator.userActivation && navigator.userActivation.hasBeenActive));
     try {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       if (!AudioCtx) return null;
       if (!sharedPomodoroAudioCtx || sharedPomodoroAudioCtx.state === 'closed') {
+        if (!hasActivation) return null;
         sharedPomodoroAudioCtx = new AudioCtx();
       }
-      if (sharedPomodoroAudioCtx.state === 'suspended') {
+      if (sharedPomodoroAudioCtx.state === 'suspended' && hasActivation) {
         sharedPomodoroAudioCtx.resume().catch(() => {});
       }
       return sharedPomodoroAudioCtx;
@@ -4306,9 +4308,10 @@ const state = {
     if (volPct <= 0) return;
     const peakGain = (volPct / 100) * 0.65;
     try {
-      const ctx = unlockPomodoroAudio();
+      const ctx = unlockPomodoroAudio(false);
       if (!ctx) return;
       if (ctx.state === 'suspended') {
+        if (!(navigator.userActivation && navigator.userActivation.hasBeenActive)) return;
         await ctx.resume();
       }
       const now = ctx.currentTime + 0.02;
@@ -11985,7 +11988,7 @@ function getModalSkeletonHtml() {
       } catch (_) { }
     });
 
-    console.log('%c[Maciota Technical SEO v2.15.1] Barra inicializada. Pressione Alt+S para alternar exibição.', 'color:#facc15; font-weight:bold;');
+    console.log('%c[Maciota Technical SEO v2.15.2] Barra inicializada. Pressione Alt+S para alternar exibição.', 'color:#facc15; font-weight:bold;');
   }
 
   if (document.readyState === 'complete' || document.readyState === 'interactive') {
