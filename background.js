@@ -1,4 +1,4 @@
-// Maciota Technical SEO v2.13.2 - Service Worker (Background)
+// Maciota Technical SEO v2.13.3 - Service Worker (Background)
 // Manages Google Algorithm Updates, Search Central RSS, Sitemap verification,
 // URL variant probes, and keyboard commands with Manifest V3 ephemeral persistence.
 
@@ -2382,6 +2382,13 @@ async function handlePomodoroControl(req) {
   const today = getTodayIsoDateSw();
   const todayPending = tasks.filter(t => t.dueDate === today && !t.done);
 
+  if (req.command === 'completeDue') {
+    if (st.status === 'running' && (!req.expectedEndTime || st.endTime === req.expectedEndTime)) {
+      return handlePomodoroBlockDone(st.endTime);
+    }
+    return { success: true, tasks, state: st };
+  }
+
   if (req.command === 'toggleDone' && req.taskId) {
     tasks = tasks.map(t => (t.id === req.taskId ? { ...t, done: !t.done } : t));
     await chrome.storage.local.set({ 'maciota.pomodoroTasks': tasks });
@@ -2493,7 +2500,7 @@ async function handlePomodoroControl(req) {
   return { success: true, tasks, state: st };
 }
 
-async function handlePomodoroBlockDone() {
+async function handlePomodoroBlockDone(endedAtMs = null) {
   const { 'maciota.pomodoroEnabled': enabled } = await chrome.storage.local.get(['maciota.pomodoroEnabled']);
   if (!enabled) return;
   const res = await handlePomodoroControl({ command: 'next', fromAlarm: true });
@@ -2506,14 +2513,17 @@ async function handlePomodoroBlockDone() {
       chrome.action.setBadgeText({ text: res.state?.mode === 'focus' ? '▶' : '☕' }).catch(() => {});
     }
   } catch (_) {}
-  const [activeTab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
-  if (activeTab?.id) {
-    chrome.tabs.sendMessage(activeTab.id, {
+  const normalTabs = await chrome.tabs.query({ active: true, windowType: 'normal' });
+  const targetTab = (normalTabs || []).find(t => /^https?:|^file:/i.test(t.url || '')) || (await chrome.tabs.query({ active: true, lastFocusedWindow: true }))[0];
+  if (targetTab?.id) {
+    chrome.tabs.sendMessage(targetTab.id, {
       action: 'POMODORO_BALLOON',
       kind: 'block-done',
-      mode: res.state?.mode || 'shortBreak'
+      mode: res.state?.mode || 'shortBreak',
+      endedAtMs: endedAtMs || Date.now()
     }).catch(() => {});
   }
+  return res;
 }
 
 async function handlePomodoroDriftCheck() {

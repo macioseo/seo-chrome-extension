@@ -1,5 +1,5 @@
 
-// Maciota Technical SEO v2.13.2 - Content Script
+// Maciota Technical SEO v2.13.3 - Content Script
 // Real-time, ultra-lightweight SEO Subtitle HUD & Full Audit Engine
 
 (function () {
@@ -4238,6 +4238,20 @@ const state = {
   };
   let savedOriginalDocTitle = null;
   let sharedPomodoroAudioCtx = null;
+  let lastChimedEndTime = null;
+  let pomodoroCompletionRequestedForEndTime = null;
+
+  function setupPomodoroAudioGestureUnlock() {
+    if (window.__maciotaPomoAudioUnlockBound) return;
+    window.__maciotaPomoAudioUnlockBound = true;
+    const onFirstGesture = () => {
+      if (currentSettings.pomodoroEnabled && getPomodoroAlertCfg().sound) {
+        unlockPomodoroAudio();
+      }
+    };
+    document.addEventListener('pointerdown', onFirstGesture, { capture: true, passive: true, once: true });
+    document.addEventListener('keydown', onFirstGesture, { capture: true, passive: true, once: true });
+  }
 
   function unlockPomodoroAudio() {
     if (!getPomodoroAlertCfg().sound) return null;
@@ -4474,6 +4488,14 @@ const state = {
 
   function updatePomodoroHudTicker() {
     if (!shadowRoot) return;
+    if (isPomodoroRunning() && pomodoroStateCache.endTime && Date.now() >= pomodoroStateCache.endTime) {
+      if (pomodoroCompletionRequestedForEndTime !== pomodoroStateCache.endTime) {
+        pomodoroCompletionRequestedForEndTime = pomodoroStateCache.endTime;
+        lastChimedEndTime = pomodoroStateCache.endTime;
+        playPomodoroChime();
+        sendPomodoroControl('completeDue', { expectedEndTime: pomodoroStateCache.endTime });
+      }
+    }
     const rem = getPomodoroRemainingSec();
     const timeEl = shadowRoot.getElementById('hud-pomo-time');
     if (timeEl) {
@@ -11526,6 +11548,7 @@ function getModalSkeletonHtml() {
           updateHudView();
         }
         if (currentSettings.pomodoroEnabled) {
+          setupPomodoroAudioGestureUnlock();
           syncPomodoroStateFromStorage(() => {
             updateHudView();
             startPomodoroUiTick();
@@ -11734,7 +11757,10 @@ function getModalSkeletonHtml() {
           sub = request.title || (request.mode === 'focus'
             ? (isEn ? 'Ready for the next task.' : 'Pronto para a próxima tarefa.')
             : (isEn ? 'Time for a short rest.' : 'Hora de uma pausa leve.'));
-          playPomodoroChime();
+          if (!request.endedAtMs || lastChimedEndTime !== request.endedAtMs) {
+            lastChimedEndTime = request.endedAtMs || Date.now();
+            playPomodoroChime();
+          }
           triggerPomodoroTabTitleCue();
           if (getPomodoroAlertCfg().pulse && shadowRoot) {
             const clk = shadowRoot.getElementById('hud-pomo-clock-btn');
@@ -11854,7 +11880,7 @@ function getModalSkeletonHtml() {
       } catch (_) { }
     });
 
-    console.log('%c[Maciota Technical SEO v2.13.2] Barra inicializada. Pressione Alt+S para alternar exibição.', 'color:#facc15; font-weight:bold;');
+    console.log('%c[Maciota Technical SEO v2.13.3] Barra inicializada. Pressione Alt+S para alternar exibição.', 'color:#facc15; font-weight:bold;');
   }
 
   if (document.readyState === 'complete' || document.readyState === 'interactive') {
