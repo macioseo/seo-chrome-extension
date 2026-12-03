@@ -1,4 +1,4 @@
-// Maciota Technical SEO v2.14.1 - Service Worker (Background)
+// Maciota Technical SEO v2.15.0 - Service Worker (Background)
 // Manages Google Algorithm Updates, Search Central RSS, Sitemap verification,
 // URL variant probes, and keyboard commands with Manifest V3 ephemeral persistence.
 
@@ -2312,7 +2312,9 @@ function getDefaultPomodoroState() {
     remainingMs: 25 * 60 * 1000,
     totalMs: 25 * 60 * 1000,
     activeTaskId: null,
-    completedCycles: 0
+    completedCycles: 0,
+    overtimeSince: null,
+    idleTotalMs: 0
   };
 }
 
@@ -2398,6 +2400,7 @@ async function handlePomodoroControl(req) {
 
   if (req.command === 'selectTask' && req.taskId) {
     tasks = commitElapsedOnActiveTask(tasks, st);
+    const addIdle = st.overtimeSince ? Math.max(0, Date.now() - st.overtimeSince) : 0;
     const target = tasks.find(t => t.id === req.taskId);
     const durMs = Math.max(1, target?.durationMin || 25) * 60 * 1000;
     const wasRunning = st.status === 'running';
@@ -2408,6 +2411,7 @@ async function handlePomodoroControl(req) {
       totalMs: durMs,
       remainingMs: durMs,
       overtimeSince: null,
+      idleTotalMs: (st.idleTotalMs || 0) + addIdle,
       startedAt: wasRunning ? Date.now() : null,
       endTime: wasRunning ? Date.now() + durMs : null
     };
@@ -2416,6 +2420,7 @@ async function handlePomodoroControl(req) {
     }
   } else if (req.command === 'start') {
     let activeTask = tasks.find(t => t.id === st.activeTaskId && !t.done) || todayPending[0] || null;
+    const addIdle = st.overtimeSince ? Math.max(0, Date.now() - st.overtimeSince) : 0;
     const useExistingRem = (st.status === 'paused' || st.mode !== 'focus') && st.remainingMs > 0;
     const durMs = useExistingRem
       ? st.remainingMs
@@ -2427,12 +2432,14 @@ async function handlePomodoroControl(req) {
       totalMs: useExistingRem ? (st.totalMs || durMs) : durMs,
       remainingMs: durMs,
       overtimeSince: null,
+      idleTotalMs: (st.idleTotalMs || 0) + addIdle,
       startedAt: Date.now(),
       endTime: Date.now() + durMs
     };
     chrome.alarms.create(ALARM_POMO_DONE, { when: st.endTime });
     chrome.action.setBadgeText({ text: '' }).catch(() => {});
   } else if (req.command === 'extend5') {
+    const addIdle = st.overtimeSince ? Math.max(0, Date.now() - st.overtimeSince) : 0;
     const extMs = 5 * 60 * 1000;
     st = {
       ...st,
@@ -2441,6 +2448,7 @@ async function handlePomodoroControl(req) {
       totalMs: extMs,
       remainingMs: extMs,
       overtimeSince: null,
+      idleTotalMs: (st.idleTotalMs || 0) + addIdle,
       startedAt: Date.now(),
       endTime: Date.now() + extMs
     };
@@ -2448,15 +2456,17 @@ async function handlePomodoroControl(req) {
     chrome.action.setBadgeText({ text: '' }).catch(() => {});
   } else if (req.command === 'pause') {
     tasks = commitElapsedOnActiveTask(tasks, st);
+    const addIdle = st.overtimeSince ? Math.max(0, Date.now() - st.overtimeSince) : 0;
     const rem = st.endTime ? Math.max(0, st.endTime - Date.now()) : st.remainingMs;
-    st = { ...st, status: 'paused', remainingMs: rem, overtimeSince: null, endTime: null, startedAt: null };
+    st = { ...st, status: 'paused', remainingMs: rem, overtimeSince: null, idleTotalMs: (st.idleTotalMs || 0) + addIdle, endTime: null, startedAt: null };
     await chrome.alarms.clear(ALARM_POMO_DONE);
     chrome.action.setBadgeText({ text: '' }).catch(() => {});
   } else if (req.command === 'stop') {
     tasks = commitElapsedOnActiveTask(tasks, st);
+    const addIdle = st.overtimeSince ? Math.max(0, Date.now() - st.overtimeSince) : 0;
     const activeTask = tasks.find(t => t.id === st.activeTaskId);
     const resetMs = Math.max(1, activeTask?.durationMin || 25) * 60 * 1000;
-    st = { ...st, status: 'idle', mode: 'focus', remainingMs: resetMs, totalMs: resetMs, overtimeSince: null, endTime: null, startedAt: null };
+    st = { ...st, status: 'idle', mode: 'focus', remainingMs: resetMs, totalMs: resetMs, overtimeSince: null, idleTotalMs: (st.idleTotalMs || 0) + addIdle, endTime: null, startedAt: null };
     await chrome.alarms.clear(ALARM_POMO_DONE);
     chrome.action.setBadgeText({ text: '' }).catch(() => {});
   } else if (req.command === 'next') {

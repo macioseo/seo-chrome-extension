@@ -1,4 +1,4 @@
-// Maciota Technical SEO v2.14.1 - Pomodoro & Tasks Module (Lazy-Loaded)
+// Maciota Technical SEO v2.15.0 - Pomodoro & Tasks Module (Lazy-Loaded)
 // Zero-overhead when disabled. Supports Momentos, MD/JSON/RSS-Atom intake, and Tab-Linked Auto-Tracking.
 
 export const MOMENTS = ['Planejamento', 'Raciocínio', 'Mecânico', 'Comunicação'];
@@ -359,6 +359,11 @@ export function renderPomodoroTabHtml({ enabled, tasks = [], pomoState = {}, sco
           <button type="button" id="pomo-btn-export-md" class="action-btn action-btn-secondary" style="min-height:32px; padding:4px 12px; font-size:13px;">
             ${isEn ? '📤 Generate / Download .md' : '📤 Gerar / Baixar .md'}
           </button>
+        </div>
+        <div style="margin-top:10px; padding:8px 10px; border-radius:6px; background:var(--chip); border:1px solid var(--border); font-size:12px; color:var(--text-2); line-height:1.45;">
+          💡 ${isEn
+            ? '<strong>Full Report (Pomodoros, Tasks &amp; Idle Time):</strong> use <strong>Copy to Excel</strong> or <strong>Export (CSV / MD / PDF)</strong> in the top bar of this modal to export your complete time-tracking &amp; idle report.'
+            : '<strong>Relatório completo (Pomodoros, Tarefas &amp; Idle Time):</strong> utilize os botões <strong>Copiar para Excel</strong> ou <strong>Exportar (CSV / MD / PDF)</strong> no topo desta janela para exportar seu relatório completo de tempo focado e ocioso.'}
         </div>
       </div>
 

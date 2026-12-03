@@ -1,5 +1,5 @@
 
-// Maciota Technical SEO v2.14.1 - Content Script
+// Maciota Technical SEO v2.15.0 - Content Script
 // Real-time, ultra-lightweight SEO Subtitle HUD & Full Audit Engine
 
 (function () {
@@ -4232,6 +4232,7 @@ const state = {
     remainingMs: 25 * 60 * 1000,
     totalMs: 25 * 60 * 1000,
     overtimeSince: null,
+    idleTotalMs: 0,
     endTime: null,
     startedAt: null,
     activeTaskId: null,
@@ -11271,6 +11272,64 @@ function getModalSkeletonHtml() {
       return { title: tabName, headers, rows };
     }
 
+    if (currentTab === 'tab-pomodoro') {
+      const lang = getActiveLanguage();
+      const isEn = lang === 'en';
+      const headers = isEn
+        ? ['Date', 'Moment / Type', 'Task / Summary', 'Planned (min)', 'Executed (min)', 'Status', 'Linked Tabs']
+        : ['Data', 'Momento / Tipo', 'Tarefa / Resumo', 'Planejado (min)', 'Executado (min)', 'Status', 'Abas Vinculadas'];
+      const rows = [];
+      let totalFocusedSec = 0;
+
+      (pomodoroTasksCache || []).forEach((tk) => {
+        const execSec = Number(tk.elapsedSec || 0);
+        totalFocusedSec += execSec;
+        const execMin = (execSec / 60).toFixed(1);
+        const isActive = pomodoroStateCache.activeTaskId === tk.id;
+        const statusStr = tk.done
+          ? (isEn ? 'DONE' : 'CONCLUÍDA')
+          : (isActive && isPomodoroRunning() ? (isEn ? 'RUNNING' : 'EM FOCO') : (isEn ? 'PENDING' : 'PENDENTE'));
+        const patterns = Array.isArray(tk.tabRules?.patterns) && tk.tabRules.patterns.length > 0
+          ? `${tk.tabRules?.matchMode || 'ANY'}: ${tk.tabRules.patterns.join(', ')}`
+          : '-';
+        rows.push([
+          tk.dueDate || '-',
+          tk.moment || 'Raciocínio',
+          tk.title || '-',
+          String(tk.durationMin || 25),
+          execMin,
+          statusStr,
+          patterns
+        ]);
+      });
+
+      const liveOverMs = pomodoroStateCache.overtimeSince ? Math.max(0, Date.now() - pomodoroStateCache.overtimeSince) : 0;
+      const totalIdleMs = (Number(pomodoroStateCache.idleTotalMs) || 0) + liveOverMs;
+      const totalIdleMin = (totalIdleMs / 60000).toFixed(1);
+      const totalFocusedMin = (totalFocusedSec / 60).toFixed(1);
+
+      rows.push([
+        '-',
+        isEn ? 'Summary' : 'Resumo',
+        isEn ? 'Completed Pomodoro Cycles & Total Focus' : 'Ciclos Pomodoro Concluídos & Foco Total',
+        String(pomodoroStateCache.completedCycles || 0) + (isEn ? ' cycle(s)' : ' ciclo(s)'),
+        totalFocusedMin,
+        isEn ? 'FOCUS TOTAL' : 'TOTAL FOCADO',
+        '-'
+      ]);
+      rows.push([
+        '-',
+        'Idle Time',
+        isEn ? 'Post-Zero Idle / Overtime Accumulated' : 'Tempo Ocioso / Pós-Zero Acumulado',
+        '-',
+        totalIdleMin,
+        liveOverMs > 0 ? (isEn ? 'IDLE NOW' : 'OCIOSO AGORA') : 'OK',
+        '-'
+      ]);
+
+      return { title: tabName, headers, rows };
+    }
+
     if (currentTab === 'tab-settings') {
       const headers = ['Configuração', 'Status / Valor Atual', 'Descrição'];
       const rows = [
@@ -11897,7 +11956,7 @@ function getModalSkeletonHtml() {
       } catch (_) { }
     });
 
-    console.log('%c[Maciota Technical SEO v2.14.1] Barra inicializada. Pressione Alt+S para alternar exibição.', 'color:#facc15; font-weight:bold;');
+    console.log('%c[Maciota Technical SEO v2.15.0] Barra inicializada. Pressione Alt+S para alternar exibição.', 'color:#facc15; font-weight:bold;');
   }
 
   if (document.readyState === 'complete' || document.readyState === 'interactive') {
