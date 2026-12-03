@@ -1,4 +1,4 @@
-// Maciota Technical SEO v2.12.3 - Pomodoro & Tasks Module (Lazy-Loaded)
+// Maciota Technical SEO v2.13.0 - Pomodoro & Tasks Module (Lazy-Loaded)
 // Zero-overhead when disabled. Supports Momentos, MD/JSON/RSS-Atom intake, and Tab-Linked Auto-Tracking.
 
 export const MOMENTS = ['Planejamento', 'Raciocínio', 'Mecânico', 'Comunicação'];
@@ -233,8 +233,15 @@ export function renderTodayPopoverHtml(tasks = [], pomoState = {}, lang = 'pt-BR
   `;
 }
 
-export function renderPomodoroTabHtml({ enabled, tasks = [], pomoState = {}, scope = 'day', feedUrl = '', lang = 'pt-BR' }) {
+export function renderPomodoroTabHtml({ enabled, tasks = [], pomoState = {}, scope = 'day', feedUrl = '', alerts = {}, lang = 'pt-BR' }) {
   const isEn = lang === 'en';
+  const alertCfg = {
+    pulse: alerts.pulse !== false,
+    overtime: alerts.overtime !== false,
+    sound: alerts.sound !== false,
+    balloonActions: alerts.balloonActions !== false,
+    tabBadge: alerts.tabBadge !== false
+  };
   const filtered = filterTasksByScope(tasks, scope);
   const today = getTodayIsoDate();
 
@@ -349,6 +356,40 @@ export function renderPomodoroTabHtml({ enabled, tasks = [], pomoState = {}, sco
           <button type="button" id="pomo-btn-export-md" class="action-btn action-btn-secondary" style="min-height:32px; padding:4px 12px; font-size:13px;">
             ${isEn ? '📤 Generate / Download .md' : '📤 Gerar / Baixar .md'}
           </button>
+        </div>
+      </div>
+
+      <!-- Alertas Suaves (TDAH) — Ativos por padrão quando Pomodoro está ligado -->
+      <div class="audit-card">
+        <div class="audit-card-title">
+          <span>🔔 ${isEn ? 'Gentle End-of-Block Microinteractions (ADHD-Friendly)' : 'Alertas Suaves ao Zerar (TDAH-Friendly)'}</span>
+        </div>
+        <div style="font-size:12px; color:var(--text-2); margin-bottom:10px;">
+          ${isEn
+            ? 'Active by default when Pomodoro is enabled to counter time blindness without blocking overlays. Toggle off any cue below:'
+            : 'Ativos por padrão ao ligar o Pomodoro para combater a cegueira temporal sem bloquear a tela. Desative qualquer item abaixo:'}
+        </div>
+        <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap:8px;">
+          <label class="settings-label" style="cursor:pointer;">
+            <input type="checkbox" class="pomo-alert-chk" data-alert-key="pulse" ${alertCfg.pulse ? 'checked' : ''}>
+            <span>${isEn ? 'Breathing glow pulse on clock pill' : 'Pulso suave (Breathing Glow) no relógio'}</span>
+          </label>
+          <label class="settings-label" style="cursor:pointer;">
+            <input type="checkbox" class="pomo-alert-chk" data-alert-key="overtime" ${alertCfg.overtime ? 'checked' : ''}>
+            <span>${isEn ? 'Overtime counter (+MM:SS) after zero' : 'Contador de tempo extra (+MM:SS) após zerar'}</span>
+          </label>
+          <label class="settings-label" style="cursor:pointer;">
+            <input type="checkbox" class="pomo-alert-chk" data-alert-key="sound" ${alertCfg.sound ? 'checked' : ''}>
+            <span>${isEn ? 'Soft 2-note chime (Web Audio)' : 'Sino suave de 2 notas (Web Audio)'}</span>
+          </label>
+          <label class="settings-label" style="cursor:pointer;">
+            <input type="checkbox" class="pomo-alert-chk" data-alert-key="balloonActions" ${alertCfg.balloonActions ? 'checked' : ''}>
+            <span>${isEn ? 'Balloon with quick Start Break / +5m' : 'Balão com atalhos Iniciar Pausa / +5m'}</span>
+          </label>
+          <label class="settings-label" style="cursor:pointer;">
+            <input type="checkbox" class="pomo-alert-chk" data-alert-key="tabBadge" ${alertCfg.tabBadge ? 'checked' : ''}>
+            <span>${isEn ? 'Extension badge & tab title cue' : 'Badge no ícone e sinal no título da aba'}</span>
+          </label>
         </div>
       </div>
     </div>
