@@ -1,4 +1,4 @@
-// Maciota Technical SEO v2.15.0 - Pomodoro & Tasks Module (Lazy-Loaded)
+// Maciota Technical SEO v2.15.1 - Pomodoro & Tasks Module (Lazy-Loaded)
 // Zero-overhead when disabled. Supports Momentos, MD/JSON/RSS-Atom intake, and Tab-Linked Auto-Tracking.
 
 export const MOMENTS = ['Planejamento', 'Raciocínio', 'Mecânico', 'Comunicação'];

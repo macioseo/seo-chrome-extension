@@ -1,5 +1,5 @@
 
-// Maciota Technical SEO v2.15.0 - Content Script
+// Maciota Technical SEO v2.15.1 - Content Script
 // Real-time, ultra-lightweight SEO Subtitle HUD & Full Audit Engine
 
 (function () {
@@ -5813,32 +5813,61 @@ const state = {
     return renderPrimaryChipsHtml() + renderSecondaryChipsHtml();
   }
 
+  let cachedGoogleAlertsModule = null;
+  let lastGoogleAlertsRenderKey = '';
+
   function renderGoogleAlertsInBar() {
     const alertsSlot = shadowRoot && shadowRoot.getElementById('hud-alerts-slot');
     if (!alertsSlot) return;
 
-    alertsSlot.innerHTML = '';
+    const inc = state.googleAlerts.incidentState;
+    const feed = state.googleAlerts.feedState;
+    const hasIncident = Boolean(inc?.hasUpdate);
+    const hasFeed = Boolean(feed?.hasArticle);
 
-    const hasIncident = state.googleAlerts.incidentState?.hasUpdate;
-    const hasFeed = state.googleAlerts.feedState?.hasArticle;
-
-    if (hasIncident || hasFeed) {
-      const alertsUrl = getModuleUrl('google-alerts.js');
-      if (alertsUrl) {
-        try {
-          import(alertsUrl)
-            .then((module) => {
-              const alertsEl = module.createGoogleAlerts(state.googleAlerts, () => {
-                fetchGoogleAlertsState();
-              });
-              if (alertsEl) {
-                alertsSlot.appendChild(alertsEl);
-              }
-            })
-            .catch(() => {});
-        } catch (_) {}
-      }
+    if (!hasIncident && !hasFeed) {
+      if (alertsSlot.childElementCount > 0) alertsSlot.innerHTML = '';
+      lastGoogleAlertsRenderKey = '';
+      return;
     }
+
+    const renderKey = JSON.stringify([
+      hasIncident, inc?.latestId || inc?.title || '', Boolean(inc?.unread),
+      hasFeed, feed?.latestUrl || feed?.title || '', Boolean(feed?.unread)
+    ]);
+
+    if (alertsSlot.childElementCount > 0 && lastGoogleAlertsRenderKey === renderKey) {
+      return;
+    }
+
+    const applyAlertsEl = (module) => {
+      const freshSlot = shadowRoot && shadowRoot.getElementById('hud-alerts-slot');
+      if (!freshSlot || !module) return;
+      const alertsEl = module.createGoogleAlerts(state.googleAlerts, () => {
+        lastGoogleAlertsRenderKey = '';
+        fetchGoogleAlertsState();
+      });
+      if (alertsEl) {
+        freshSlot.replaceChildren(alertsEl);
+        lastGoogleAlertsRenderKey = renderKey;
+      }
+    };
+
+    if (cachedGoogleAlertsModule) {
+      applyAlertsEl(cachedGoogleAlertsModule);
+      return;
+    }
+
+    const alertsUrl = getModuleUrl('google-alerts.js');
+    if (!alertsUrl) return;
+    try {
+      import(alertsUrl)
+        .then((module) => {
+          cachedGoogleAlertsModule = module;
+          applyAlertsEl(module);
+        })
+        .catch(() => {});
+    } catch (_) {}
   }
 
   const cardHelpOpenMap = {};
@@ -11956,7 +11985,7 @@ function getModalSkeletonHtml() {
       } catch (_) { }
     });
 
-    console.log('%c[Maciota Technical SEO v2.15.0] Barra inicializada. Pressione Alt+S para alternar exibição.', 'color:#facc15; font-weight:bold;');
+    console.log('%c[Maciota Technical SEO v2.15.1] Barra inicializada. Pressione Alt+S para alternar exibição.', 'color:#facc15; font-weight:bold;');
   }
 
   if (document.readyState === 'complete' || document.readyState === 'interactive') {
