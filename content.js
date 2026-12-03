@@ -1,5 +1,5 @@
 
-// Maciota Technical SEO v2.13.1 - Content Script
+// Maciota Technical SEO v2.13.2 - Content Script
 // Real-time, ultra-lightweight SEO Subtitle HUD & Full Audit Engine
 
 (function () {
@@ -4237,6 +4237,24 @@ const state = {
     completedCycles: 0
   };
   let savedOriginalDocTitle = null;
+  let sharedPomodoroAudioCtx = null;
+
+  function unlockPomodoroAudio() {
+    if (!getPomodoroAlertCfg().sound) return null;
+    try {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return null;
+      if (!sharedPomodoroAudioCtx || sharedPomodoroAudioCtx.state === 'closed') {
+        sharedPomodoroAudioCtx = new AudioCtx();
+      }
+      if (sharedPomodoroAudioCtx.state === 'suspended') {
+        sharedPomodoroAudioCtx.resume().catch(() => {});
+      }
+      return sharedPomodoroAudioCtx;
+    } catch (_) {
+      return null;
+    }
+  }
 
   function getPomodoroAlertCfg() {
     const a = currentSettings.pomodoroAlerts || {};
@@ -4266,28 +4284,30 @@ const state = {
     }
   }
 
-  function playPomodoroChime() {
+  async function playPomodoroChime() {
     if (!getPomodoroAlertCfg().sound) return;
     try {
-      const AudioCtx = window.AudioContext || window.webkitAudioContext;
-      if (!AudioCtx) return;
-      const ctx = new AudioCtx();
-      const now = ctx.currentTime;
-      const notes = [523.25, 659.25];
+      const ctx = unlockPomodoroAudio();
+      if (!ctx) return;
+      if (ctx.state === 'suspended') {
+        await ctx.resume();
+      }
+      const now = ctx.currentTime + 0.02;
+      const notes = [523.25, 659.25, 783.99];
       notes.forEach((freq, idx) => {
+        const startAt = now + idx * 0.14;
         const osc = ctx.createOscillator();
         const gain = ctx.createGain();
         osc.type = 'sine';
-        osc.frequency.setValueAtTime(freq, now + idx * 0.14);
-        gain.gain.setValueAtTime(0.001, now + idx * 0.14);
-        gain.gain.exponentialRampToValueAtTime(0.06, now + idx * 0.14 + 0.03);
-        gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.14 + 0.35);
+        osc.frequency.setValueAtTime(freq, startAt);
+        gain.gain.setValueAtTime(0.001, startAt);
+        gain.gain.linearRampToValueAtTime(0.22, startAt + 0.025);
+        gain.gain.exponentialRampToValueAtTime(0.0005, startAt + 0.55);
         osc.connect(gain);
         gain.connect(ctx.destination);
-        osc.start(now + idx * 0.14);
-        osc.stop(now + idx * 0.14 + 0.36);
+        osc.start(startAt);
+        osc.stop(startAt + 0.58);
       });
-      setTimeout(() => { try { ctx.close(); } catch (_) { } }, 900);
     } catch (_) { }
   }
   let pomodoroUiTickId = null;
@@ -4920,6 +4940,7 @@ const state = {
         }
         if (e.target.closest('#hud-pomo-play-btn')) {
           e.stopPropagation();
+          unlockPomodoroAudio();
           sendPomodoroControl(isPomodoroRunning() ? 'pause' : 'start');
           return;
         }
@@ -4930,6 +4951,7 @@ const state = {
         }
         if (e.target.closest('#hud-pomo-next-btn')) {
           e.stopPropagation();
+          unlockPomodoroAudio();
           sendPomodoroControl('next');
           return;
         }
@@ -7399,6 +7421,14 @@ function getModalSkeletonHtml() {
           showToast(isEn ? 'Pomodoro alert preference saved.' : 'Preferência de alerta salva.');
         });
       });
+
+      const btnTestSound = pane.querySelector('#pomo-btn-test-sound');
+      if (btnTestSound) {
+        btnTestSound.addEventListener('click', () => {
+          unlockPomodoroAudio();
+          playPomodoroChime();
+        });
+      }
 
       const chkEnable = pane.querySelector('#pomo-tab-toggle-enabled');
       if (chkEnable) {
@@ -11824,7 +11854,7 @@ function getModalSkeletonHtml() {
       } catch (_) { }
     });
 
-    console.log('%c[Maciota Technical SEO v2.13.1] Barra inicializada. Pressione Alt+S para alternar exibição.', 'color:#facc15; font-weight:bold;');
+    console.log('%c[Maciota Technical SEO v2.13.2] Barra inicializada. Pressione Alt+S para alternar exibição.', 'color:#facc15; font-weight:bold;');
   }
 
   if (document.readyState === 'complete' || document.readyState === 'interactive') {

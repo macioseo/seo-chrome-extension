@@ -1,4 +1,4 @@
-// Maciota Technical SEO v2.13.1 - Pomodoro & Tasks Module (Lazy-Loaded)
+// Maciota Technical SEO v2.13.2 - Pomodoro & Tasks Module (Lazy-Loaded)
 // Zero-overhead when disabled. Supports Momentos, MD/JSON/RSS-Atom intake, and Tab-Linked Auto-Tracking.
 
 export const MOMENTS = ['Planejamento', 'Raciocínio', 'Mecânico', 'Comunicação'];
@@ -363,8 +363,11 @@ export function renderPomodoroTabHtml({ enabled, tasks = [], pomoState = {}, sco
 
       <!-- Alertas Suaves (TDAH) — Ativos por padrão quando Pomodoro está ligado -->
       <div class="audit-card">
-        <div class="audit-card-title">
+        <div class="audit-card-title" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
           <span>🔔 ${isEn ? 'Gentle End-of-Block Microinteractions (ADHD-Friendly)' : 'Alertas Suaves ao Zerar (TDAH-Friendly)'}</span>
+          <button type="button" id="pomo-btn-test-sound" class="action-btn action-btn-secondary" style="min-height:28px; padding:2px 10px; font-size:12px;">
+            ${isEn ? '🔊 Test Chime' : '🔊 Testar Som'}
+          </button>
         </div>
         <div style="font-size:12px; color:var(--text-2); margin-bottom:10px;">
           ${isEn
