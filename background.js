@@ -1199,6 +1199,13 @@ async function checkSslCertificate(targetUrl, nextHopProtocol = '', metaCsp = ''
   let ageHeader = null;
   let varyHeader = null;
   let xRobotsTagHeader = null;
+  let serverHeader = null;
+  let xPoweredByHeader = null;
+  let viaHeader = null;
+  let cfRayHeader = null;
+  let xVercelIdHeader = null;
+  let xNfRequestIdHeader = null;
+  let xCloudTraceHeader = null;
   let handshakeOk = true;
   let detectedTls = null;
   let tlsCipher = null;
@@ -1238,6 +1245,13 @@ async function checkSslCertificate(targetUrl, nextHopProtocol = '', metaCsp = ''
     ageHeader = probeRes.headers.get('age');
     varyHeader = probeRes.headers.get('vary');
     xRobotsTagHeader = probeRes.headers.get('x-robots-tag');
+    serverHeader = probeRes.headers.get('server');
+    xPoweredByHeader = probeRes.headers.get('x-powered-by');
+    viaHeader = probeRes.headers.get('via');
+    cfRayHeader = probeRes.headers.get('cf-ray');
+    xVercelIdHeader = probeRes.headers.get('x-vercel-id');
+    xNfRequestIdHeader = probeRes.headers.get('x-nf-request-id');
+    xCloudTraceHeader = probeRes.headers.get('x-cloud-trace-context');
 
     const altSvc = probeRes.headers.get('alt-svc') || '';
     if (altSvc.includes('h3')) {
@@ -1379,7 +1393,14 @@ async function checkSslCertificate(targetUrl, nextHopProtocol = '', metaCsp = ''
       etag: etagHeader || null,
       expires: expiresHeader || null,
       age: ageHeader || null,
-      vary: varyHeader || null
+      vary: varyHeader || null,
+      server: serverHeader || null,
+      xPoweredBy: xPoweredByHeader || null,
+      via: viaHeader || null,
+      cfRay: cfRayHeader || null,
+      xVercelId: xVercelIdHeader || null,
+      xNfRequestId: xNfRequestIdHeader || null,
+      xCloudTrace: xCloudTraceHeader || null
     },
     reason: !valid 
       ? 'O certificado SSL não é confiável ou está expirado.' 

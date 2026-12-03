@@ -7111,7 +7111,7 @@ function getModalSkeletonHtml() {
     pane.innerHTML = `<div style="color:var(--text-muted); padding:10px;">${lang === 'en' ? 'Detecting embedded technologies (Wappalyzer-style)...' : 'Detectando tecnologias embarcadas na página (estilo Wappalyzer)...'}</div>`;
     import(url)
       .then((module) => {
-        state.techAnalysis = module.detectTechnologies();
+        state.techAnalysis = module.detectTechnologies(state.ssl?.networkHeaders || {});
         pane.innerHTML = module.renderTechHtml(state.techAnalysis, lang);
       })
       .catch((err) => {
@@ -7128,7 +7128,7 @@ function getModalSkeletonHtml() {
       const url = getModuleUrl('tech-detector.js');
       if (!url) return;
       import(url).then(module => {
-        state.techAnalysis = module.detectTechnologies();
+        state.techAnalysis = module.detectTechnologies(state.ssl?.networkHeaders || {});
       }).catch(() => {});
     };
     if (typeof window.requestIdleCallback === 'function') {

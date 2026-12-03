@@ -2,20 +2,27 @@
 // Lightweight, non-blocking stack analyzer inspired by Wappalyzer.
 // Categorizes CMS, Frameworks, Analytics, Ads, CDN, Security, UI and Performance.
 
-export function detectTechnologies() {
+export function detectTechnologies(networkHeaders = {}) {
   const detected = new Map(); // key -> { name, category, version, confidence, evidence }
 
+  function sanitizeVersion(v) {
+    if (!v) return '';
+    const cleaned = String(v).trim().replace(/^v/i, '').replace(/^\.+|\.+$/g, '');
+    return /[a-z0-9]/i.test(cleaned) ? cleaned : '';
+  }
+
   function addTech(key, name, category, version = null, evidence = '') {
+    const cleanVer = sanitizeVersion(version);
     if (!detected.has(key)) {
       detected.set(key, {
         id: key,
         name,
         category,
-        version: version || '',
+        version: cleanVer,
         evidence: evidence || 'Detectado no DOM/Rede'
       });
-    } else if (version && !detected.get(key).version) {
-      detected.get(key).version = version;
+    } else if (cleanVer && !detected.get(key).version) {
+      detected.get(key).version = cleanVer;
     }
   }
 
@@ -156,8 +163,17 @@ export function detectTechnologies() {
   const hasBootstrapJs = scriptSrcs.some(s => /bootstrap(\.bundle|\.min)?\.js/i.test(s));
   const hasBootstrapClasses = document.querySelector('.container-fluid, .navbar-toggler, .col-md-6, .col-lg-4');
   if (hasBootstrapCss || hasBootstrapJs || (hasBootstrapClasses && !hasTailwindClasses)) {
-    const verMatch = ((hasBootstrapCss ? linkHrefs.find(h => /bootstrap/i.test(h)) : '') || '').match(/bootstrap@?([\d.]+)/i);
+    const bootUrl = (hasBootstrapCss ? linkHrefs.find(h => /bootstrap/i.test(h)) : (hasBootstrapJs ? scriptSrcs.find(s => /bootstrap/i.test(s)) : '')) || '';
+    const verMatch = bootUrl.match(/bootstrap(?:@|\/|-v?)(\d+(?:\.\d+)*)/i);
     addTech('bootstrap', 'Bootstrap', 'UI frameworks', verMatch ? verMatch[1] : null, 'Classes ou CSS Bootstrap');
+  }
+
+  // Widgets DOM (Facebook SDK / WhatsApp)
+  if (document.getElementById('fb-root') || document.querySelector('.fb-like, .fb-comments, .fb-page')) {
+    addTech('facebook-widgets', 'Facebook Widgets', 'Widgets', null, 'Elemento #fb-root ou plugin social Facebook');
+  }
+  if (document.querySelector('a[href*="wa.me/"], a[href*="api.whatsapp.com"]')) {
+    addTech('whatsapp-widget', 'WhatsApp', 'Widgets', null, 'Link direto WhatsApp (wa.me / api.whatsapp.com)');
   }
 
   // Priority Hints (Performance)
@@ -261,12 +277,69 @@ export function detectTechnologies() {
       addTech('rtb-house', 'RTB House', 'Retargeting', null, 'creativecdn.com / rtbhouse');
     }
 
-    // DoubleClick Floodlight & Google Ads
+    // DoubleClick Floodlight, DFP/GAM & Google Ads
     if (url.includes('fls.doubleclick.net') || url.includes('fls-na.amazon-adsystem') || (url.includes('googleadservices.com/pagead/conversion'))) {
       addTech('floodlight', 'DoubleClick Floodlight', 'Advertising', null, 'fls.doubleclick.net');
     }
+    if (url.includes('securepubads.g.doubleclick.net') || url.includes('googletagservices.com/tag/js/gpt.js')) {
+      addTech('doubleclick-dfp', 'DoubleClick (Google Ad Manager)', 'Advertising', null, 'securepubads.g.doubleclick.net');
+    }
     if (url.includes('googleads.g.doubleclick.net') || url.includes('googleadservices.com')) {
       addTech('google-ads', 'Google Ads', 'Advertising', null, 'googleads.g.doubleclick.net');
+    }
+
+    // Microsoft Advertising / Bing Ads (UET)
+    if (url.includes('bat.bing.com')) {
+      addTech('bing-ads', 'Microsoft Advertising (Bing Ads)', 'Advertising', null, 'bat.bing.com');
+    }
+
+    // Facebook SDK
+    if (url.includes('connect.facebook.net') && url.includes('sdk.js')) {
+      addTech('facebook-widgets', 'Facebook SDK', 'Widgets', null, 'connect.facebook.net/sdk.js');
+    }
+
+    // Fontes (Google Fonts, Adobe Fonts, Font Awesome)
+    if (url.includes('fonts.googleapis.com') || url.includes('fonts.gstatic.com')) {
+      addTech('google-fonts', 'Google Fonts', 'Font scripts', null, 'fonts.googleapis.com');
+    }
+    if (url.includes('use.typekit.net') || url.includes('use.typekit.com')) {
+      addTech('adobe-fonts', 'Adobe Fonts (Typekit)', 'Font scripts', null, 'use.typekit.net');
+    }
+    if (url.includes('fontawesome') || url.includes('use.fontawesome.com')) {
+      addTech('font-awesome', 'Font Awesome', 'Font scripts', null, 'fontawesome');
+    }
+
+    // Security / Captcha Widgets
+    if (url.includes('google.com/recaptcha') || url.includes('gstatic.com/recaptcha')) {
+      addTech('recaptcha', 'reCAPTCHA', 'Security', null, 'google.com/recaptcha');
+    }
+    if (url.includes('hcaptcha.com')) {
+      addTech('hcaptcha', 'hCaptcha', 'Security', null, 'hcaptcha.com');
+    }
+
+    // E-commerce CDNs / Plataformas
+    if (url.includes('cdn.shopify.com')) {
+      addTech('shopify', 'Shopify', 'E-commerce', null, 'cdn.shopify.com');
+    }
+    if (url.includes('vteximg.com.br') || url.includes('vtexassets.com')) {
+      addTech('vtex', 'VTEX', 'E-commerce', null, 'vtexassets / vteximg');
+    }
+    if (url.includes('tiendanube.com') || url.includes('nuvemshop.com.br')) {
+      addTech('nuvemshop', 'Nuvemshop', 'E-commerce', null, 'nuvemshop / tiendanube');
+    }
+    if (url.includes('awsli.com.br')) {
+      addTech('loja-integrada', 'Loja Integrada', 'E-commerce', null, 'awsli.com.br');
+    }
+    if (url.includes('tray.com.br') || url.includes('traycorp.com.br')) {
+      addTech('tray', 'Tray', 'E-commerce', null, 'tray.com.br');
+    }
+    if (url.includes('shoplineapp.com') || url.includes('myshopline.com')) {
+      addTech('shopline', 'Shopline', 'E-commerce', null, 'shoplineapp.com');
+    }
+
+    // Google Cloud Storage / Assets
+    if (url.includes('storage.googleapis.com') || url.includes('googleusercontent.com')) {
+      addTech('google-cloud', 'Google Cloud', 'Hosting', null, 'googleapis / googleusercontent');
     }
 
     // LinkedIn Insight Tag
@@ -401,14 +474,48 @@ export function detectTechnologies() {
 
     // jQuery
     if (url.includes('jquery') && (url.endsWith('.js') || url.includes('.js?'))) {
-      const vMatch = rawUrl.match(/jquery[.-]([\d.]+)/i) || [];
+      const vMatch = rawUrl.match(/jquery[.-](\d+(?:\.\d+)*)/i) || [];
       addTech('jquery', 'jQuery', 'JavaScript libraries', vMatch[1] || null, 'Script jQuery');
     }
   });
 
   // ---------------------------------------------------------------------------
-  // 4. PROTOCOLO HTTP/3 & WEB SERVERS
+  // 4. PROTOCOLO HTTP/3 & WEB SERVERS / HOSTING (HEADERS HTTP)
   // ---------------------------------------------------------------------------
+  const srv = String(networkHeaders?.server || '');
+  const srvLower = srv.toLowerCase();
+  const xpb = String(networkHeaders?.xPoweredBy || '');
+  const via = String(networkHeaders?.via || '').toLowerCase();
+
+  if (srvLower.includes('apache')) {
+    const v = (srv.match(/apache\/(\d+(?:\.\d+)*)/i) || [])[1];
+    addTech('apache', 'Apache HTTP Server', 'Web servers', v, `Header Server: ${srv}`);
+  } else if (srvLower.includes('nginx')) {
+    const v = (srv.match(/nginx\/(\d+(?:\.\d+)*)/i) || [])[1];
+    addTech('nginx', 'Nginx', 'Web servers', v, `Header Server: ${srv}`);
+  } else if (srvLower.includes('litespeed')) {
+    addTech('litespeed', 'LiteSpeed', 'Web servers', null, `Header Server: ${srv}`);
+  } else if (srvLower.includes('microsoft-iis')) {
+    const v = (srv.match(/microsoft-iis\/(\d+(?:\.\d+)*)/i) || [])[1];
+    addTech('iis', 'Microsoft IIS', 'Web servers', v, `Header Server: ${srv}`);
+  } else if (srvLower.includes('cloudflare') || networkHeaders?.cfRay) {
+    addTech('cloudflare-cdn', 'Cloudflare', 'CDN', null, networkHeaders?.cfRay ? `Header CF-Ray` : `Header Server: ${srv}`);
+  } else if (srvLower.includes('vercel') || networkHeaders?.xVercelId) {
+    addTech('vercel', 'Vercel', 'Hosting', null, 'Header Server/x-vercel-id');
+  } else if (srvLower.includes('netlify') || networkHeaders?.xNfRequestId) {
+    addTech('netlify', 'Netlify', 'Hosting', null, 'Header Server/x-nf-request-id');
+  }
+
+  if (via.includes('google') || networkHeaders?.xCloudTrace || srvLower === 'gws' || srvLower.includes('google frontend')) {
+    addTech('google-cloud', 'Google Cloud', 'Hosting', null, via.includes('google') ? `Header Via: ${networkHeaders.via}` : 'Google Cloud / GFE');
+  }
+
+  if (/php/i.test(xpb)) {
+    const v = (xpb.match(/php\/(\d+(?:\.\d+)*)/i) || [])[1];
+    addTech('php', 'PHP', 'Web frameworks', v, `Header X-Powered-By: ${xpb}`);
+  } else if (/asp\.net/i.test(xpb)) {
+    addTech('aspnet', 'ASP.NET', 'Web frameworks', null, `Header X-Powered-By: ${xpb}`);
+  }
   if (typeof performance !== 'undefined' && typeof performance.getEntriesByType === 'function') {
     const navEntries = performance.getEntriesByType('navigation');
     if (navEntries.length > 0) {
@@ -525,6 +632,8 @@ export function renderTechHtml(analysis, lang = 'pt-BR') {
   const categoryOrder = [
     'CMS',
     'E-commerce',
+    'Web servers',
+    'Hosting',
     'JavaScript frameworks',
     'Web frameworks',
     'Static site generators',
@@ -539,11 +648,14 @@ export function renderTechHtml(analysis, lang = 'pt-BR') {
     'Marketing automation',
     'Customer support',
     'Live chat',
+    'Widgets',
+    'Comments',
     'Cookie compliance',
     'A/B testing',
     'Security',
     'CDN',
     'UI frameworks',
+    'Font scripts',
     'Performance',
     'JavaScript libraries',
     'Miscellaneous'
