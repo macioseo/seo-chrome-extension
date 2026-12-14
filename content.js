@@ -1,5 +1,5 @@
 
-// Maciota Technical SEO v2.15.3 - Content Script
+// Maciota Technical SEO v2.16.0 - Content Script
 // Real-time, ultra-lightweight SEO Subtitle HUD & Full Audit Engine
 
 (function () {
@@ -20,7 +20,7 @@
 
   const DEFAULT_SETTINGS = {
     visible: true,
-    language: 'auto',
+    language: 'en',
     measureLiveInp: false,     // Desativado por padrão: mantém a extensão ultra-leve carregando apenas o INP da página
     webperfLabEnabled: false,  // Modo Avançado (WebPerf Lab): carregado sob demanda (lazy) apenas quando ativado
     showAppsBar: false,        // Only loaded/rendered when enabled by user
@@ -155,6 +155,7 @@
       nav_diff: 'History & Diff',
       nav_pomodoro: 'Pomodoro & Tasks',
       nav_crosstags: 'Crosstags (Tickets)',
+      nav_scripts: 'Scripts & Commands',
       nav_settings: 'Settings',
       shortcut_hint: 'Shortcut: <strong>Alt + S</strong>',
       copy_excel: 'Copy to Excel',
@@ -226,6 +227,7 @@
       nav_diff: 'Histórico & Diff',
       nav_pomodoro: 'Pomodoro & Tarefas',
       nav_crosstags: 'Crosstags (Tickets)',
+      nav_scripts: 'Scripts & Comandos',
       nav_settings: 'Configurações',
       shortcut_hint: 'Atalho: <strong>Alt + S</strong>',
       copy_excel: 'Copiar para Excel',
@@ -362,6 +364,18 @@
         .replace('BLOQUEADA: A URL corresponde à regra ', 'BLOCKED: URL matched rule ')
         .replace(' no robots.txt.', ' in robots.txt.');
     }
+    if (s.startsWith('Arquivo robots.txt não encontrado (HTTP ')) {
+      return s.replace('Arquivo robots.txt não encontrado (HTTP ', 'robots.txt file not found (HTTP ');
+    }
+    if (s.startsWith('Erro ao acessar robots.txt (HTTP ')) {
+      return s.replace('Erro ao acessar robots.txt (HTTP ', 'Error accessing robots.txt (HTTP ');
+    }
+    if (s.startsWith('Não foi possível verificar robots.txt (')) {
+      return s.replace('Não foi possível verificar robots.txt (', 'Could not verify robots.txt (');
+    }
+    if (s.startsWith('Redirecionamento detectado em robots.txt (destino: ')) {
+      return s.replace('Redirecionamento detectado em robots.txt (destino: ', 'Redirect detected on robots.txt (target: ');
+    }
     if (s.includes('Cache-Control')) {
       return s.replace('Cache-Control configurado', 'Cache-Control configured');
     }
@@ -487,6 +501,8 @@ const state = {
       loading: true,
       isBlocked: false,
       exists: true,
+      hasError: false,
+      redirected: false,
       status: null,
       matchedRule: null,
       pattern: null,
@@ -1075,12 +1091,14 @@ const state = {
     const hasLang = Boolean(rawLang);
     const langValidation = hasLang ? validateBcp47Tag(rawLang, false) : { valid: false, status: 'danger', canonical: '', issue: 'Atributo lang ausente' };
 
-    const hreflangElements = deepQuerySelectorAll('link[rel~="alternate"][hreflang]');
+    const hreflangElements = deepQuerySelectorAll('link[rel~="alternate"][hreflang], link[hreflang][href]');
     const hreflangs = [];
     const seenHrefs = new Set();
     hreflangElements.forEach(el => {
+      const rel = (el.getAttribute('rel') || '').toLowerCase();
+      if (rel && !rel.split(/\s+/).includes('alternate')) return;
       const code = (el.getAttribute('hreflang') || '').trim();
-      const href = (el.getAttribute('href') || '').trim();
+      const href = (el.getAttribute('href') || el.href || '').trim();
       if (code) {
         const key = `${code.toLowerCase()}::${href}`;
         if (!seenHrefs.has(key)) {
@@ -3321,11 +3339,17 @@ const state = {
           return;
         }
         if (response) {
+          const status = response.status;
+          const redirected = Boolean(response.redirected);
+          const hasError = Boolean(response.hasError) || redirected || response.exists === false || (status !== undefined && status !== null && status !== 200);
           state.robotsTxt = {
             loading: false,
             isBlocked: Boolean(response.isBlocked),
-            exists: response.exists !== false,
-            status: response.status,
+            exists: response.exists !== false && !redirected && status === 200,
+            hasError,
+            redirected,
+            finalUrl: response.finalUrl || null,
+            status,
             matchedRule: response.matchedRule || null,
             pattern: response.pattern || null,
             reason: response.reason || '',
@@ -3337,6 +3361,8 @@ const state = {
             loading: false,
             isBlocked: false,
             exists: true,
+            hasError: false,
+            redirected: false,
             status: 200,
             matchedRule: null,
             pattern: null,
@@ -3354,6 +3380,7 @@ const state = {
         loading: false,
         isBlocked: false,
         exists: false,
+        hasError: true,
         status: 0,
         matchedRule: null,
         pattern: null,
@@ -3536,6 +3563,8 @@ const state = {
       loading: true,
       isBlocked: false,
       exists: true,
+      hasError: false,
+      redirected: false,
       status: null,
       matchedRule: null,
       pattern: null,
@@ -4216,7 +4245,8 @@ const state = {
       isJsDisabled: () => Boolean(state.isJsDisabled),
       onToggleDisableJs: (forceState) => toggleDisableJs(forceState),
       onToggleDisableCss: (forceState) => toggleDisableCss(forceState),
-      onSetUserAgent: (uaString, presetName) => setUserAgentPreset(uaString, presetName)
+      onSetUserAgent: (uaString, presetName) => setUserAgentPreset(uaString, presetName),
+      onOpenScriptsTab: () => openAuditModal('tab-scripts')
     };
   }
 
@@ -5624,10 +5654,10 @@ const state = {
           rtState = 'err';
           rtVal = 'Bloqueado';
           rtTitle = `Robots.txt: Bloqueado (${state.robotsTxt.matchedRule || state.robotsTxt.reason})`;
-        } else if (state.robotsTxt && state.robotsTxt.notFound) {
-          rtState = 'not_detected';
-          rtVal = 'Não detectado';
-          rtTitle = 'Robots.txt: Arquivo não encontrado (404)';
+        } else if (state.robotsTxt && (state.robotsTxt.hasError || state.robotsTxt.redirected || state.robotsTxt.exists === false || (state.robotsTxt.status !== null && state.robotsTxt.status !== undefined && state.robotsTxt.status !== 200))) {
+          rtState = 'err';
+          rtVal = state.robotsTxt.redirected ? 'Redirecionado' : (state.robotsTxt.status ? `Erro ${state.robotsTxt.status}` : 'Erro');
+          rtTitle = state.robotsTxt.reason || `Robots.txt: Erro HTTP ${state.robotsTxt.status || ''}`.trim();
         }
         return createChipHtml({
           name: 'Robots.txt',
@@ -6337,6 +6367,17 @@ const state = {
         value: 'Bloqueado',
         verdictText: 'URL bloqueada para robôs de busca no arquivo robots.txt.'
       });
+    } else if (state.robotsTxt && !state.robotsTxt.loading && (state.robotsTxt.hasError || state.robotsTxt.redirected || state.robotsTxt.exists === false || (state.robotsTxt.status !== null && state.robotsTxt.status !== undefined && state.robotsTxt.status !== 200))) {
+      const rtCode = state.robotsTxt.redirected ? 'Redirecionado (3xx)' : `HTTP ${state.robotsTxt.status || 'Erro'}`;
+      list.push({
+        id: 'card-meta-robots-txt',
+        tabId: 'tab-meta',
+        name: 'Robots.txt',
+        category: 'Indexação & Rastreamento',
+        severity: 'err',
+        value: rtCode,
+        verdictText: state.robotsTxt.reason || `Arquivo robots.txt retornou ${rtCode} (esperado HTTP 200).`
+      });
     }
 
     // Divergência de indexação: Meta Robots vs X-Robots-Tag
@@ -6899,6 +6940,10 @@ function getModalSkeletonHtml() {
               <span class="nav-item-title">${t('nav_crosstags')}</span>
               <span class="nav-item-counter" id="nav-count-crosstags"></span>
             </button>
+            <button type="button" class="modal-nav-item ${activeModalTabId === 'tab-scripts' ? 'active' : ''}" data-tab="tab-scripts" role="tab" aria-selected="${activeModalTabId === 'tab-scripts'}">
+              <span class="nav-item-title">${t('nav_scripts')}</span>
+              <span class="nav-item-counter" id="nav-count-scripts"></span>
+            </button>
             <button type="button" class="modal-nav-item ${activeModalTabId === 'tab-settings' ? 'active' : ''}" data-tab="tab-settings" role="tab" aria-selected="${activeModalTabId === 'tab-settings'}">
               <span class="nav-item-title">${t('nav_settings')}</span>
               <span class="nav-item-counter" id="nav-count-settings"></span>
@@ -7432,6 +7477,8 @@ function getModalSkeletonHtml() {
       loadPomodoroTabContent(paneElement);
     } else if (tabId === 'tab-crosstags') {
       loadCrosstagsTabContent(paneElement);
+    } else if (tabId === 'tab-scripts') {
+      loadScriptsTabContent(paneElement);
     } else if (tabId === 'tab-vitals') {
       loadWebPerfLabSlot();
     }
@@ -7908,6 +7955,27 @@ function getModalSkeletonHtml() {
   }
 
   let cachedAgenticModule = null;
+
+  async function loadScriptsTabContent(pane) {
+    if (!pane || !isContextValid()) return;
+    const modUrl = getModuleUrl('scripts-runner.js');
+    if (!modUrl) return;
+    pane.innerHTML = `<div style="padding:16px; color:var(--text-muted); font-size:14px;">🖥️ ${getActiveLanguage() === 'en' ? 'Loading Scripts &amp; Commands...' : 'Carregando Scripts &amp; Comandos...'}</div>`;
+    try {
+      const mod = await import(modUrl);
+      await mod.renderScriptsDashboardTab(pane, window.location.href, getActiveLanguage(), showToast, () => {
+        if (currentSettings.showAppsBar && shadowRoot) {
+          const appsBarSlot = shadowRoot.getElementById('hud-apps-bar-slot');
+          if (appsBarSlot) {
+            appsBarSlot.innerHTML = '';
+            loadAppsBarIntoSlot(appsBarSlot);
+          }
+        }
+      });
+    } catch (err) {
+      pane.innerHTML = `<div style="padding:16px; color:var(--danger);">Erro ao carregar módulo de Scripts: ${escapeHtml(err.message)}</div>`;
+    }
+  }
 
   async function loadAgenticTabContent(pane, forceRefresh = false) {
     if (!pane) return;
@@ -9030,27 +9098,57 @@ function getModalSkeletonHtml() {
             <div class="audit-card-value">${escapeHtml(state.robots)}</div>
           </div>
 
+          ${(() => {
+            const rt = state.robotsTxt;
+            const isRtLoading = Boolean(rt?.loading);
+            const isRtBlocked = !isRtLoading && Boolean(rt?.isBlocked);
+            const isRtError = !isRtLoading && !isRtBlocked && Boolean(rt && (rt.hasError || rt.redirected || rt.exists === false || (rt.status !== null && rt.status !== undefined && rt.status !== 200)));
+            const rtBadgeClass = (isRtBlocked || isRtError) ? 'counter-danger' : (isRtLoading ? 'counter-warn' : 'counter-good');
+            const rtBadgeText = isRtLoading
+              ? (getActiveLanguage() === 'en' ? 'Checking...' : 'Verificando...')
+              : isRtBlocked
+                ? t('blocked').toUpperCase()
+                : isRtError
+                  ? (rt?.redirected ? (getActiveLanguage() === 'en' ? 'REDIRECT 3XX' : 'REDIRECIONAMENTO') : (rt?.status ? `HTTP ${rt.status}` : (getActiveLanguage() === 'en' ? 'ERROR' : 'ERRO')))
+                  : t('allowed').toUpperCase();
+            return `
           <div class="audit-card" id="card-meta-robots-txt">
             <div class="audit-card-title">
               <span>${getActiveLanguage() === 'en' ? 'Robots.txt (Googlebot Crawling)' : 'Robots.txt (Rastreamento do Googlebot)'}</span>
-              <span class="audit-counter ${state.robotsTxt?.isBlocked ? 'counter-danger' : (state.robotsTxt?.loading ? 'counter-warn' : 'counter-good')}">
-                ${state.robotsTxt?.loading ? (getActiveLanguage() === 'en' ? 'Checking...' : 'Verificando...') : (state.robotsTxt?.isBlocked ? t('blocked').toUpperCase() : t('allowed').toUpperCase())}
+              <span class="audit-counter ${rtBadgeClass}">
+                ${rtBadgeText}
               </span>
             </div>
             <div class="audit-card-value">
-              ${state.robotsTxt?.loading ? `
+              ${isRtLoading ? `
                 <div style="color:var(--text-muted); font-size:14px;">${getActiveLanguage() === 'en' ? 'Fetching robots.txt directives from server...' : 'Consultando diretivas do arquivo robots.txt no servidor...'}</div>
-              ` : state.robotsTxt?.isBlocked ? `
+              ` : isRtBlocked ? `
                 <div style="color:var(--danger); font-weight:700; margin-bottom:4px;">
                   🚫 ${getActiveLanguage() === 'en' ? 'Crawling Blocked for Googlebot!' : 'Rastreamento Bloqueado para o Googlebot!'}
                 </div>
                 <div style="font-size:14px; line-height:1.4;">
-                  ${getActiveLanguage() === 'en' ? 'Matching rule:' : 'Regra correspondente:'} <code>${escapeHtml(state.robotsTxt.matchedRule || 'Disallow')}</code><br>
-                  ${escapeHtml(state.robotsTxt.reason || '')}
+                  ${getActiveLanguage() === 'en' ? 'Matching rule:' : 'Regra correspondente:'} <code>${escapeHtml(rt.matchedRule || 'Disallow')}</code><br>
+                  ${escapeHtml(trDynamic(rt.reason) || '')}
                 </div>
-                ${state.robotsTxt?.robotsUrl ? `
+                ${rt?.robotsUrl ? `
                   <div style="font-size:14px; margin-top:6px;">
-                    <a href="${escapeHtml(state.robotsTxt.robotsUrl)}" target="_blank" rel="noopener" style="color:var(--accent); text-decoration:underline;">
+                    <a href="${escapeHtml(rt.robotsUrl)}" target="_blank" rel="noopener" style="color:var(--accent); text-decoration:underline;">
+                      ${getActiveLanguage() === 'en' ? 'Open raw robots.txt ↗' : 'Abrir robots.txt original ↗'}
+                    </a>
+                  </div>
+                ` : ''}
+              ` : isRtError ? `
+                <div style="color:var(--danger); font-weight:700; margin-bottom:4px;">
+                  ✕ ${rt?.redirected
+                    ? (getActiveLanguage() === 'en' ? 'Error: robots.txt returned a redirect (3xx)' : 'Erro: robots.txt retornou redirecionamento (3xx)')
+                    : (getActiveLanguage() === 'en' ? `Error accessing robots.txt (HTTP ${rt?.status || 'Error'})` : `Erro ao acessar robots.txt (HTTP ${rt?.status || 'Erro'})`)}
+                </div>
+                <div style="font-size:14px; color:var(--text-muted); line-height:1.4;">
+                  ${escapeHtml(trDynamic(rt?.reason) || (getActiveLanguage() === 'en' ? 'robots.txt did not return HTTP 200.' : 'O arquivo robots.txt não retornou código HTTP 200.'))}
+                </div>
+                ${rt?.robotsUrl ? `
+                  <div style="font-size:14px; margin-top:6px;">
+                    <a href="${escapeHtml(rt.robotsUrl)}" target="_blank" rel="noopener" style="color:var(--accent); text-decoration:underline;">
                       ${getActiveLanguage() === 'en' ? 'Open raw robots.txt ↗' : 'Abrir robots.txt original ↗'}
                     </a>
                   </div>
@@ -9060,18 +9158,19 @@ function getModalSkeletonHtml() {
                   ✓ ${getActiveLanguage() === 'en' ? 'Allowed for Googlebot crawling' : 'Permitido para rastreamento pelo Googlebot'}
                 </div>
                 <div style="font-size:14px; color:var(--text-muted); line-height:1.4;">
-                  ${escapeHtml(trDynamic(state.robotsTxt?.reason) || (getActiveLanguage() === 'en' ? 'No Disallow rule blocks this URL.' : 'Nenhuma regra Disallow bloqueia esta URL.'))}
+                  ${escapeHtml(trDynamic(rt?.reason) || (getActiveLanguage() === 'en' ? 'No Disallow rule blocks this URL.' : 'Nenhuma regra Disallow bloqueia esta URL.'))}
                 </div>
-                ${state.robotsTxt?.robotsUrl ? `
+                ${rt?.robotsUrl ? `
                   <div style="font-size:14px; margin-top:6px;">
-                    <a href="${escapeHtml(state.robotsTxt.robotsUrl)}" target="_blank" rel="noopener" style="color:var(--accent); text-decoration:underline;">
+                    <a href="${escapeHtml(rt.robotsUrl)}" target="_blank" rel="noopener" style="color:var(--accent); text-decoration:underline;">
                       ${getActiveLanguage() === 'en' ? 'Open raw robots.txt ↗' : 'Abrir robots.txt original ↗'}
                     </a>
                   </div>
                 ` : ''}
               `}
             </div>
-          </div>
+          </div>`;
+          })()}
 
           <!-- CARD COMPARATIVO DE ROBOTS (HTML vs HTTP vs CRAWL) -->
           <div class="audit-card" id="card-robots-comparison" style="grid-column: 1 / -1;">
@@ -9107,8 +9206,8 @@ function getModalSkeletonHtml() {
 
                 <div style="background:var(--chip-bg); border:1px solid var(--border); border-radius:8px; padding:10px;">
                   <div style="font-size:14px; font-weight:700; color:var(--text-muted); margin-bottom:4px;">3. Robots.txt (${getActiveLanguage() === 'en' ? 'Crawling' : 'Rastreamento'})</div>
-                  <div style="font-size:14px; font-weight:700; color:${state.robotsTxt?.isBlocked ? 'var(--danger)' : 'var(--good)'};">
-                    ${state.robotsTxt?.isBlocked ? (getActiveLanguage() === 'en' ? '🚫 Blocked for Googlebot' : '🚫 Bloqueado para Googlebot') : (getActiveLanguage() === 'en' ? '✓ Crawling Allowed' : '✓ Rastreamento Liberado')}
+                  <div style="font-size:14px; font-weight:700; color:${(state.robotsTxt?.isBlocked || state.robotsTxt?.hasError || state.robotsTxt?.redirected || state.robotsTxt?.exists === false || (state.robotsTxt?.status !== null && state.robotsTxt?.status !== undefined && state.robotsTxt?.status !== 200)) ? 'var(--danger)' : 'var(--good)'};">
+                    ${state.robotsTxt?.isBlocked ? (getActiveLanguage() === 'en' ? '🚫 Blocked for Googlebot' : '🚫 Bloqueado para Googlebot') : state.robotsTxt?.redirected ? (getActiveLanguage() === 'en' ? '✕ Error (Redirect 3xx)' : '✕ Erro (Redirecionamento)') : (state.robotsTxt?.hasError || state.robotsTxt?.exists === false || (state.robotsTxt?.status !== null && state.robotsTxt?.status !== undefined && state.robotsTxt?.status !== 200)) ? (getActiveLanguage() === 'en' ? `✕ Error (HTTP ${state.robotsTxt?.status || 'Error'})` : `✕ Erro (HTTP ${state.robotsTxt?.status || 'Erro'})`) : (getActiveLanguage() === 'en' ? '✓ Crawling Allowed' : '✓ Rastreamento Liberado')}
                   </div>
                 </div>
               </div>
@@ -9616,6 +9715,9 @@ function getModalSkeletonHtml() {
       <!-- TAB 13: CROSSTAGS (TICKETS DE ACOMPANHAMENTO) -->
       <div class="tab-pane" id="tab-crosstags"></div>
 
+      <!-- TAB 14: SCRIPTS & COMANDOS LOCAIS (v2.16.0) -->
+      <div class="tab-pane" id="tab-scripts"></div>
+
       <!-- TAB 10: SETTINGS v2.6 -->
       <div class="tab-pane" id="tab-settings">
         <div class="settings-section-title">🌐 ${t('lang_label')} ${getActiveLanguage() === 'en' ? '&amp; Support' : '&amp; Apoio'}</div>
@@ -9782,14 +9884,24 @@ function getModalSkeletonHtml() {
           </button>
         </div>
 
-        <div class="settings-section-title">🏛️ ${getActiveLanguage() === 'en' ? 'Credits &amp; Open-Source Licenses' : 'Créditos &amp; Licenças Open-Source'}</div>
+        <div class="settings-section-title">🏛️ ${getActiveLanguage() === 'en' ? 'Author, Credits &amp; Open-Source Acknowledgments' : 'Autor, Créditos &amp; Agradecimentos Open-Source'}</div>
         <div style="background:var(--modal-card); border:1px solid var(--modal-border); border-radius:8px; padding:12px; margin-bottom:14px; font-size:14px; line-height:1.45; display:flex; flex-direction:column; gap:8px;">
           <div>
+            <strong>Maciota Technical SEO</strong> — ${getActiveLanguage() === 'en' ? 'Created with passion by' : 'Criado por'} <strong>José SEO Ayres</strong>
+            <div style="color:var(--text-muted); margin-top:2px;">
+              <a href="https://maciota.com.br" target="_blank" rel="noopener" style="color:var(--accent); text-decoration:none; font-weight:600;">maciota.com.br ↗</a>
+              &nbsp;·&nbsp;
+              <a href="https://www.linkedin.com/in/joseseoayres/" target="_blank" rel="noopener" style="color:var(--accent); text-decoration:none; font-weight:600;">LinkedIn ↗</a>
+              &nbsp;·&nbsp;
+              <a href="https://buymeacoffee.com/joseayres" target="_blank" rel="noopener" style="color:var(--accent); text-decoration:none; font-weight:600;">☕ Buy Me a Coffee ↗</a>
+            </div>
+          </div>
+          <div style="border-top:1px solid var(--border); padding-top:8px;">
             <strong>WebPerf Snippets (${getActiveLanguage() === 'en' ? 'MIT License' : 'Licença MIT'})</strong> — Joan León &amp; WebPerf team
             <div style="color:var(--text-muted); margin-top:2px;">
               ${getActiveLanguage() === 'en'
-                ? 'Official CWV formulas (TTFB/LCP with <code>activationStart</code>, CLS Session Windows, <code>renderBlockingStatus</code>) and WebPerf Lab Advanced Mode diagnostics.'
-                : 'Fórmulas oficiais de CWV (TTFB/LCP com <code>activationStart</code>, CLS Session Windows, <code>renderBlockingStatus</code>) e diagnósticos do Modo Avançado WebPerf Lab.'}
+                ? 'With deep gratitude for the open-source CWV formulas (TTFB/LCP with <code>activationStart</code>, CLS Session Windows, <code>renderBlockingStatus</code>, LoAF) that power WebPerf Lab.'
+                : 'Com imensa gratidão pelas fórmulas open-source de CWV (TTFB/LCP com <code>activationStart</code>, CLS Session Windows, <code>renderBlockingStatus</code>, LoAF) que inspiram o WebPerf Lab.'}
               <a href="https://github.com/nucliweb/webperf-snippets" target="_blank" rel="noopener" style="color:var(--accent); text-decoration:none; font-weight:600; margin-left:4px;">github.com/nucliweb/webperf-snippets ↗</a>
             </div>
           </div>
@@ -9800,6 +9912,14 @@ function getModalSkeletonHtml() {
                 ? '12-step semantic color scales (Light/Dark with WCAG/APCA contrast) and 15×15px SVG vector icons.'
                 : 'Escala semântica de 12 passos (Light/Dark com contraste WCAG/APCA) e ícones vetoriais SVG 15×15px.'}
               <a href="https://github.com/radix-ui" target="_blank" rel="noopener" style="color:var(--accent); text-decoration:none; font-weight:600; margin-left:4px;">github.com/radix-ui ↗</a>
+            </div>
+          </div>
+          <div style="border-top:1px solid var(--border); padding-top:8px;">
+            <strong>${getActiveLanguage() === 'en' ? 'Open Web Standards &amp; Community' : 'Padrões Abertos da Web &amp; Comunidade'}</strong>
+            <div style="color:var(--text-muted); margin-top:2px;">
+              ${getActiveLanguage() === 'en'
+                ? 'Thank you to Google Search Central, web.dev, Lighthouse/CrUX, Schema.org, W3C, IETF (RFC 9309 &amp; BCP 47), llmstxt.org, and Cloudflare Agentic Readiness.'
+                : 'Agradecimento especial a Google Search Central, web.dev, Lighthouse/CrUX, Schema.org, W3C, IETF (RFC 9309 e BCP 47), llmstxt.org e Cloudflare Agentic Readiness.'}
             </div>
           </div>
         </div>
@@ -10513,6 +10633,13 @@ function getModalSkeletonHtml() {
   }
 
   function getExportRows() {
+    try { analyzeLangAndHreflang(); } catch (_) {}
+    const hreflangRows = (state.lang?.hreflangs || []).map(h => ({
+      categoria: 'Internacionalização',
+      metrica: `Hreflang [${h.code}]`,
+      valor: h.href || '-',
+      status: h.validation?.status === 'danger' ? 'INVÁLIDO' : (h.validation?.status === 'warn' ? 'NÃO CANÔNICO' : 'VÁLIDO')
+    }));
     const rows = [
       { categoria: 'Geral', metrica: 'URL da Página', valor: window.location.href, status: 'Auditada' },
       {
@@ -10668,9 +10795,10 @@ function getModalSkeletonHtml() {
       {
         categoria: 'Internacionalização',
         metrica: 'Hreflang Tags',
-        valor: state.lang?.hreflangs && state.lang.hreflangs.length > 0 ? state.lang.hreflangs.map(h => `[${h.code}]: ${h.href}`).join(' | ') : 'Nenhuma tag hreflang',
+        valor: state.lang?.hreflangs && state.lang.hreflangs.length > 0 ? `${state.lang.hreflangs.length} tag(s) declarada(s) (detalhadas abaixo)` : 'Nenhuma tag hreflang',
         status: `${state.lang?.hreflangCount || 0} idioma(s)`
       },
+      ...hreflangRows,
       {
         categoria: 'Metatags',
         metrica: 'Content-Type / Charset',
@@ -10696,8 +10824,8 @@ function getModalSkeletonHtml() {
       {
         categoria: 'Rastreabilidade',
         metrica: 'Robots.txt (Googlebot)',
-        valor: state.robotsTxt?.isBlocked ? `Bloqueada (${state.robotsTxt.matchedRule || 'Disallow'})` : 'Liberada para rastreamento',
-        status: state.robotsTxt?.isBlocked ? 'BLOQUEADA' : (state.robotsTxt?.exists === false ? 'SEM ROBOTS.TXT' : 'PERMITIDO')
+        valor: state.robotsTxt?.isBlocked ? `Bloqueada (${state.robotsTxt.matchedRule || 'Disallow'})` : (state.robotsTxt?.redirected ? `Erro (Redirecionamento 3xx)` : ((state.robotsTxt?.hasError || state.robotsTxt?.exists === false || (state.robotsTxt?.status && state.robotsTxt.status !== 200)) ? `Erro HTTP ${state.robotsTxt?.status || 'Falha'}` : 'Liberada para rastreamento')),
+        status: state.robotsTxt?.isBlocked ? 'BLOQUEADA' : (state.robotsTxt?.redirected ? 'ERRO REDIRECIONAMENTO' : ((state.robotsTxt?.hasError || state.robotsTxt?.exists === false || (state.robotsTxt?.status && state.robotsTxt.status !== 200)) ? `ERRO HTTP ${state.robotsTxt?.status || ''}`.trim() : 'PERMITIDO'))
       },
       { categoria: 'Metatags', metrica: 'Viewport', valor: state.viewport || 'Ausente', status: state.viewportStatus.toUpperCase() },
       { categoria: 'Estrutura', metrica: 'Headings H1', valor: state.h1List.join(' | ') || 'Ausente', status: `${state.h1List.length} tag(s)` },
@@ -10782,6 +10910,7 @@ function getModalSkeletonHtml() {
       'tab-diff': 'Histórico & Diff On-Page',
       'tab-pomodoro': 'Pomodoro & Tarefas',
       'tab-crosstags': 'Crosstags (Tickets)',
+      'tab-scripts': 'Scripts & Comandos',
       'tab-settings': 'Configurações'
     };
     const tabName = TAB_NAMES[currentTab] || 'Metatags';
@@ -10807,7 +10936,14 @@ function getModalSkeletonHtml() {
     }
 
     if (currentTab === 'tab-meta') {
+      try { analyzeLangAndHreflang(); } catch (_) {}
       const headers = ['Item / Métrica', 'Valor Detectado', 'Status / Classificação', 'Detalhes & Recomendações'];
+      const hreflangMetaRows = (state.lang?.hreflangs || []).map(h => [
+        `Hreflang [${h.code}]`,
+        h.href || '-',
+        h.validation?.status === 'danger' ? 'INVÁLIDO' : (h.validation?.status === 'warn' ? 'NÃO CANÔNICO' : 'VÁLIDO'),
+        h.validation?.issue || 'Tag hreflang declarada na página'
+      ]);
       const rows = [
         ['URL da Página', window.location.href, 'Auditada', 'URL da página em análise'],
         ['Status HTTP', state.hasRedirect ? `30x ➔ 200 OK (${state.redirectCount}x)` : '200 OK', state.hasRedirect ? 'COM REDIRECT' : 'DIRETO', state.hasRedirect ? `Latência de redirecionamento: ${state.redirectDuration}ms` : 'Acesso direto sem saltos'],
@@ -10823,7 +10959,8 @@ function getModalSkeletonHtml() {
         ['Content-Security-Policy (CSP)', state.ssl?.securityHeaders?.csp?.active ? `Ativo (${state.ssl.securityHeaders.csp.directivesPresent?.join(', ') || 'Diretivas'})` : 'Ausente', state.ssl?.securityHeaders?.csp?.active ? (state.ssl.securityHeaders.csp.directivesMissing?.length === 0 ? 'COMPLETO' : 'PARCIAL') : 'RECOMENDADO', state.ssl?.securityHeaders?.csp?.recommendation || 'script-src, object-src, base-uri, frame-src'],
         ['Doctype (Tipo de Documento)', state.doctype?.declared ? (state.doctype.summary || 'HTML5') : 'Ausente (Quirks Mode)', state.doctype?.status === 'good' ? 'HTML5 STANDARD' : (state.doctype?.declared ? 'LEGADO' : 'QUIRKS MODE'), state.doctype?.type || 'HTML5'],
         ['HTML Lang', state.lang?.hasLang ? `lang="${state.lang.code}"` : 'Ausente', state.lang?.hasLang ? 'CONFIGURADO' : 'AUSENTE', 'Atributo de idioma principal da página'],
-        ['Hreflang Tags', state.lang?.hreflangs && state.lang.hreflangs.length > 0 ? state.lang.hreflangs.map(h => `[${h.code}]: ${h.href}`).join(' | ') : 'Nenhuma tag', `${state.lang?.hreflangCount || 0} idioma(s)`, 'Tags de idioma alternativo para SEO internacional'],
+        ['Hreflang Tags', state.lang?.hreflangs && state.lang.hreflangs.length > 0 ? `${state.lang.hreflangs.length} tag(s) declarada(s) (detalhadas abaixo)` : 'Nenhuma tag', `${state.lang?.hreflangCount || 0} idioma(s)`, 'Tags de idioma alternativo para SEO internacional'],
+        ...hreflangMetaRows,
         ['Content-Type / Charset', `${state.contentType?.mimeType || 'text/html'}; charset=${state.contentType?.charset || 'UTF-8'}`, state.contentType?.isUtf8 ? 'UTF-8 STANDARD' : 'ATENÇÃO', state.contentType?.summary || 'MIME Type e Codificação de Caracteres'],
         ['OpenGraph (Social Cards)', state.social?.hasOg ? `Detectado (${state.social.ogCount} tags)` : 'Ausente', state.social?.hasOg ? 'PRESENTE' : 'AUSENTE', 'Tags para compartilhamento em redes sociais'],
         ['Twitter / X Card', state.social?.hasTwitter ? `Detectado (${state.social.twitterCount} tags)` : 'Ausente', state.social?.hasTwitter ? 'PRESENTE' : 'AUSENTE', 'Tags para pré-visualização no X (Twitter)'],
@@ -10831,7 +10968,7 @@ function getModalSkeletonHtml() {
         ['Meta Description', state.description || 'Ausente', `${state.descriptionLength || 0} caracteres (${(state.descriptionStatus || '').toUpperCase()})`, state.description ? (state.descriptionStatus === 'good' ? 'Comprimento ideal (70-160 caracteres)' : 'Revisar comprimento') : 'Tag ausente no HTML'],
         ['Canonical', state.canonical || 'Não declarada', (state.canonicalStatus || '').toUpperCase(), state.canonicalText || 'URL canônica declarada'],
         ['Meta Robots', state.robots || 'Ausente (index, follow implícito)', (state.robotsStatus || '').toUpperCase(), 'Diretivas de indexação para robôs de busca'],
-        ['Robots.txt (Googlebot)', state.robotsTxt?.isBlocked ? `Bloqueada (${state.robotsTxt.matchedRule || 'Disallow'})` : 'Liberada para rastreamento', state.robotsTxt?.isBlocked ? 'BLOQUEADA' : (state.robotsTxt?.exists === false ? 'SEM ROBOTS.TXT' : 'PERMITIDO'), state.robotsTxt?.url || '/robots.txt'],
+        ['Robots.txt (Googlebot)', state.robotsTxt?.isBlocked ? `Bloqueada (${state.robotsTxt.matchedRule || 'Disallow'})` : (state.robotsTxt?.redirected ? `Erro (Redirecionamento 3xx)` : ((state.robotsTxt?.hasError || state.robotsTxt?.exists === false || (state.robotsTxt?.status && state.robotsTxt.status !== 200)) ? `Erro HTTP ${state.robotsTxt?.status || 'Falha'}` : 'Liberada para rastreamento')), state.robotsTxt?.isBlocked ? 'BLOQUEADA' : (state.robotsTxt?.redirected ? 'ERRO REDIRECIONAMENTO' : ((state.robotsTxt?.hasError || state.robotsTxt?.exists === false || (state.robotsTxt?.status && state.robotsTxt.status !== 200)) ? `ERRO HTTP ${state.robotsTxt?.status || ''}`.trim() : 'PERMITIDO')), state.robotsTxt?.robotsUrl || state.robotsTxt?.url || '/robots.txt'],
         ['Viewport', state.viewport || 'Ausente', (state.viewportStatus || '').toUpperCase(), state.viewportStatus === 'good' ? 'Mobile-Friendly' : 'Não configurado para mobile'],
         ['Iframes Embutidos', `${state.iframesCount || 0} iframe(s)`, state.iframesCount === 0 ? 'DOM LIMPO' : `ATENÇÃO (${state.iframesCount} DETECTADOS)`, state.iframesCount > 0 ? 'Iframes pesados podem prejudicar TTFB e INP' : 'Zero iframes embutidos'],
         ['Tamanho do HTML', state.htmlFormatted || '0 KB', `${state.htmlBytes || 0} bytes`, (state.htmlBytes || 0) > 100000 ? 'HTML pesado (>100KB)' : 'HTML leve (<100KB)'],
@@ -12003,7 +12140,7 @@ function getModalSkeletonHtml() {
       } catch (_) { }
     });
 
-    console.log('%c[Maciota Technical SEO v2.15.3] Barra inicializada. Pressione Alt+S para alternar exibição.', 'color:#facc15; font-weight:bold;');
+    console.log('%c[Maciota Technical SEO v2.16.0] Barra inicializada. Pressione Alt+S para alternar exibição.', 'color:#facc15; font-weight:bold;');
   }
 
   if (document.readyState === 'complete' || document.readyState === 'interactive') {

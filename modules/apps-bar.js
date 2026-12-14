@@ -18,12 +18,14 @@ export function renderAppsBar(targetWrapper, currentUrl, showToast, toolCallback
   appsBar.id = 'seo-apps-secondary-bar';
   appsBar.className = 'seo-apps-bar';
 
-  // Read saved GSC / GA4 bindings
+  // Read saved GSC / GA4 bindings + registered local scripts
   chrome.storage.sync.get(['gsc_properties', 'ga4_properties', 'sf_cli_template'], (result) => {
+    chrome.storage.local.get(['maciota_custom_scripts'], (localRes) => {
     if (targetWrapper.querySelector('#seo-apps-secondary-bar')) return;
     const gscMap = result.gsc_properties || {};
     const ga4Map = result.ga4_properties || {};
     const sfTemplate = result.sf_cli_template || 'ScreamingFrogSEOSpiderCli --crawl "{URL}" --headless --save-crawl --output-folder "%USERPROFILE%\\Documents\\SFrogReports"';
+    const customScripts = Array.isArray(localRes?.maciota_custom_scripts) ? localRes.maciota_custom_scripts : [];
 
     const linkedGsc = gscMap[cleanDomain] || gscMap[hostname];
     const linkedGa4 = ga4Map[cleanDomain] || ga4Map[hostname];
@@ -287,10 +289,33 @@ export function renderAppsBar(targetWrapper, currentUrl, showToast, toolCallback
           </button>
         </div>
       </div>
+
+      <!-- 12. SCRIPTS & COMANDOS LOCAIS (PYTHON / BAT / NPM) -->
+      <div class="app-dropdown-wrap">
+        <button class="app-btn app-btn-pro" id="btn-app-scripts" title="Executar scripts Python, .bat e npm cadastrados no Dashboard">
+          <span class="app-icon">🖥️</span>
+          <span>Scripts${customScripts.length > 0 ? ` (${customScripts.length})` : ''} ▾</span>
+        </button>
+        <div class="app-dropdown-menu" id="menu-app-scripts">
+          <div class="dropdown-header">Scripts &amp; Comandos Locais</div>
+          ${customScripts.length === 0 ? `
+            <div style="font-size:var(--fs-small); color:var(--text-2); padding:4px 8px;">Nenhum script cadastrado.</div>
+          ` : customScripts.map((s) => `
+            <button class="dropdown-item btn-link-action btn-apps-run-script" data-script-id="${String(s.id || '').replace(/"/g, '&quot;')}">
+              ▶ ${String(s.name || 'Script').replace(/</g, '&lt;')}
+            </button>
+          `).join('')}
+          <div class="dropdown-divider"></div>
+          <button class="dropdown-item btn-link-action" id="btn-apps-manage-scripts">
+            ⚙️ Cadastrar / Gerenciar no Dashboard
+          </button>
+        </div>
+      </div>
     `;
 
     targetWrapper.prepend(appsBar);
-    setupAppListeners(appsBar, targetWrapper, cleanDomain, origin, currentUrl, linkedGsc, linkedGa4, sfTemplate, showToast, toolCallbacks);
+    setupAppListeners(appsBar, targetWrapper, cleanDomain, origin, currentUrl, linkedGsc, linkedGa4, sfTemplate, showToast, toolCallbacks, customScripts);
+    });
   });
 }
 
@@ -339,11 +364,11 @@ export function getGa4DirectUrl(savedGa4) {
   return 'https://analytics.google.com/analytics/web/';
 }
 
-function setupAppListeners(appsBar, targetWrapper, cleanDomain, origin, currentUrl, linkedGsc, linkedGa4, sfTemplate, showToast, toolCallbacks = {}) {
-  // Dropdown toggles (for gear options buttons, frog, highlights and devtools)
+function setupAppListeners(appsBar, targetWrapper, cleanDomain, origin, currentUrl, linkedGsc, linkedGa4, sfTemplate, showToast, toolCallbacks = {}, customScripts = []) {
+  // Dropdown toggles (for gear options buttons, frog, highlights, devtools and scripts)
   const dropdownWraps = appsBar.querySelectorAll('.app-dropdown-wrap');
   dropdownWraps.forEach((wrap) => {
-    const trigger = wrap.querySelector('.app-btn-gear, .app-btn-frog, #btn-app-highlights, #btn-app-devtools');
+    const trigger = wrap.querySelector('.app-btn-gear, .app-btn-frog, #btn-app-highlights, #btn-app-devtools, #btn-app-scripts');
     const menu = wrap.querySelector('.app-dropdown-menu');
     if (trigger && menu) {
       trigger.addEventListener('click', (e) => {
@@ -725,5 +750,51 @@ function setupAppListeners(appsBar, targetWrapper, cleanDomain, origin, currentU
     if (toolCallbacks.onSetUserAgent) {
       await toolCallbacks.onSetUserAgent('default', 'Padrão (Navegador)');
     }
+  });
+
+  // --- SCRIPTS & COMANDOS LOCAIS ---
+  appsBar.querySelector('#btn-apps-manage-scripts')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    closeAllDropdowns();
+    if (toolCallbacks.onOpenScriptsTab) {
+      toolCallbacks.onOpenScriptsTab();
+    }
+  });
+
+  appsBar.querySelectorAll('.btn-apps-run-script').forEach((btn) => {
+    btn.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      closeAllDropdowns();
+      const script = customScripts.find((s) => s.id === btn.dataset.scriptId);
+      if (!script) return;
+      try {
+        const modUrl = chrome.runtime.getURL('modules/scripts-runner.js');
+        const mod = await import(modUrl);
+        const savedCtx = await mod.getSavedContextParams(cleanDomain);
+        const needsClient = /\{CLIENTE\}/.test(script.command || '') && !savedCtx.cliente;
+        if (needsClient) {
+          if (showToast) showToast('Informe o nome do cliente / URLs no Dashboard (Scripts).');
+          if (toolCallbacks.onOpenScriptsTab) toolCallbacks.onOpenScriptsTab();
+          return;
+        }
+        if (showToast) showToast(`▶ Executando "${script.name}"...`);
+        const res = await mod.executeRegisteredScript(script, {
+          currentUrl,
+          cliente: savedCtx.cliente,
+          configPath: savedCtx.configPath,
+          urlsText: currentUrl
+        });
+        if (res.hostMissing) {
+          if (showToast) showToast('Host Nativo não conectado. Abrindo aba Scripts no Dashboard...');
+          if (toolCallbacks.onOpenScriptsTab) toolCallbacks.onOpenScriptsTab();
+        } else if (res.ok) {
+          if (showToast) showToast(res.mode === 'terminal' ? `🖥️ Terminal aberto para "${script.name}"!` : `✓ "${script.name}" finalizado!`);
+        } else {
+          if (showToast) showToast(`Erro ao executar "${script.name}": ${res.error || 'verifique no Dashboard'}`);
+        }
+      } catch (err) {
+        if (showToast) showToast(`Erro ao carregar runner de scripts: ${err.message}`);
+      }
+    });
   });
 }

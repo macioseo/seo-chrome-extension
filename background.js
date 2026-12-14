@@ -222,11 +222,15 @@ async function checkRobotsTxt(targetUrl) {
   let text = '';
   let status = 200;
   let exists = true;
+  let redirected = false;
+  let finalUrl = robotsUrl;
 
   if (cached) {
     exists = cached.exists;
     status = cached.status;
     text = cached.text;
+    redirected = Boolean(cached.redirected);
+    finalUrl = cached.finalUrl || robotsUrl;
   } else {
     try {
       const controller = new AbortController();
@@ -235,17 +239,21 @@ async function checkRobotsTxt(targetUrl) {
       clearTimeout(timer);
 
       status = res.status;
-      if (res.status === 404 || !res.ok) {
+      redirected = Boolean(res.redirected);
+      finalUrl = res.url || robotsUrl;
+      if (redirected || res.status !== 200) {
         exists = false;
-        await setStorageCache(cacheKey, { exists: false, status: res.status, text: '' });
+        await setStorageCache(cacheKey, { exists: false, redirected, finalUrl, status: res.status, text: '' });
       } else {
         text = await res.text();
-        await setStorageCache(cacheKey, { exists: true, status: 200, text });
+        await setStorageCache(cacheKey, { exists: true, redirected: false, finalUrl, status: 200, text });
       }
     } catch (err) {
       return {
         isBlocked: false,
         exists: false,
+        hasError: true,
+        redirected: false,
         status: 0,
         robotsUrl,
         reason: `Não foi possível verificar robots.txt (${err.message}).`
@@ -253,13 +261,21 @@ async function checkRobotsTxt(targetUrl) {
     }
   }
 
-  if (!exists) {
+  if (redirected || !exists || status !== 200) {
+    const httpStatus = status || 404;
     return {
       isBlocked: false,
       exists: false,
-      status: status || 404,
+      hasError: true,
+      redirected,
+      finalUrl,
+      status: httpStatus,
       robotsUrl,
-      reason: `Arquivo robots.txt não encontrado (HTTP ${status || 404}). Rastreamento liberado.`,
+      reason: redirected
+        ? `Redirecionamento detectado em robots.txt (destino: ${finalUrl}).`
+        : httpStatus === 404
+          ? `Arquivo robots.txt não encontrado (HTTP 404).`
+          : `Erro ao acessar robots.txt (HTTP ${httpStatus}).`,
       rule: null
     };
   }
@@ -416,11 +432,11 @@ async function checkPageSitemap(targetUrl) {
 
     if (!cachedRobots) {
       const robotsRes = await fetch(`${origin}/robots.txt`, { cache: 'no-store' });
-      if (robotsRes.ok) {
+      if (robotsRes.status === 200 && !robotsRes.redirected) {
         robotsTxt = await robotsRes.text();
-        await setStorageCache(cacheKey, { exists: true, status: 200, text: robotsTxt });
+        await setStorageCache(cacheKey, { exists: true, redirected: false, finalUrl: robotsRes.url || `${origin}/robots.txt`, status: 200, text: robotsTxt });
       } else {
-        await setStorageCache(cacheKey, { exists: false, status: robotsRes.status, text: '' });
+        await setStorageCache(cacheKey, { exists: false, redirected: Boolean(robotsRes.redirected), finalUrl: robotsRes.url || `${origin}/robots.txt`, status: robotsRes.status, text: '' });
       }
     }
 
@@ -591,8 +607,8 @@ async function validateHreflangReturns(currentUrl, hreflangs) {
 
   const results = [];
 
-  // Limit verification to up to 10 hreflang variants to preserve performance
-  for (const item of hreflangs.slice(0, 10)) {
+  // Process all hreflangs in concurrent batches of 5 to keep speed high
+  const checkSingleHreflang = async (item) => {
     const targetUrl = item.href;
     const targetCode = item.code;
 
@@ -610,7 +626,7 @@ async function validateHreflangReturns(currentUrl, hreflangs) {
           hasReturn: false,
           error: `HTTP ${res.status}`
         });
-        continue;
+        return;
       }
 
       const html = await res.text();
@@ -661,6 +677,11 @@ async function validateHreflangReturns(currentUrl, hreflangs) {
         error: err.message
       });
     }
+  };
+
+  const BATCH_SIZE = 5;
+  for (let i = 0; i < hreflangs.length; i += BATCH_SIZE) {
+    await Promise.all(hreflangs.slice(i, i + BATCH_SIZE).map(checkSingleHreflang));
   }
 
   return { success: true, items: results };
@@ -2209,6 +2230,59 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     checkLinksStatusBatch(request.urls).then(sendResponse).catch((err) => {
       sendResponse({ success: false, results: {}, error: err.message });
     });
+    return true;
+  }
+
+  if (request.action === 'PING_NATIVE_HOST') {
+    try {
+      chrome.runtime.sendNativeMessage('com.maciota.seo_runner', { action: 'ping' }, (resp) => {
+        if (chrome.runtime.lastError) {
+          sendResponse({
+            connected: false,
+            hostMissing: true,
+            extensionId: chrome.runtime.id,
+            error: chrome.runtime.lastError.message
+          });
+        } else {
+          sendResponse({
+            connected: Boolean(resp && resp.ok),
+            extensionId: chrome.runtime.id,
+            version: resp?.version || '1.0.0',
+            platform: resp?.platform || 'win32'
+          });
+        }
+      });
+    } catch (err) {
+      sendResponse({ connected: false, hostMissing: true, extensionId: chrome.runtime.id, error: err.message });
+    }
+    return true;
+  }
+
+  if (request.action === 'RUN_LOCAL_SCRIPT') {
+    try {
+      chrome.runtime.sendNativeMessage('com.maciota.seo_runner', {
+        action: 'run',
+        command: request.command,
+        workingDir: request.workingDir || '',
+        mode: request.mode || 'terminal',
+        stdinInput: request.stdinInput || '',
+        urlsFilePath: request.urlsFilePath || '',
+        urlsFileContent: typeof request.urlsFileContent === 'string' ? request.urlsFileContent : undefined
+      }, (resp) => {
+        if (chrome.runtime.lastError) {
+          sendResponse({
+            ok: false,
+            hostMissing: true,
+            extensionId: chrome.runtime.id,
+            error: chrome.runtime.lastError.message
+          });
+        } else {
+          sendResponse(resp || { ok: false, error: 'Sem resposta do host nativo.' });
+        }
+      });
+    } catch (err) {
+      sendResponse({ ok: false, hostMissing: true, extensionId: chrome.runtime.id, error: err.message });
+    }
     return true;
   }
 

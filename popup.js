@@ -1,9 +1,9 @@
-// Maciota Technical SEO v2.15.3 - Popup Controller
+// Maciota Technical SEO v2.16.0 - Popup Controller
 
 document.addEventListener('DOMContentLoaded', () => {
   const DEFAULT_SETTINGS = {
     visible: true,
-    language: 'auto',
+    language: 'en',
     showAppsBar: false,
     persistentGlobal: false,
     persistentSamePageFreq: '24h',
